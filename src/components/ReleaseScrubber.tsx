@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useNow } from '@/utils/useNow';
 import { ChevronLeft, ChevronRight, SkipForward } from 'lucide-react';
 import { newestBadgeLabel } from '@/utils/advisoryWording';
 import { advisoryAge } from '@/utils/forecastBriefing';
@@ -29,6 +30,7 @@ export default function ReleaseScrubber({
   // While dragging, the slider leads and the dashboard catches up
   // Remembers which advisory was on screen when the drag began: once the dashboard moves (to the
   // dragged-to advisory, or because another control changed it) the draft is stale and ignored
+  const now = useNow();
   const [draft, setDraft] = useState<{ base: number; index: number } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeDraft = draft && draft.base === selectedIndex ? draft : null;
@@ -97,7 +99,7 @@ export default function ReleaseScrubber({
         <span className="ml-1 text-slate-400">
           {shownIndex + 1}/{steps.length}
           {shown.isLatest
-            ? ` · ${newestBadgeLabel(advisoryAge(shown.issuedAt)?.hours).toLowerCase()}`
+            ? ` · ${newestBadgeLabel(advisoryAge(shown.issuedAt, now)?.hours).toLowerCase()}`
             : ''}
           {pending ? ' …' : ''}
         </span>

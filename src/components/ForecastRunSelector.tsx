@@ -1,6 +1,7 @@
 'use client';
 
 import { newestBadgeLabel } from '@/utils/advisoryWording';
+import { useNow } from '@/utils/useNow';
 import { advisoryAge } from '@/utils/forecastBriefing';
 import { useState } from 'react';
 import {
@@ -188,11 +189,13 @@ export default function ForecastRunSelector({
   /** Clock for "active storm", injectable for tests */
   now?: number;
 }) {
+  const clock = useNow();
+  const clockNow = now ?? clock; // a test can still pass its own clock
   const [showAll, setShowAll] = useState(false);
   const [filter, setFilter] = useState<StormFilter>(NO_STORM_FILTER);
   if (runs.length < 2) return null;
 
-  const allGroups = groupForecastRuns(runs, now);
+  const allGroups = groupForecastRuns(runs, clockNow);
   const selectedAll =
     allGroups.find(group => group.runs.some(run => run.id === activeRunId)) ?? allGroups[0];
   // What is on screen stays listed, so a filter can never swap the forecast being looked at
@@ -302,7 +305,7 @@ export default function ForecastRunSelector({
                 <span className="font-medium">{formatIssued(run.issuedAt)}</span>
                 {run.isLatest && (
                   <span className="ml-2 text-sky-300">
-                    {newestBadgeLabel(advisoryAge(run.issuedAt, now)?.hours)}
+                    {newestBadgeLabel(advisoryAge(run.issuedAt, clockNow)?.hours)}
                   </span>
                 )}
                 {run.status && run.status !== 'complete' && (

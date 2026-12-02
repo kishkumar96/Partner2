@@ -4,7 +4,7 @@ import {
   resetThresholds as clearThresholds,
   saveThresholds,
 } from './priorityStorage';
-import { defaultThresholds, type PriorityThresholds } from './responsePriority';
+import { defaultThresholds, validateThresholds, type PriorityThresholds } from './responsePriority';
 
 interface State {
   countryCode: string;
@@ -35,8 +35,11 @@ export function usePriorityThresholds(countryCode: string) {
 
   const update = useCallback(
     (thresholds: PriorityThresholds) => {
-      saveThresholds(countryCode, thresholds);
-      setState({ countryCode, thresholds, isCustom: true });
+      // Checked again on every edit, so a rule that has been fixed stops being unknown and the list of
+      // problems is always current. Only a clean configuration is saved (see saveThresholds).
+      const checked = validateThresholds(JSON.parse(JSON.stringify(thresholds)));
+      saveThresholds(countryCode, checked);
+      setState({ countryCode, thresholds: checked, isCustom: true });
     },
     [countryCode]
   );

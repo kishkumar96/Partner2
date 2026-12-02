@@ -31,11 +31,13 @@ import TopInsightsCards from '@/components/TopInsightsCards';
 import ViewStatusLine from '@/components/ViewStatusLine';
 import AdvisoryStatusBanner from '@/components/AdvisoryStatusBanner';
 import { mapStatusLine } from '@/utils/advisoryWording';
+import { useNow } from '@/utils/useNow';
+import { isAdvisoryStale } from '@/utils/responsePriority';
 import { buildAdvisoryStatus, utcStamp } from '@/utils/forecastInsight';
 import { MULTI_HAZARD_ID } from '@/utils/hazardLossScope';
 import { resolveHazard } from '@/data/vanuatuHazards';
 import ToolsMenu from '@/components/ToolsMenu';
-import { FORECAST_SIGNAL } from '@/utils/forecastBriefing';
+import { advisoryAge, FORECAST_SIGNAL } from '@/utils/forecastBriefing';
 import { useForecastLayers } from '@/utils/useForecastLayers';
 import { useResponsePriority } from '@/utils/useResponsePriority';
 import AnalysisModeSwitch, { type AnalysisMode } from '@/components/AnalysisModeSwitch';
@@ -1264,7 +1266,8 @@ export default function DashboardView({
     modelRunStatus?: string;
     windowUtc: string | null;
     advisoryId?: string;
-    prioritiesUnverified: boolean;
+    /** Evaluated with the time of the export, not the last screen tick */
+    prioritiesUnverifiedAt: (nowMs: number) => boolean;
   } | null>(null);
 
   const handleDownloadMap = useCallback(async () => {
@@ -1377,7 +1380,7 @@ export default function DashboardView({
                 `Advisory issue time: ${issuedText ?? 'not recorded'}`,
                 forecastWindowLine(exportFacts.windowUtc),
                 ...(exportFacts.advisoryId ? [`Advisory run: ${exportFacts.advisoryId}`] : []),
-                ...(exportFacts.prioritiesUnverified
+                ...(exportFacts.prioritiesUnverifiedAt(exportedAt.getTime())
                   ? ['Response priorities: unverified for this advisory age']
                   : []),
               ],
@@ -1712,10 +1715,13 @@ export default function DashboardView({
   );
   // Choosing an advisory changes the map and every figure, so a notice that this is not the newest
   // one belongs to the page, not to one panel
+  // Advisory age is read from the shared clock, so these statuses move on by themselves (TD-015)
+  const now = useNow();
   const advisoryStatus = useMemo(
     () =>
       !isPlanningMode && forecastExposure
         ? buildAdvisoryStatus({
+            now,
             issuedAt: activeEventRecord?.trackIssuedTime,
             latestIssuedAt: forecastRecord?.trackIssuedTime,
             timeline: forecastTimeline,
@@ -1735,6 +1741,7 @@ export default function DashboardView({
       forecastRecord,
       forecastTimeline,
       forecastRuns,
+      now,
     ]
   );
 
@@ -1749,10 +1756,14 @@ export default function DashboardView({
         modelRunStatus: exportRunStatus,
         windowUtc: forecastLayerControls?.windowUtc ?? null,
         advisoryId: activeEventRecord?.cycloneName,
-        prioritiesUnverified:
-          !!responsePriority &&
-          (responsePriority.ageHours === null ||
-            responsePriority.ageHours > responsePriority.thresholds.staleAfterHours),
+        prioritiesUnverifiedAt: (nowMs: number) => {
+          if (!responsePriority) return false;
+          const age = advisoryAge(
+            activeEventRecord?.trackIssuedTime || activeEventRecord?.date,
+            nowMs
+          )?.hours;
+          return isAdvisoryStale(age ?? null, responsePriority.thresholds);
+        },
       }
     : null;
   const assessmentRecord = useMemo(
@@ -2214,7 +2225,7 @@ export default function DashboardView({
   );
 
   // The header's event picker: forecast storms with their advisories, then observed events
-  const stormGroups = useMemo(() => groupForecastRuns(forecastRuns), [forecastRuns]);
+  const stormGroups = useMemo(() => groupForecastRuns(forecastRuns, now), [forecastRuns, now]);
   const observedEventOptions = useMemo(
     () =>
       countryEventRecords
@@ -3583,8 +3594,26 @@ export default function DashboardView({
                                 isCustom: responsePriority.isCustom,
                                 staleAfterHours: responsePriority.thresholds.staleAfterHours,
                                 ageHours: responsePriority.ageHours,
+                                issues: (responsePriority.thresholds.issues ?? []).map(
+                                  issue => `${issue.where} ${issue.message}`
+                                ),
                               }
                             : null,
+                          priorityAt: responsePriority
+                            ? (nowMs: number) => {
+                                const at = responsePriority.evaluateAt(nowMs);
+                                return {
+                                  results: at.results,
+                                  counts: at.counts,
+                                  isCustom: responsePriority.isCustom,
+                                  staleAfterHours: responsePriority.thresholds.staleAfterHours,
+                                  ageHours: at.ageHours,
+                                  issues: (responsePriority.thresholds.issues ?? []).map(
+                                    issue => `${issue.where} ${issue.message}`
+                                  ),
+                                };
+                              }
+                            : undefined,
                         }
                       : undefined
                   }

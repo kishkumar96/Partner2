@@ -2,8 +2,13 @@
 
 import { useState } from 'react';
 import { Flag, SlidersHorizontal } from 'lucide-react';
-import { formatNumber } from '@/utils/formatters';
-import type { PriorityLevel, PriorityResult } from '@/utils/responsePriority';
+import { formatMeasure } from '@/utils/formatters';
+import {
+  isAdvisoryStale,
+  staleLimitProblem,
+  type PriorityLevel,
+  type PriorityResult,
+} from '@/utils/responsePriority';
 import type { ResponsePriority } from '@/utils/useResponsePriority';
 import PriorityThresholdsEditor from './PriorityThresholdsEditor';
 
@@ -26,19 +31,30 @@ function Row({ result }: { result: PriorityResult }) {
       <div className="flex items-baseline justify-between gap-2 text-xs">
         <span className="font-medium text-slate-100">{result.name}</span>
         <span className="tabular-nums text-slate-300">
-          {formatNumber(m.people)} in forecast wind zones
+          {formatMeasure(m.people)} in forecast wind zones
         </span>
       </div>
-      {m.peopleInTrackUncertainty > 0 && (
+      {m.peopleInTrackUncertainty === null ? (
         <p className="text-xs text-slate-300">
-          {formatNumber(m.peopleInTrackUncertainty)} in the track-uncertainty area (where the storm
-          could pass, not forecast winds)
+          — people in the track-uncertainty area: data unavailable
         </p>
+      ) : (
+        m.peopleInTrackUncertainty > 0 && (
+          <p className="text-xs text-slate-300">
+            {formatMeasure(m.peopleInTrackUncertainty)} in the track-uncertainty area (where the
+            storm could pass, not forecast winds)
+          </p>
+        )
       )}
       <p className="text-xs text-slate-400">
-        {formatNumber(m.healthFacilities)} health · {formatNumber(m.evacuationCentres)} evacuation
-        centres · {formatNumber(m.peopleInFloodplains)} in floodplains
+        {formatMeasure(m.healthFacilities)} health · {formatMeasure(m.evacuationCentres)} evacuation
+        centres · {formatMeasure(m.peopleInFloodplains)} in floodplains
       </p>
+      {result.incomplete && (
+        <p className="text-xs font-medium text-amber-200" data-testid="priority-incomplete">
+          Incomplete: some data or a rule could not be checked (see “Why this priority”).
+        </p>
+      )}
       <details className="mt-1 text-xs text-slate-300">
         <summary className="cursor-pointer text-sky-300">Why this priority</summary>
         <ul className="mt-1 list-disc space-y-0.5 pl-4">
@@ -67,10 +83,15 @@ export default function ResponsePriorityPanel({
 }) {
   const [editing, setEditing] = useState(false);
   const [showAllRed, setShowAllRed] = useState(false);
-  const stale = priority.results.some(result => result.level === 'grey');
+  // Stale means the advisory is too old, its age is unknown, or the age limit is unusable (never a guess)
+  const stale =
+    priority.results.length > 0 && isAdvisoryStale(priority.ageHours, priority.thresholds);
   const red = priority.results.filter(r => r.underlyingLevel === 'red');
   const amber = priority.results.filter(r => r.underlyingLevel === 'amber');
   const green = priority.results.filter(r => r.underlyingLevel === 'green');
+  // Areas that cannot be classified from what is known: not Green, whatever the advisory's age
+  const unknown = priority.results.filter(r => r.underlyingLevel === 'unknown');
+  const issues = priority.thresholds.issues ?? [];
   const shownRed = showAllRed ? red : red.slice(0, QUEUE_PREVIEW);
   const amberNames =
     amber
@@ -95,6 +116,16 @@ export default function ResponsePriorityPanel({
           </span>
         );
       })}
+      {unknown.length > 0 && (
+        <span
+          className="inline-flex items-center gap-1 rounded-full border border-slate-600/60 px-2 py-0.5 text-xs font-semibold text-slate-300"
+          data-testid="priority-count-unknown"
+        >
+          <span className="h-2 w-2 rounded-full bg-slate-400" aria-hidden="true" />
+          UNKNOWN {unknown.length}
+          <span className="font-normal text-slate-400">· Cannot be classified</span>
+        </span>
+      )}
     </div>
   );
 
@@ -125,6 +156,29 @@ export default function ResponsePriorityPanel({
         </button>
       </div>
 
+      {issues.length > 0 && (
+        <div
+          role="alert"
+          className="rounded border border-amber-500/50 bg-amber-500/10 p-2 text-xs leading-snug text-amber-100"
+          data-testid="priority-threshold-issues"
+        >
+          <p className="font-semibold">
+            Some thresholds are not valid and were not used as written:
+          </p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4">
+            {issues.map(issue => (
+              <li key={`${issue.where} ${issue.message}`}>
+                {issue.where} {issue.message}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1">
+            Affected rules cannot be checked, so the areas they could change are shown as
+            unverified, not Green. Open Thresholds to correct them.
+          </p>
+        </div>
+      )}
+
       {stale && (
         <p
           role="note"
@@ -133,7 +187,9 @@ export default function ResponsePriorityPanel({
         >
           {priority.ageHours === null
             ? 'The advisory time is unknown'
-            : `The advisory is older than ${priority.thresholds.staleAfterHours} h`}
+            : staleLimitProblem(priority.thresholds.staleAfterHours)
+              ? 'The advisory age limit is not usable'
+              : `The advisory is older than ${priority.thresholds.staleAfterHours} h`}
           , so priorities are shown as unknown (grey). The rules’ reading is listed below for
           reference; check for a newer advisory before acting.
         </p>
@@ -200,6 +256,20 @@ export default function ResponsePriorityPanel({
             ))}
           </ol>
         </details>
+      )}
+
+      {unknown.length > 0 && (
+        <div className="text-xs text-slate-200" data-testid="priority-unknown">
+          <p className="mb-1 font-semibold text-slate-300">
+            UNKNOWN · {unknown.length} {unknown.length === 1 ? 'area' : 'areas'} that cannot be
+            classified from what is known (not Green)
+          </p>
+          <ol className="space-y-1.5">
+            {unknown.map(result => (
+              <Row key={result.name} result={result} />
+            ))}
+          </ol>
+        </div>
       )}
 
       {green.length > 0 && (

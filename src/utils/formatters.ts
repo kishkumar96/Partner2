@@ -22,6 +22,14 @@ export function formatCurrency(value: number | undefined | null): string {
   })}`;
 }
 
+/**
+ * A measure that may be unavailable: a dash, never a 0. A known 0 reads "0"; a missing, invalid or not-applicable
+ * value reads "—" (TD-016). Use this wherever the value comes from exposure data.
+ */
+export function formatMeasure(value: number | undefined | null): string {
+  return value == null || !Number.isFinite(value) ? '—' : formatNumber(value);
+}
+
 export function formatNumber(value: number | undefined | null): string {
   if (value == null || isNaN(value)) {
     return '0';

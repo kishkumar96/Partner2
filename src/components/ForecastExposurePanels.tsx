@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { useNow } from '@/utils/useNow';
 import {
   AlertTriangle,
   Building2,
@@ -362,6 +363,7 @@ export function ForecastExposureSummary({
     saveViewPreference(next);
   };
   const issuedAt = event?.trackIssuedTime || event?.date || null;
+  const now = useNow();
   const insight = useMemo(
     () =>
       summary
@@ -372,9 +374,10 @@ export function ForecastExposureSummary({
             latestIssuedAt: summary.latestIssuedAt ?? null,
             timeline: summary.timeline ?? [],
             newerCount: summary.newerCount,
+            now,
           })
         : null,
-    [summary, exposure, countryName, issuedAt]
+    [summary, exposure, countryName, issuedAt, now]
   );
   // An area picked on the map is a question about detail, so it shows the details
   const showSummary = Boolean(insight) && view === 'summary' && !region;
@@ -658,9 +661,10 @@ function HowToRead() {
 
 /** How old the advisory is, always on show: a stale forecast must not look current. */
 function AdvisoryAgeLine({ event }: { event: EventRecord | null }) {
+  const now = useNow();
   if (!event) return null;
   const issued = event.trackIssuedTime || event.date;
-  const age = advisoryAge(issued);
+  const age = advisoryAge(issued, now);
   if (!age) return null;
   return (
     <p

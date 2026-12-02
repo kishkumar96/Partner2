@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useNow } from '@/utils/useNow';
 import type { EventRecord } from '@/data/eventRecords';
 import { prependBasePath } from '@/utils/basePath';
 import { utcStamp } from '@/utils/forecastInsight';
@@ -27,6 +28,7 @@ function shortDate(date: string): string {
 /** A country's newest event on the landing page, so the list says where there is something to see */
 export default function CountryLatestEvent({ countryCode }: { countryCode: string }) {
   const [state, setState] = useState<'loading' | 'none' | EventRecord>('loading');
+  const now = useNow();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -48,7 +50,7 @@ export default function CountryLatestEvent({ countryCode }: { countryCode: strin
   if (state === 'loading') return <p className="mt-3 text-xs text-slate-500">Checking events…</p>;
   if (state === 'none') return <p className="mt-3 text-xs text-slate-500">No events yet</p>;
   const kind = state.eventKind ? KIND_LABEL[state.eventKind] : state.isForecast ? 'Forecast' : null;
-  const status = landingEventStatus(state);
+  const status = landingEventStatus(state, now);
   const issued = status.dateLabel === 'Latest advisory issued' ? state.trackIssuedTime : undefined;
   const date = issued ? utcStamp(issued) : shortDate(state.date);
   return (

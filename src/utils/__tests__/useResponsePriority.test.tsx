@@ -1,7 +1,7 @@
 /**
  * The hook that turns an exposure table and an advisory time into operational priorities (TD-002, P0).
  */
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { toArea, type ForecastExposure } from '../forecastExposure';
 import { useResponsePriority } from '../useResponsePriority';
 
@@ -125,22 +125,93 @@ describe('useResponsePriority', () => {
     });
   });
 
-  /**
-   * KNOWN DEFECT, pinned so a fix is deliberate (see WORKING.md, TD-015). The age is read once, when the inputs
-   * change, and nothing makes it tick. A dashboard left open on an operations screen therefore keeps showing
-   * Red/Amber/Green past the 24 h limit, and only goes Grey when something else makes the figures recompute.
-   * Wanted: the same advisory shows Grey as soon as the clock passes the limit, with no user action.
-   */
-  it('TD-015: priorities do not go Grey as time passes on an open page', () => {
+  describe('live freshness (TD-015): priorities move on by themselves as the clock passes the limit', () => {
+    const MINUTE = 60_000;
     const table = exposure([['Big', 'Hurricane Winds', 5000]]);
-    at(20);
-    const { result, rerender } = renderHook(() => useResponsePriority(table, null, ISSUED, 'CK'));
-    expect(result.current!.results[0].level).toBe('red');
-    expect(result.current!.ageHours).toBeCloseTo(20, 3);
+    // time passes (fake timers move Date.now() too) and the shared clock ticks, as a minute of an open tab would
+    const pass = (ms: number) =>
+      act(() => {
+        jest.advanceTimersByTime(ms);
+      });
 
-    at(30); // six hours past the 24 h limit, on the same page
-    rerender();
-    expect(result.current!.ageHours).toBeCloseTo(20, 3); // wanted: 30
-    expect(result.current!.results[0].level).toBe('red'); // wanted: 'grey'
+    it('is Red at 23.9 h and Grey a few minutes after 24 h, with no reload and no new props', () => {
+      at(23.9);
+      const { result } = renderHook(() => useResponsePriority(table, null, ISSUED, 'CK'));
+      expect(result.current!.results[0].level).toBe('red');
+      expect(result.current!.ageHours).toBeCloseTo(23.9, 3);
+
+      pass(5 * MINUTE); // 23.983 h: still within the limit
+      expect(result.current!.results[0].level).toBe('red');
+      pass(5 * MINUTE); // 24.067 h: past it
+      expect(result.current!.ageHours).toBeCloseTo(24.0667, 3);
+      expect(result.current!.results[0].level).toBe('grey');
+      expect(result.current!.results[0].underlyingLevel).toBe('red'); // the rules' reading is kept
+      expect(result.current!.counts).toEqual({ red: 0, amber: 0, green: 0, grey: 1 });
+    });
+
+    it('treats exactly 24 h as still fresh and the next minute as stale (the limit is strict)', () => {
+      at(24 - 1 / 60); // one minute short
+      const { result } = renderHook(() => useResponsePriority(table, null, ISSUED, 'CK'));
+      pass(MINUTE); // exactly 24 h
+      expect(result.current!.ageHours).toBeCloseTo(24, 6);
+      expect(result.current!.results[0].level).toBe('red');
+      pass(MINUTE);
+      expect(result.current!.results[0].level).toBe('grey');
+    });
+
+    it('does not rebuild the results or the map GeoJSON on a tick that changes nothing', () => {
+      at(2);
+      const councils = {
+        type: 'FeatureCollection',
+        features: [
+          feature({ Region: 'A', Exposed_Population: 2000, Overall_Winds: 'Hurricane Winds' }),
+          feature({ Region: 'B', Exposed_Population: 3, Overall_Winds: 'Gale Winds' }),
+        ],
+      } as unknown as GeoJSON.FeatureCollection;
+      const one = exposure([['P', 'Gale Winds', 1]]);
+      const { result } = renderHook(() => useResponsePriority(one, councils, ISSUED, 'CK'));
+      const { results, features } = result.current!;
+      pass(10 * MINUTE);
+      expect(result.current!.ageHours).toBeCloseTo(2 + 10 / 60, 3); // the age moved on...
+      expect(result.current!.results).toBe(results); // ...but nothing the map draws was rebuilt
+      expect(result.current!.features).toBe(features);
+    });
+
+    it('rebuilds them exactly once, when the priorities actually turn Grey', () => {
+      at(23.95);
+      const { result } = renderHook(() => useResponsePriority(table, null, ISSUED, 'CK'));
+      const before = result.current!.results;
+      pass(MINUTE);
+      expect(result.current!.results).toBe(before);
+      pass(10 * MINUTE);
+      const after = result.current!.results;
+      expect(after).not.toBe(before);
+      pass(10 * MINUTE);
+      expect(result.current!.results).toBe(after);
+    });
+
+    it('catches up in one step when the tab was away, because it reads the real time, not a count of ticks', () => {
+      at(10);
+      const { result } = renderHook(() => useResponsePriority(table, null, ISSUED, 'CK'));
+      expect(result.current!.results[0].level).toBe('red');
+      act(() => {
+        jest.setSystemTime(Date.parse(ISSUED) + 30 * HOUR); // a laptop lid closed for 20 h
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(result.current!.ageHours).toBeCloseTo(30, 3);
+      expect(result.current!.results[0].level).toBe('grey');
+    });
+
+    it('evaluates at a given moment for exports, whatever the screen last showed', () => {
+      at(10);
+      const { result } = renderHook(() => useResponsePriority(table, null, ISSUED, 'CK'));
+      const fresh = result.current!.evaluateAt(Date.parse(ISSUED) + 23 * HOUR);
+      const stale = result.current!.evaluateAt(Date.parse(ISSUED) + 25 * HOUR);
+      expect(fresh.results[0].level).toBe('red');
+      expect(stale.results[0].level).toBe('grey');
+      expect(stale.ageHours).toBeCloseTo(25, 6);
+      expect(stale.counts.grey).toBe(1);
+      expect(result.current!.results[0].level).toBe('red'); // the screen itself has not ticked
+    });
   });
 });

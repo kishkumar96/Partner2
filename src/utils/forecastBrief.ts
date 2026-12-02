@@ -8,7 +8,7 @@ import {
   type ExposureArea,
   type ForecastExposure,
 } from './forecastExposure';
-import type { PriorityLevel, PriorityResult } from './responsePriority';
+import { isAdvisoryStale, type PriorityLevel, type PriorityResult } from './responsePriority';
 
 /**
  * The content of the Rapid Exposure Forecast operational brief (a two-page
@@ -40,6 +40,8 @@ export interface ForecastBriefInput {
     isCustom: boolean;
     staleAfterHours: number;
     ageHours: number | null;
+    /** What was wrong with the saved thresholds, in words, so a printed brief says so */
+    issues?: string[];
   } | null;
   areaLabel: string;
   /** What the run's coarser exposure table is by, e.g. "provinces" */
@@ -218,12 +220,16 @@ export function buildForecastBrief(input: ForecastBriefInput): ForecastBriefMode
 
   const priorityRows = (() => {
     if (!input.priority) return [] as Array<{ level: PriorityLevel; text: string }>;
-    const byUnderlying = (level: PriorityLevel) =>
+    const byUnderlying = (level: PriorityResult['underlyingLevel']) =>
       input.priority!.results.filter(r => r.underlyingLevel === level);
+    // An unavailable measure prints as a dash, never as 0 (TD-016)
+    const measure = (n: number | null) => (n === null ? '—' : int(n));
     const describe = (r: PriorityResult) =>
-      `${r.name}: ${int(r.metrics.people)} people · ${int(r.metrics.healthFacilities)} health · ${int(r.metrics.evacuationCentres)} evacuation centres · ${shortWind(
-        r.metrics.windBand >= 0 ? (WIND_DANGER_ORDER[r.metrics.windBand] ?? null) : null
-      )}`;
+      `${r.name}: ${measure(r.metrics.people)} people · ${measure(r.metrics.healthFacilities)} health · ${measure(r.metrics.evacuationCentres)} evacuation centres · ${shortWind(
+        r.metrics.windBand !== null && r.metrics.windBand >= 0
+          ? (WIND_DANGER_ORDER[r.metrics.windBand] ?? null)
+          : null
+      )}${r.incomplete ? ' · incomplete' : ''}`;
     const rows: Array<{ level: PriorityLevel; text: string }> = [];
     byUnderlying('red')
       .slice(0, 5)
@@ -236,6 +242,16 @@ export function buildForecastBrief(input: ForecastBriefInput): ForecastBriefMode
           .slice(0, 3)
           .map(r => r.name)
           .join(', ')}${amber.length > 3 ? ' and others' : ''}`,
+      });
+    }
+    const unknown = byUnderlying('unknown');
+    if (unknown.length > 0) {
+      rows.push({
+        level: 'grey',
+        text: `${unknown.length} ${unknown.length === 1 ? 'area' : 'areas'} cannot be classified from what is known (not Green): ${unknown
+          .slice(0, 3)
+          .map(r => r.name)
+          .join(', ')}${unknown.length > 3 ? ' and others' : ''}`,
       });
     }
     const green = byUnderlying('green');
@@ -251,7 +267,7 @@ export function buildForecastBrief(input: ForecastBriefInput): ForecastBriefMode
   const redCount = input.priority?.results.filter(r => r.underlyingLevel === 'red').length ?? 0;
   const stale =
     !!input.priority &&
-    (input.priority.ageHours === null || input.priority.ageHours > input.priority.staleAfterHours);
+    isAdvisoryStale(input.priority.ageHours, { staleAfterHours: input.priority.staleAfterHours });
 
   const areas = [...exposure.regions].sort((a, b) => b.exposed.population - a.exposed.population);
   const exposedBands = exposure.byWindDanger.filter(band => isExposedDanger(band.label));
@@ -309,18 +325,33 @@ export function buildForecastBrief(input: ForecastBriefInput): ForecastBriefMode
               text: input
                 .priority!.results.filter(r => r.underlyingLevel === 'red')
                 .slice(5)
-                .map(r => `${r.name} (${int(r.metrics.people)} people)`)
+                .map(
+                  r =>
+                    `${r.name} (${r.metrics.people === null ? '—' : int(r.metrics.people)} people)`
+                )
                 .join(' · '),
             }
           : null,
       summary: input.priority
         ? `By ${input.areaLabel}: ${redCount} Red · ${
             input.priority.results.filter(r => r.underlyingLevel === 'amber').length
-          } Amber · ${input.priority.results.filter(r => r.underlyingLevel === 'green').length} Green`
+          } Amber · ${input.priority.results.filter(r => r.underlyingLevel === 'green').length} Green${
+            input.priority.results.some(r => r.underlyingLevel === 'unknown')
+              ? ` · ${input.priority.results.filter(r => r.underlyingLevel === 'unknown').length} Unknown`
+              : ''
+          }`
         : '',
-      unverified: stale
-        ? 'Advisory too old to act on: these are the rules’ reading, shown for reference (priorities unverified).'
-        : null,
+      unverified:
+        [
+          stale
+            ? 'Advisory too old to act on: these are the rules’ reading, shown for reference (priorities unverified).'
+            : null,
+          input.priority?.issues && input.priority.issues.length > 0
+            ? `Some thresholds were not valid and were not used as written (${input.priority.issues.join('; ')}): areas they could change are unverified, not Green.`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(' ') || null,
       thresholds: input.priority?.isCustom
         ? `Thresholds: custom for ${input.countryName}`
         : `Thresholds: starting defaults (not reviewed for ${input.countryName})`,
@@ -369,4 +400,9 @@ export type ForecastBriefContext = Omit<
 > & {
   /** Overlay ids switched on in the map, so the printed legend matches it */
   activeLayers: string[];
+  /**
+   * The priorities as they stand at a moment. When given, the brief uses it with the time it is generated, so
+   * its priorities and its "unverified" statement reflect the moment of export, not the last screen tick.
+   */
+  priorityAt?: (nowMs: number) => ForecastBriefInput['priority'];
 };

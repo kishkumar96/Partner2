@@ -1,8 +1,11 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import {
   METRIC_LABELS,
+  staleLimitProblem,
+  thresholdProblem,
   type PriorityLevel,
   type PriorityMetric,
   type PriorityRule,
@@ -60,6 +63,79 @@ const field =
   '!min-h-[1.75rem] rounded-md border border-slate-600/70 bg-slate-950/60 px-1.5 py-1 text-[11px] text-slate-100 ' +
   'focus:outline-none focus:ring-1 focus:ring-sky-400 disabled:opacity-50 ' +
   '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
+
+/**
+ * A number the user types. What is typed is kept as text and only a valid number is passed on: an empty field,
+ * letters, a negative number or 0 shows what is wrong and leaves the last valid threshold in force. It is never
+ * turned into 0, which every area would meet (TD-017).
+ */
+function NumberField({
+  value,
+  problemOf,
+  onValid,
+  className,
+  ariaLabel,
+  disabled,
+}: {
+  value: number;
+  /** Why a number is unusable, or null */
+  problemOf: (n: number) => string | null;
+  onValid: (n: number) => void;
+  className: string;
+  ariaLabel: string;
+  disabled?: boolean;
+}) {
+  const [text, setText] = useState(Number.isFinite(value) ? String(value) : '');
+  const [typedProblem, setTypedProblem] = useState<string | null>(null);
+  // When the value changes from outside (reset, another rule's edit), show it, unless it is what was just typed
+  useEffect(() => {
+    setText(current =>
+      Number(current) === value && current.trim() !== ''
+        ? current
+        : Number.isFinite(value)
+          ? String(value)
+          : ''
+    );
+    setTypedProblem(null);
+  }, [value]);
+  // A stored value that is already unusable says so even before anything is typed
+  const stored = Number.isFinite(value) ? problemOf(value) : 'is not set';
+  const problem = typedProblem ?? stored;
+  return (
+    <span className="flex flex-col items-end gap-0.5">
+      <input
+        type="text"
+        inputMode="decimal"
+        value={text}
+        disabled={disabled}
+        onChange={event => {
+          const next = event.target.value;
+          setText(next);
+          const n = next.trim() === '' ? Number.NaN : Number(next);
+          const why = Number.isNaN(n) ? 'must be a number' : problemOf(n);
+          if (why) {
+            setTypedProblem(why);
+            return;
+          }
+          setTypedProblem(null);
+          onValid(n);
+        }}
+        aria-invalid={problem ? true : undefined}
+        className={`${className} ${problem ? 'border-amber-400' : ''}`}
+        aria-label={ariaLabel}
+      />
+      {problem && (
+        <span
+          role="alert"
+          className="max-w-[10rem] text-right text-[9px] leading-tight text-amber-300"
+        >
+          {typedProblem ? 'Not applied: ' : 'Not valid: '}
+          {problem}
+        </span>
+      )}
+    </span>
+  );
+}
 
 function Switch({
   checked,
@@ -121,9 +197,7 @@ export default function PriorityThresholdsEditor({
   ) =>
     setRule(level, rule.id, r => ({
       ...r,
-      conditions: r.conditions.map(c =>
-        c.metric === metric ? { ...c, min: Math.max(0, Number.isFinite(value) ? value : 0) } : c
-      ),
+      conditions: r.conditions.map(c => (c.metric === metric ? { ...c, min: value } : c)),
     }));
 
   const renderLevel = (level: 'red' | 'amber') => {
@@ -181,17 +255,13 @@ export default function PriorityThresholdsEditor({
                           )}
                         </select>
                       ) : (
-                        <input
-                          type="number"
-                          min={0}
-                          inputMode="numeric"
+                        <NumberField
                           value={condition.min}
+                          problemOf={n => thresholdProblem(condition.metric, n)}
+                          onValid={n => setMin(level, rule, condition.metric, n)}
                           disabled={!rule.enabled}
-                          onChange={e =>
-                            setMin(level, rule, condition.metric, Number(e.target.value))
-                          }
                           className={`${field} w-[7.25rem] text-right tabular-nums`}
-                          aria-label={`${rule.label}: ${METRIC_LABELS[condition.metric]}`}
+                          ariaLabel={`${rule.label}: ${METRIC_LABELS[condition.metric]}`}
                         />
                       )}
                     </label>
@@ -254,19 +324,12 @@ export default function PriorityThresholdsEditor({
         <label className="flex items-center justify-between gap-2 text-[10px] text-slate-300">
           <span className="leading-snug">Advisory is unknown (grey) after</span>
           <span className="flex items-center gap-1">
-            <input
-              type="number"
-              min={0}
-              inputMode="numeric"
+            <NumberField
               value={thresholds.staleAfterHours}
-              onChange={e =>
-                onChange({
-                  ...thresholds,
-                  staleAfterHours: Math.max(0, Number(e.target.value) || 0),
-                })
-              }
+              problemOf={staleLimitProblem}
+              onValid={n => onChange({ ...thresholds, staleAfterHours: n })}
               className={`${field} w-16 text-right tabular-nums`}
-              aria-label="Treat an advisory older than this many hours as unknown"
+              ariaLabel="Treat an advisory older than this many hours as unknown"
             />
             <span className="text-[10px] text-slate-400">hours</span>
           </span>

@@ -16,8 +16,10 @@ import {
   defaultThresholds,
   describeCondition,
   evaluateArea,
+  isAdvisoryStale,
   prioritise,
-  sanitizeThresholds,
+  thresholdsAreValid,
+  validateThresholds,
   type PriorityMetrics,
 } from '../responsePriority';
 import { WIND_DANGER_ORDER, windDangerRank, type ExposureArea } from '../forecastExposure';
@@ -348,90 +350,184 @@ describe('ordering and counting', () => {
   });
 });
 
-describe('stored thresholds that are damaged', () => {
+describe('stored thresholds that are damaged (TD-017)', () => {
   const defaults = defaultThresholds();
+  const raw = () => JSON.parse(JSON.stringify(defaults));
 
-  it.each([[null], [undefined], ['text'], [42], [[]], [true]])(
-    'falls back to the defaults for %p',
-    raw => {
-      expect(sanitizeThresholds(raw)).toEqual(defaults);
+  it.each([[null], [undefined]])('uses the defaults, with nothing to report, for %p', value => {
+    expect(validateThresholds(value)).toEqual(defaults);
+  });
+
+  it.each([['text'], [42], [[]], [true]])(
+    'uses the defaults and says the saved thresholds could not be read for %p',
+    value => {
+      const result = validateThresholds(value);
+      expect(result.red).toEqual(defaults.red);
+      expect(result.issues).toEqual([
+        {
+          where: 'Saved thresholds',
+          message: 'could not be read, so the starting thresholds are in use',
+        },
+      ]);
     }
   );
 
-  it('keeps the default red or amber list when the stored one is not a list or has no valid rule', () => {
-    expect(sanitizeThresholds({ red: 'x' }).red).toEqual(defaults.red);
-    expect(sanitizeThresholds({ red: [] }).red).toEqual(defaults.red);
-    expect(sanitizeThresholds({ red: [{ id: 'a' }, null, 5, { label: 'no id' }] }).red).toEqual(
-      defaults.red
-    );
-    expect(sanitizeThresholds({ amber: { not: 'a list' } }).amber).toEqual(defaults.amber);
+  it('accepts the defaults exactly as written, with no issues', () => {
+    expect(validateThresholds(raw())).toEqual(defaults);
   });
 
-  it('drops a condition on an unknown metric, and the whole rule if none is left', () => {
-    const cleaned = sanitizeThresholds({
-      red: [
-        {
-          id: 'keep',
-          label: 'K',
-          conditions: [
-            { metric: 'people', min: 5 },
-            { metric: 'nonsense', min: 1 },
-          ],
-        },
-        { id: 'gone', label: 'G', conditions: [{ metric: 'nonsense', min: 1 }] },
-      ],
+  describe('each threshold, by its own domain (a minimum of 0 is met by every area, so it is not a threshold)', () => {
+    const peopleRule = (min: unknown) => ({
+      red: [{ id: 'r', label: 'R', enabled: true, conditions: [{ metric: 'people', min }] }],
     });
-    expect(cleaned.red).toEqual([
-      { id: 'keep', label: 'K', enabled: true, conditions: [{ metric: 'people', min: 5 }] },
-    ]);
+    const problemFor = (min: unknown) => validateThresholds(peopleRule(min)).red[0].problems;
+
+    it.each([[500], [1], [0.5], [1e6]])('%p is valid for a count', min => {
+      expect(problemFor(min)).toBeUndefined();
+    });
+
+    it.each([
+      [0, 'must be greater than 0'],
+      [-1, 'must be greater than 0'],
+      [Number.NaN, 'is missing'], // NaN is not stored as JSON: it comes back as null
+      [Infinity, 'is missing'], // likewise
+      ['500', 'is missing'],
+      [undefined, 'is missing'],
+      [null, 'is missing'],
+    ])('%p is not valid for a count (%s)', (min, why) => {
+      const wire = JSON.parse(JSON.stringify(peopleRule(min))); // what storage hands back
+      const problems = validateThresholds(wire).red[0].problems;
+      expect(problems?.[0]).toContain(why);
+    });
+
+    it('treats a threshold that survives as NaN or Infinity (passed in memory) as invalid too', () => {
+      expect(problemFor(Number.NaN)?.[0]).toContain('must be a number');
+      expect(problemFor(Infinity)?.[0]).toContain('must be a finite number');
+    });
+
+    it.each([[1], [3], [7]])('wind step %p is valid', step => {
+      const r = validateThresholds({
+        red: [{ id: 'r', label: 'R', conditions: [{ metric: 'windBand', min: step }] }],
+      });
+      expect(r.red[0].problems).toBeUndefined();
+    });
+
+    it.each([[0], [8], [3.5], [-2]])('wind step %p is not valid', step => {
+      const r = validateThresholds({
+        red: [{ id: 'r', label: 'R', conditions: [{ metric: 'windBand', min: step }] }],
+      });
+      expect(r.red[0].problems?.[0]).toContain('wind-scale step');
+    });
   });
 
-  it('keeps enabled:false, and treats anything else as enabled', () => {
+  it('keeps an invalid rule as written, marked, and names the rule and the threshold that failed', () => {
+    const bad = raw();
+    bad.red[0].conditions[1].min = -3;
+    const result = validateThresholds(bad);
+    expect(result.red[0].conditions[1].min).toBe(-3); // shown to the user as they wrote it, not repaired
+    expect(result.red[0].problems).toHaveLength(1);
+    expect(result.issues).toEqual([
+      {
+        where: `Red rule "${defaults.red[0].label}"`,
+        message: expect.stringContaining('People exposed threshold must be greater than 0'),
+      },
+    ]);
+    // the other rules are untouched and valid
+    expect(result.red[1].problems).toBeUndefined();
+    expect(result.amber).toEqual(defaults.amber);
+  });
+
+  it('keeps an unreadable rule in its place (as an unknown rule) instead of dropping it', () => {
+    const result = validateThresholds({
+      red: [null, 5, { id: 'ok', label: 'OK', conditions: [{ metric: 'people', min: 5 }] }],
+    });
+    expect(result.red).toHaveLength(3);
+    expect(result.red[0].problems?.[0]).toContain('not a readable rule');
+    expect(result.red[2].problems).toBeUndefined();
+  });
+
+  it.each([
+    ['no id', { label: 'L', conditions: [{ metric: 'people', min: 5 }] }, 'has no id'],
+    ['no conditions', { id: 'a', label: 'L', conditions: [] }, 'has no conditions'],
+    ['no condition list', { id: 'a', label: 'L' }, 'has no conditions'],
+    [
+      'an unreadable on/off setting',
+      { id: 'a', label: 'L', enabled: 'yes', conditions: [{ metric: 'people', min: 5 }] },
+      'unreadable on/off',
+    ],
+    [
+      'an unknown measure',
+      { id: 'a', label: 'L', conditions: [{ metric: 'nonsense', min: 5 }] },
+      'does not know',
+    ],
+  ])('flags a rule with %s', (_what, rule, why) => {
+    const result = validateThresholds({ red: [rule] });
+    expect(result.red[0].problems?.join(' ')).toContain(why);
+  });
+
+  it('flags a repeated rule id on the second one', () => {
+    const rule = { id: 'same', label: 'L', conditions: [{ metric: 'people', min: 5 }] };
+    const result = validateThresholds({ red: [rule, rule] });
+    expect(result.red[0].problems).toBeUndefined();
+    expect(result.red[1].problems?.[0]).toContain('repeats the id');
+  });
+
+  it('keeps enabled:false and reads a missing on/off setting as enabled', () => {
     const rule = (enabled: unknown) => ({
       id: 'r',
       label: 'R',
       enabled,
       conditions: [{ metric: 'people', min: 1 }],
     });
-    expect(sanitizeThresholds({ red: [rule(false)] }).red[0].enabled).toBe(false);
-    expect(sanitizeThresholds({ red: [rule(true)] }).red[0].enabled).toBe(true);
-    expect(sanitizeThresholds({ red: [rule(undefined)] }).red[0].enabled).toBe(true);
+    expect(validateThresholds({ red: [rule(false)] }).red[0].enabled).toBe(false);
+    expect(validateThresholds({ red: [rule(undefined)] }).red[0].enabled).toBe(true);
   });
 
-  /**
-   * CHARACTERISATION, flagged for a decision (see WORKING.md): a stored minimum that is negative or NaN is
-   * replaced by 0, which makes that condition always true. That errs towards more alerts, not fewer, but it
-   * does change what a rule means without telling anyone. These tests pin today's behaviour so a change is
-   * deliberate.
-   */
-  it('turns a negative or NaN minimum into 0 (always met): today’s behaviour, kept visible', () => {
-    const cleaned = sanitizeThresholds({
-      red: [
-        {
-          id: 'r',
-          label: 'R',
-          conditions: [
-            { metric: 'people', min: -5 },
-            { metric: 'schools', min: Number.NaN },
-          ],
-        },
-      ],
-    });
-    expect(cleaned.red[0].conditions).toEqual([
-      { metric: 'people', min: 0 },
-      { metric: 'schools', min: 0 },
-    ]);
-  });
-
-  it('accepts a valid stale limit (including 0) and falls back to 24 for anything unusable', () => {
-    expect(sanitizeThresholds({ staleAfterHours: 6 }).staleAfterHours).toBe(6);
-    expect(sanitizeThresholds({ staleAfterHours: 0 }).staleAfterHours).toBe(0);
-    for (const bad of [-1, Number.NaN, Infinity, '12', null, undefined]) {
-      expect(sanitizeThresholds({ staleAfterHours: bad }).staleAfterHours).toBe(24);
+  it('uses the starting rules, and says so, when a whole list is missing, not a list or empty', () => {
+    for (const bad of [undefined, 'x', {}, []]) {
+      const result = validateThresholds({ ...raw(), red: bad });
+      expect(result.red).toEqual(defaults.red);
+      expect(result.issues?.some(i => i.where === 'Red rules')).toBe(true);
     }
   });
 
-  it('always reports version 1', () => {
-    expect(sanitizeThresholds({ version: 99 }).version).toBe(1);
+  describe('the advisory age limit', () => {
+    it('accepts a positive finite number of hours', () => {
+      expect(validateThresholds({ ...raw(), staleAfterHours: 6 }).staleAfterHours).toBe(6);
+      expect(validateThresholds({ ...raw(), staleAfterHours: 0.5 }).issues).toBeUndefined();
+    });
+
+    it.each([[0], [-1], [Number.NaN], [Infinity], ['12'], [null], [undefined]])(
+      'rejects %p, says so, and shows priorities as unverified rather than guessing a limit',
+      bad => {
+        const result = validateThresholds({ ...raw(), staleAfterHours: bad });
+        expect(result.issues?.some(i => i.where === 'Advisory age limit')).toBe(true);
+        expect(isAdvisoryStale(1, result)).toBe(true); // even a one-hour-old advisory is not called current
+        expect(isAdvisoryStale(0, result)).toBe(true);
+      }
+    );
+
+    it('still treats exactly the limit as fresh, and anything older, or an unknown age, as stale', () => {
+      const t = { staleAfterHours: 24 };
+      expect(isAdvisoryStale(24, t)).toBe(false);
+      expect(isAdvisoryStale(24.0001, t)).toBe(true);
+      expect(isAdvisoryStale(null, t)).toBe(true);
+      expect(isAdvisoryStale(undefined, t)).toBe(true);
+      expect(isAdvisoryStale(Number.NaN, t)).toBe(true);
+    });
+  });
+
+  it('reports a version it does not know, and always writes version 1', () => {
+    const result = validateThresholds({ ...raw(), version: 99 });
+    expect(result.version).toBe(1);
+    expect(result.issues?.[0].message).toContain('version 99');
+  });
+
+  it('says whether a configuration is clean enough to save', () => {
+    expect(thresholdsAreValid(defaults)).toBe(true);
+    const bad = raw();
+    bad.amber[0].conditions[1].min = 0;
+    expect(thresholdsAreValid(validateThresholds(bad))).toBe(false);
+    expect(thresholdsAreValid({ ...defaults, staleAfterHours: Number.NaN })).toBe(false);
   });
 });
