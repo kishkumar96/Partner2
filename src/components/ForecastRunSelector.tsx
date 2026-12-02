@@ -267,7 +267,7 @@ export default function ForecastRunSelector({
           </div>
           {past.length > 0 && (
             <details open={!selected.active} className="text-[11px] text-slate-400">
-              <summary className="cursor-pointer">Available cyclone events ({past.length})</summary>
+              <summary className="cursor-pointer">Earlier cyclone events ({past.length})</summary>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {past.map(group => (
                   <StormChip

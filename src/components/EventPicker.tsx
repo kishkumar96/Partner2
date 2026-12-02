@@ -44,6 +44,20 @@ function eventDate(date: string): string {
 const FOCUS_RESTORE_WINDOW_MS = 20_000;
 let focusRestoreUntil = 0;
 
+function markFocusRestore() {
+  focusRestoreUntil = Date.now() + FOCUS_RESTORE_WINDOW_MS;
+}
+
+/** True once per pick, while the note is fresh and focus is on the body (nothing else has it) */
+function takeFocusRestore(): boolean {
+  const lost = !document.activeElement || document.activeElement === document.body;
+  if (Date.now() < focusRestoreUntil && lost) {
+    focusRestoreUntil = 0;
+    return true;
+  }
+  return false;
+}
+
 /**
  * One place to choose what the dashboard shows, the same in every mode: forecast storms with
  * their advisories nested under them, then observed events. Advisories used to be listed as
@@ -97,18 +111,13 @@ export default function EventPicker({
     };
   }, [open]);
 
-  // The popup is drawn once its position is known, a render after `open` turns true, so the search box does
-  // not exist yet when `open` changes: focus it when the popup itself has mounted
+  // A pick leaves a note (see `markFocusRestore`): a picker that appears while it is fresh takes focus
   useEffect(() => {
-    if (
-      Date.now() < focusRestoreUntil &&
-      (!document.activeElement || document.activeElement === document.body)
-    ) {
-      focusRestoreUntil = 0;
-      triggerRef.current?.focus();
-    }
+    if (takeFocusRestore()) triggerRef.current?.focus();
   }, []);
 
+  // The popup is drawn once its position is known, a render after `open` turns true, so the search box does
+  // not exist yet when `open` changes: focus it when the popup itself has mounted
   const popupMounted = open && position !== null;
   useEffect(() => {
     if (popupMounted) searchRef.current?.focus();
@@ -141,7 +150,7 @@ export default function EventPicker({
     // The item that had focus is gone: give focus back to the button that opened the list, or to the
     // picker that replaces it once the choice has loaded
     triggerRef.current?.focus();
-    focusRestoreUntil = Date.now() + FOCUS_RESTORE_WINDOW_MS;
+    markFocusRestore();
   };
 
   // Up and Down move through the search box and the items, so a long list does not need a Tab per row
