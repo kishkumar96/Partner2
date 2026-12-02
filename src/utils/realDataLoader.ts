@@ -3506,7 +3506,7 @@ function convertToExposureData(
 /**
  * Convert impact by sector CSV to EconomicDamageData format (sector-level)
  */
-function convertSectorEconomicData(
+export function convertSectorEconomicData(
   impactBySector: any,
   eventRecord: Pick<EventRecord, 'id' | 'date'> & { countryCode: CountryCode }
 ): any[] {
@@ -3558,7 +3558,7 @@ function convertSectorEconomicData(
 /**
  * Convert impact by asset type CSV to AssetDamageData format (asset-level)
  */
-function convertAssetEconomicData(
+export function convertAssetEconomicData(
   impactByAsset: any,
   eventRecord: Pick<EventRecord, 'id' | 'date'> & { countryCode: CountryCode }
 ): any[] {

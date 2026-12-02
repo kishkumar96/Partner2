@@ -1,5 +1,6 @@
 'use client';
 
+import { pdfHeadlineTotals } from '@/utils/lossFigures';
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { createPortal } from 'react-dom';
 import { menuPlacement } from '@/utils/menuPlacement';
@@ -919,42 +920,9 @@ export default function ExportButtons({
       const sectorRows =
         impactBySector && impactBySector.length > 0 ? impactBySector : derivedSectorRows;
 
-      const totalAffectedFromEvents = events.reduce(
-        (sum, event) => sum + (event.totalAffectedPopulation || 0),
-        0
+      const { totalAffectedPop, damagedBuildings, exposedBuildings, totalLoss } = pdfHeadlineTotals(
+        { events, economicDamageData, exposureData, sectorRows, nationalSummary: ns }
       );
-      const totalLossFromEconomic = economicDamageData.reduce(
-        (sum, damage) => sum + (damage.totalLoss || 0),
-        0
-      );
-      const totalLossFromEvents = events.reduce(
-        (sum, event) => sum + (event.totalEconomicDamage || 0),
-        0
-      );
-      const exposedBuildingsFromExposure = exposureData.reduce(
-        (sum, exposure) => sum + (exposure.buildingCount || 0),
-        0
-      );
-      const exposedBuildingsFromSectorRows = sectorRows.reduce(
-        (sum, row: Record<string, string | number>) =>
-          sum + (Number(row.Number_Exposed_Buildings) || 0),
-        0
-      );
-      const damagedBuildingsFromSectorRows = sectorRows.reduce(
-        (sum, row: Record<string, string | number>) =>
-          sum + (Number(row.Number_Damaged_Buildings) || 0),
-        0
-      );
-
-      const totalAffectedPop =
-        totalAffectedFromEvents || Number(ns.Population_Exposed_To_Any_Hazard) || 0;
-      const damagedBuildings = damagedBuildingsFromSectorRows || Number(ns.Damaged_Buildings) || 0;
-      const exposedBuildings =
-        exposedBuildingsFromSectorRows ||
-        exposedBuildingsFromExposure ||
-        Number(ns.Buildings_Exposed_To_Any_Hazard) ||
-        0;
-      const totalLoss = totalLossFromEconomic || totalLossFromEvents || Number(ns.Total_Loss) || 0;
       const evacuationCentres = Number(ns.Total_Evacuation_Centres) || 0;
       const schoolsExposed = Number(ns.Exposed_Schools) || 0;
       const maxWindKmph = Number(ns.Max_Wind_Gusts) || 0;

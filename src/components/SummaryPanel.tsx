@@ -64,6 +64,14 @@ import {
 } from '@/types';
 import { CountryCode, COUNTRIES } from '@/types/thredds';
 import { formatCurrency, formatNumber } from '@/utils/formatters';
+import {
+  csvTotalsOf,
+  formatPercent,
+  formatSummaryCurrency,
+  formatSummaryNumber,
+  formatSummaryPercent,
+  scenarioTotalsOf,
+} from '@/utils/lossFigures';
 import { getFilteredData } from '../stores/filteredDataStore';
 import { COUNTRY_CONFIGS } from '@/data/countryConfigs';
 import { HAZARD_LOSS_SCOPE_LABEL, type HazardLossScope } from '@/utils/hazardLossScope';
@@ -90,62 +98,6 @@ ChartJS.register(
   Filler
 );
 
-function formatSummaryNumber(value: number | string | undefined | null): string {
-  const numericValue = Number(value);
-  if (!Number.isFinite(numericValue)) {
-    return '0';
-  }
-
-  // For whole numbers (counts, integers), don't show decimal places
-  // For decimals, show up to 2 decimal places
-  const isWholeNumber = Number.isInteger(numericValue);
-
-  return numericValue.toLocaleString('en-US', {
-    minimumFractionDigits: isWholeNumber ? 0 : 0,
-    maximumFractionDigits: isWholeNumber ? 0 : 2,
-  });
-}
-
-/**
- * Rounded, with the currency named. To the dollar ("$45,786,904") the figures claimed a precision
- * the model does not have, and the cards did not say which dollar.
- */
-function formatSummaryCurrency(value: number | string | undefined | null): string {
-  const amount = Number(value);
-  if (!Number.isFinite(amount)) return 'US$0';
-  const size = Math.abs(amount);
-  const [divisor, suffix, digits] =
-    size >= 1e9
-      ? [1e9, 'B', 2]
-      : size >= 1e6
-        ? [1e6, 'M', 1]
-        : size >= 1e3
-          ? [1e3, 'K', 0]
-          : [1, '', 0];
-  return `US$${(amount / divisor).toLocaleString('en-US', {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  })}${suffix}`;
-}
-
-function formatSummaryPercent(
-  numerator: number | string | undefined | null,
-  denominator: number | string | undefined | null
-): string {
-  const numeratorValue = Number(numerator);
-  const denominatorValue = Number(denominator);
-
-  if (
-    !Number.isFinite(numeratorValue) ||
-    !Number.isFinite(denominatorValue) ||
-    denominatorValue === 0
-  ) {
-    return '0%';
-  }
-
-  return `${formatPercent((numeratorValue / denominatorValue) * 100)}%`;
-}
-
 // Format number with at least 2 decimal places
 function formatDecimal(value: number, minDecimals: number = 1, maxDecimals: number = 2): string {
   if (!Number.isFinite(value)) {
@@ -154,27 +106,6 @@ function formatDecimal(value: number, minDecimals: number = 1, maxDecimals: numb
   return value.toLocaleString('en-US', {
     minimumFractionDigits: minDecimals,
     maximumFractionDigits: maxDecimals,
-  });
-}
-
-// Format percentages for UI display without overwhelming precision.
-function formatPercent(value: number): string {
-  if (!Number.isFinite(value)) {
-    return '0';
-  }
-
-  const absoluteValue = Math.abs(value);
-  let maximumFractionDigits = 2;
-
-  if (absoluteValue > 0 && absoluteValue < 0.1) {
-    maximumFractionDigits = 4;
-  } else if (absoluteValue < 1) {
-    maximumFractionDigits = 3;
-  }
-
-  return value.toLocaleString('en-US', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits,
   });
 }
 
@@ -459,33 +390,7 @@ export default function SummaryPanel({
 
   // Calculate CSV-based totals (for when CSV data is available)
   const csvTotals = useMemo(() => {
-    // If region is selected, sum from filtered regional data
-    if (selectedRegion && regionFilteredData.length > 0) {
-      return {
-        totalLoss: regionFilteredData.reduce((sum, row) => sum + (Number(row.Total_Loss) || 0), 0),
-        totalPopulation: regionFilteredData.reduce(
-          (sum, row) => sum + (Number(row.Total_Population) || 0),
-          0
-        ),
-        affectedPopulation: regionFilteredData.reduce(
-          (sum, row) => sum + (Number(row.Population_Exposed_To_Any_Hazard) || 0),
-          0
-        ),
-        districtCount: regionFilteredData.length,
-      };
-    }
-
-    // Otherwise use national summary
-    if (nationalSummary && nationalSummary.length > 0) {
-      return {
-        totalLoss: Number(nationalSummary[0]?.Total_Loss) || 0,
-        totalPopulation: Number(nationalSummary[0]?.Total_Population) || 0,
-        affectedPopulation: Number(nationalSummary[0]?.Population_Exposed_To_Any_Hazard) || 0,
-        districtCount: regionalSummary?.length || 0,
-      };
-    }
-
-    return null;
+    return csvTotalsOf({ selectedRegion, regionFilteredData, nationalSummary, regionalSummary });
   }, [selectedRegion, regionFilteredData, nationalSummary, regionalSummary]);
 
   // National totals for the currently-selected hazard scenario (SLR x
@@ -497,14 +402,7 @@ export default function SummaryPanel({
   const scenarioTotals = useMemo(() => {
     // Scenario losses are national. With an area selected this returned nothing, and the panel
     // said no figures were modelled next to the scenario's loss chart and sector table.
-    if (!scenarioRiskSummary) return null;
-    const totalLoss = Number(scenarioRiskSummary.total_loss);
-    const affectedPopulation = Number(scenarioRiskSummary.exposed_population);
-    if (!Number.isFinite(totalLoss) && !Number.isFinite(affectedPopulation)) return null;
-    return {
-      totalLoss: Number.isFinite(totalLoss) ? totalLoss : 0,
-      affectedPopulation: Number.isFinite(affectedPopulation) ? affectedPopulation : 0,
-    };
+    return scenarioTotalsOf(scenarioRiskSummary);
   }, [scenarioRiskSummary]);
 
   // Check if filters are active (Tier 3)

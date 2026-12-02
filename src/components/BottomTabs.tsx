@@ -27,6 +27,7 @@ import {
   getAggregationLabel as getCountryAggregationLabel,
 } from '@/data/countryConfigs';
 import { formatCurrency, formatNumber } from '@/utils/formatters';
+import { aggregateSectorRows, regionalDamageFigures } from '@/utils/lossFigures';
 import { areaMatchesSelection } from '@/utils/adminNormalization';
 import { getFilteredData } from '../stores/filteredDataStore';
 import { aggregateEventsByLevel, filterEconomicDamageData } from '@/utils/filterUtils';
@@ -464,26 +465,7 @@ export default function BottomTabs({
       }
 
       // Aggregate by sector (sum across all regions)
-      const bySector = new Map<string, any>();
-      filtered.forEach((row: any) => {
-        const sector = row.Sector || 'Unknown';
-        if (!bySector.has(sector)) {
-          bySector.set(sector, {
-            Sector: sector,
-            Number_Exposed_Buildings: 0,
-            Number_Damaged_Buildings: 0,
-            Building_Loss: 0,
-            Total_Loss: 0,
-          });
-        }
-        const aggregate = bySector.get(sector)!;
-        aggregate.Number_Exposed_Buildings += Number(row.Number_Exposed_Buildings) || 0;
-        aggregate.Number_Damaged_Buildings += Number(row.Number_Damaged_Buildings) || 0;
-        aggregate.Building_Loss += Number(row.Building_Loss) || 0;
-        aggregate.Total_Loss += Number(row.Total_Loss) || 0;
-      });
-
-      return Array.from(bySector.values());
+      return aggregateSectorRows(filtered);
     }
 
     // Fallback to national impact-by-sector (only sector filter applies)
@@ -1370,24 +1352,23 @@ export default function BottomTabs({
                 onClick={() => {
                   const dataToExport = filteredRegionalSummary
                     .filter((r: any) => r.Region && r.Region.trim() !== '')
-                    .map((r: any) => ({
-                      Region: r.Region,
-                      Population: Number(r.Total_Population) || 0,
-                      'Total Buildings': Number(r.Total_Buildings) || 0,
-                      'Damaged Buildings': Number(r.Damaged_Buildings) || 0,
-                      'Road km': Number(r.Damaged_Road_km) || 0,
-                      'Total Loss': Number(r.Total_Loss) || 0,
-                      'Loss per Capita':
-                        (Number(r.Total_Loss) || 0) / (Number(r.Total_Population) || 1),
-                      'Damage %':
-                        (
-                          ((Number(r.Damaged_Buildings) || 0) / (Number(r.Total_Buildings) || 1)) *
-                          100
-                        ).toLocaleString('en-US', {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 6,
-                        }) + '%',
-                    }));
+                    .map((r: any) => {
+                      const csv = regionalDamageFigures(r).csv;
+                      return {
+                        Region: r.Region,
+                        Population: csv.population,
+                        'Total Buildings': csv.totalBuildings,
+                        'Damaged Buildings': csv.damagedBuildings,
+                        'Road km': csv.roadKm,
+                        'Total Loss': csv.totalLoss,
+                        'Loss per Capita': csv.lossPerCapita,
+                        'Damage %':
+                          csv.damagePercent.toLocaleString('en-US', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 6,
+                          }) + '%',
+                      };
+                    });
                   exportToCSV(dataToExport, 'regional-damage', Object.keys(dataToExport[0] || {}));
                 }}
                 className="px-3 py-1 text-xs rounded border bg-emerald-500/10 text-emerald-300 border-emerald-500/50 hover:bg-emerald-500/20 transition-colors"
@@ -1469,12 +1450,13 @@ export default function BottomTabs({
                             (Number(b.Total_Loss) || 0) - (Number(a.Total_Loss) || 0)
                         )
                         .map((region: any, idx: number) => {
-                          const totalPop = Number(region.Total_Population) || 1;
-                          const totalBuildings = Number(region.Total_Buildings) || 1;
-                          const totalLoss = Number(region.Total_Loss) || 0;
-                          const damagedBuildings = Number(region.Damaged_Buildings) || 0;
-                          const lossPerCapita = totalLoss / totalPop;
-                          const damagePercent = (damagedBuildings / totalBuildings) * 100;
+                          const figures = regionalDamageFigures(region);
+                          const totalPop = figures.tablePopulation;
+                          const totalBuildings = figures.tableBuildings;
+                          const totalLoss = figures.totalLoss;
+                          const damagedBuildings = figures.damagedBuildings;
+                          const lossPerCapita = figures.lossPerCapita;
+                          const damagePercent = figures.damagePercent;
                           const damagePercentDisplay = damagePercent.toLocaleString('en-US', {
                             minimumFractionDigits: 2,
                             maximumFractionDigits: 6,
@@ -1500,7 +1482,7 @@ export default function BottomTabs({
                                 </span>
                               </td>
                               <td className="px-3 py-2 text-sm text-slate-200 text-right tabular-nums">
-                                {Number(region.Damaged_Road_km || 0)}
+                                {figures.tableRoadKm}
                               </td>
                               <td className="px-3 py-2 text-sm text-right tabular-nums">
                                 <span className="font-semibold text-red-600 dark:text-red-400">
