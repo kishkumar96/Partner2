@@ -1,0 +1,243 @@
+/**
+ * TD-021 characterization tests: loss and damage data paths.
+ *
+ * These pin what the code does TODAY so the audit's findings (docs/LOSS_DAMAGE_AUDIT.md) are
+ * reproducible and any later fix shows up as a deliberate change here. A test titled
+ * "CURRENT: ..." describes behaviour that the audit lists as a finding; none of them is an
+ * endorsement. The REF exposure rules (docs/EXPOSURE_DATA_SEMANTICS.md) are NOT assumed to
+ * apply to loss data: nothing here changes behaviour.
+ */
+import { formatCurrency, formatNumber } from '@/utils/formatters';
+import { withTotalLossFromParts } from '@/utils/lossTotals';
+import { districtImpactRows } from '@/utils/districtImpactRows';
+import { areasHoldingShare } from '@/utils/damageConcentration';
+import { selectScenarioRows } from '@/utils/scenarioLosses';
+import { CSVDataNormalizer } from '@/utils/csvDataNormalizer';
+import { legacyImpactRow, sectorRowsFromNational } from '@/utils/pdieOutputs';
+import {
+  convertRegionalImpactsToEvents,
+  convertRegionalImpactsToRegionalImpacts,
+  convertRegionalImpactsBySectorToEvents,
+} from '@/utils/realDataLoader';
+import { aggregateEventsByLevel } from '@/utils/filterUtils';
+
+const point = { type: 'Point', coordinates: [160, -10] };
+const fc = (...props: Record<string, unknown>[]) =>
+  ({
+    type: 'FeatureCollection',
+    features: props.map(properties => ({ type: 'Feature', geometry: point, properties })),
+  }) as unknown as GeoJSON.FeatureCollection;
+
+describe('TD-021 display helpers', () => {
+  it('CURRENT: a missing money value is shown as $0, the same as a known zero', () => {
+    expect(formatCurrency(null)).toBe('$0');
+    expect(formatCurrency(undefined)).toBe('$0');
+    expect(formatCurrency(NaN)).toBe('$0');
+    expect(formatCurrency(0)).toBe('$0');
+  });
+
+  it('CURRENT: a missing count is shown as 0 as well', () => {
+    expect(formatNumber(null as unknown as number)).toBe(formatNumber(0));
+  });
+});
+
+describe('TD-021 regional impact conversion (map to events and table rows)', () => {
+  it('CURRENT: a missing, blank or junk Total_Loss becomes 0 damage', () => {
+    for (const bad of [undefined, null, '', 'n/a', NaN]) {
+      const [row] = convertRegionalImpactsToRegionalImpacts(
+        fc({ 'Region.Region': 'A', 'Region.ID': 'a', Total_Loss: bad }),
+        'e1'
+      );
+      expect(row.economicDamage).toBe(0);
+    }
+  });
+
+  it('CURRENT: a missing population becomes 0 affected people', () => {
+    const [row] = convertRegionalImpactsToRegionalImpacts(
+      fc({ 'Region.Region': 'A', 'Region.ID': 'a', Total_Loss: 5 }),
+      'e1'
+    );
+    expect(row.affectedPopulation).toBe(0);
+  });
+
+  it('CURRENT: a feature with no geometry is dropped without a count (events path warns only in the console)', () => {
+    const collection = {
+      type: 'FeatureCollection',
+      features: [
+        { type: 'Feature', geometry: null, properties: { Region: 'National', Total_Loss: 900 } },
+        { type: 'Feature', geometry: point, properties: { Region: 'A', Total_Loss: 100 } },
+      ],
+    };
+    const rows = convertRegionalImpactsToRegionalImpacts(collection, 'e1');
+    expect(rows).toHaveLength(1);
+    expect(rows.reduce((s, r) => s + r.economicDamage, 0)).toBe(100); // 900 not in the sum, nothing says so
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect(convertRegionalImpactsToEvents(collection, 'VU')).toHaveLength(1);
+  });
+
+  it('CURRENT: a missing region name is replaced by "Region N" and a missing id by an index', () => {
+    const [row] = convertRegionalImpactsToRegionalImpacts(fc({ Total_Loss: 1 }), 'e1');
+    expect(row.regionName).toBe('Region 1');
+    expect(row.regionId).toBe('region-0');
+  });
+
+  it('CURRENT: severity is derived from wind alone; missing wind reads "low"', () => {
+    const [row] = convertRegionalImpactsToRegionalImpacts(
+      fc({ 'Region.Region': 'A', 'Region.ID': 'a', Total_Loss: 5e9 }),
+      'e1'
+    );
+    expect(row.severity).toBe('low');
+  });
+});
+
+describe('TD-021 sector conversion', () => {
+  it('CURRENT: affected population is invented as 4 people per exposed building', () => {
+    const [event] = convertRegionalImpactsBySectorToEvents(
+      fc({
+        Region: 'A',
+        ID: 'a',
+        'Sector.Health.Loss': 10,
+        'Sector.Health.Number_Exposed_Buildings': 5,
+      }),
+      'VU'
+    );
+    expect(event.totalAffectedPopulation).toBe(20);
+  });
+
+  it('CURRENT: a sector whose loss, exposure and damage are all missing makes no row, same as a known zero', () => {
+    const rows = convertRegionalImpactsBySectorToEvents(
+      fc({ Region: 'A', ID: 'a', 'Sector.Health.Loss': null }),
+      'VU'
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it('CURRENT: a sector name outside the hard-coded list is not read at all (its loss is dropped)', () => {
+    const rows = convertRegionalImpactsBySectorToEvents(
+      fc({ Region: 'A', ID: 'a', 'Sector.Tourism.Loss': 1_000_000 }),
+      'VU'
+    );
+    expect(rows).toEqual([]);
+  });
+});
+
+describe('TD-021 area totals', () => {
+  it('CURRENT: Total_Loss is rebuilt from parts only when it is 0 or missing; a missing part counts as 0', () => {
+    const [feature] = withTotalLossFromParts(
+      fc({ Total_Loss: 0, Building_Loss: 10, Road_Loss: undefined, Crop_Loss: 5 })
+    ).features;
+    expect(feature.properties?.Total_Loss).toBe(15);
+  });
+
+  it('CURRENT: when Total_Loss and every part are missing the area keeps its missing value, and the table reads it as 0', () => {
+    const out = withTotalLossFromParts(fc({ 'Region.Region': 'A', Total_Loss: null }));
+    expect(districtImpactRows(out)[0].totalEconomicDamage).toBe(0);
+  });
+
+  it('CURRENT: a district row with no Population_Exposed field shows 0 affected people', () => {
+    expect(districtImpactRows(fc({ Region: 'A', Total_Loss: 3 }))[0].totalAffectedPopulation).toBe(
+      0
+    );
+  });
+
+  it('CURRENT: an area without a name is dropped from the district table with no note', () => {
+    expect(districtImpactRows(fc({ Total_Loss: 3 }, { Region: 'B', Total_Loss: 1 }))).toHaveLength(
+      1
+    );
+  });
+
+  it('CURRENT: aggregation treats a missing damage as 0 and does not report how many were missing', () => {
+    const events = [
+      { id: 'a', districtId: 'd1', totalEconomicDamage: 10, totalAffectedPopulation: 1 },
+      { id: 'b', districtId: 'd1', totalEconomicDamage: undefined, totalAffectedPopulation: 1 },
+    ] as never;
+    const [row] = aggregateEventsByLevel(
+      events,
+      'district',
+      [{ id: 'd1', name: 'D1' }] as never,
+      [] as never
+    );
+    expect(row.totalEconomicDamage).toBe(10);
+    expect(row.totalEvents).toBe(2);
+  });
+
+  it('areasHoldingShare ignores non-positive and unknown values (documented: concentration of known loss only)', () => {
+    expect(areasHoldingShare([90, 5, 5, 0], 0.9)).toBe(1);
+    expect(areasHoldingShare([], 0.9)).toBe(0);
+  });
+});
+
+describe('TD-021 PDIE event-loss reading', () => {
+  it('CURRENT: a missing or blank loss column is read as 0, and a column that is absent entirely is absent', () => {
+    const out = legacyImpactRow({ ID: 'a', Area: 'A', Loss_All_Sectors: '', Wind_Loss: null });
+    expect(out.Total_Loss).toBe(0);
+    expect(out.Total_Wind_Loss).toBe(0);
+    expect('Total_Coastal_Loss' in out).toBe(false);
+  });
+
+  it('CURRENT: a sector with missing loss gets a row with Total_Loss 0', () => {
+    const rows = sectorRowsFromNational({
+      Total_Loss_All_Sectors: 10,
+      Total_Loss_Health_Sector: null,
+      Total_Loss_Education_Sector: 4,
+    });
+    expect(rows.find(r => r.Sector === 'Health')?.Total_Loss).toBe(0);
+  });
+});
+
+describe('TD-021 CSVDataNormalizer (no caller in src today)', () => {
+  const load = async (raw: Parameters<CSVDataNormalizer['loadAll']>[0]) => {
+    const n = new CSVDataNormalizer();
+    await n.loadAll(raw);
+    return n;
+  };
+
+  it('CURRENT: missing national and loss figures load as 0 and the report is still valid', async () => {
+    const n = await load({
+      nationalSummary: [],
+      regionalSummary: [{ Region: 'A', Total_Loss: '' }],
+      impactBySector: [],
+    });
+    expect(n.getAggregatedTotals().totalLoss).toBe(0);
+    expect(n.getQualityReport().isValid).toBe(true);
+  });
+
+  it('CURRENT: an empty national row and non-empty sectors are compared against a loss of 0, so the 1% check cannot compare', async () => {
+    const n = await load({
+      nationalSummary: [],
+      regionalSummary: [{ Region: 'A' }],
+      impactBySector: [{ Sector: 'Health', Total_Loss: 50 }],
+    });
+    expect(n.getQualityReport().stats.sectorSumMatchesNational).toBe(false);
+  });
+});
+
+describe('TD-021 scenario results', () => {
+  const scenario = { slrScenarioM: 0, returnPeriodYears: 100, eventLabel: null } as never;
+
+  it('selectScenarioRows excludes annual-average rows and filters by return period', () => {
+    const rows = selectScenarioRows(
+      [
+        { id: 2, slr_scenario_m: 0, return_period_years: 100, total_loss: 7 },
+        { id: 1, slr_scenario_m: 0, return_period_years: 100, is_annual_average_loss: true },
+        { id: 3, slr_scenario_m: 0, return_period_years: 50 },
+      ],
+      scenario
+    );
+    expect(rows.map(r => r.id)).toEqual([2]);
+  });
+
+  it('CURRENT: a row selected with a null total_loss is not filtered out (the table decides what to show)', () => {
+    const rows = selectScenarioRows(
+      [{ id: 1, slr_scenario_m: 0, return_period_years: 100, total_loss: null }],
+      scenario
+    );
+    expect(rows).toHaveLength(1);
+  });
+
+  it('CURRENT: Number(null) and Number("") are 0, which is what the scenario banner reads for a missing total', () => {
+    expect(Number(null)).toBe(0);
+    expect(Number('')).toBe(0);
+    expect(Number.isFinite(Number(null))).toBe(true);
+  });
+});
