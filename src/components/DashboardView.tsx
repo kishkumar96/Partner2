@@ -1614,18 +1614,6 @@ export default function DashboardView({
         : 'planning';
   const isPlanningMode = viewMode === 'planning';
   forecastFramingRef.current = !isPlanningMode && !!forecastExposure;
-  forecastExportRef.current = forecastFramingRef.current
-    ? {
-        issuedAt: activeEventRecord?.trackIssuedTime || activeEventRecord?.date,
-        modelRunStatus: activeEventRecord?.modelRunStatus,
-        windowUtc: forecastLayerControls?.windowUtc ?? null,
-        advisoryId: activeEventRecord?.cycloneName,
-        prioritiesUnverified:
-          !!responsePriority &&
-          (responsePriority.ageHours === null ||
-            responsePriority.ageHours > responsePriority.thresholds.staleAfterHours),
-      }
-    : null;
 
   // In planning mode the Hazards filter picks which scenario products are
   // offered (cyclone vs flood-type); with nothing or both selected, all are.
@@ -1749,6 +1737,24 @@ export default function DashboardView({
       forecastRuns,
     ]
   );
+
+  // What exports say about the run's standing: the API's status, or "superseded" when the dashboard knows a
+  // newer advisory exists for this storm (the same fact the header and map status line show), so an export of
+  // an older advisory can never read as the latest one.
+  const exportRunStatus =
+    advisoryStatus?.kind === 'older' ? 'superseded' : activeEventRecord?.modelRunStatus;
+  forecastExportRef.current = forecastFramingRef.current
+    ? {
+        issuedAt: activeEventRecord?.trackIssuedTime || activeEventRecord?.date,
+        modelRunStatus: exportRunStatus,
+        windowUtc: forecastLayerControls?.windowUtc ?? null,
+        advisoryId: activeEventRecord?.cycloneName,
+        prioritiesUnverified:
+          !!responsePriority &&
+          (responsePriority.ageHours === null ||
+            responsePriority.ageHours > responsePriority.thresholds.staleAfterHours),
+      }
+    : null;
   const assessmentRecord = useMemo(
     () =>
       newestRecord(
@@ -3170,6 +3176,35 @@ export default function DashboardView({
     toastTimeoutRef.current = setTimeout(() => setShowToast(false), 5000);
   }, [damageLoadError]);
 
+  // A closed drawer is inert, which drops focus from anything inside it. Remember what opened each drawer (the
+  // button the user was on) and give focus back to it when the drawer closes with nothing else focused. This
+  // is declared before the effect below, which moves focus into a drawer that has just opened.
+  const drawerOpenerRef = useRef<Record<'filters' | 'map' | 'summary', HTMLElement | null>>({
+    filters: null,
+    map: null,
+    summary: null,
+  });
+  const drawerWasOpenRef = useRef({
+    filters: showFilters,
+    map: showMapControls,
+    summary: showSummary,
+  });
+  useEffect(() => {
+    const now = { filters: showFilters, map: showMapControls, summary: showSummary };
+    for (const key of ['filters', 'map', 'summary'] as const) {
+      const active = document.activeElement as HTMLElement | null;
+      // Chrome drops focus from a newly inert element a frame later, so focus inside one counts as lost too
+      const focusIsLost = !active || active === document.body || !!active.closest('[inert]');
+      if (now[key] && !drawerWasOpenRef.current[key]) {
+        drawerOpenerRef.current[key] = focusIsLost ? null : active;
+      } else if (!now[key] && drawerWasOpenRef.current[key] && focusIsLost) {
+        const opener = drawerOpenerRef.current[key];
+        if (opener?.isConnected) opener.focus();
+      }
+    }
+    drawerWasOpenRef.current = now;
+  }, [showFilters, showMapControls, showSummary]);
+
   useEffect(() => {
     const activePanel = showFilters
       ? filterPanelRef.current
@@ -3530,7 +3565,7 @@ export default function DashboardView({
                           eventName: activeEventRecord?.name ?? 'Forecast',
                           issuedAt: activeEventRecord?.trackIssuedTime || activeEventRecord?.date,
                           runCompletedAt: activeEventRecord?.modelRunFinishedAt,
-                          modelRunStatus: activeEventRecord?.modelRunStatus,
+                          modelRunStatus: exportRunStatus,
                           forecastWindow: forecastLayerControls?.windowUtc ?? null,
                           advisoryId: activeEventRecord?.cycloneName,
                           layerSummary: forecastLayerControls?.summary ?? 'none',
@@ -3808,6 +3843,8 @@ export default function DashboardView({
         <div
           ref={filterPanelRef}
           data-tour="filter-panel"
+          // A closed drawer is only clipped or slid away, so without this its buttons stay in the tab order
+          inert={!showFilters}
           className={`fixed inset-y-0 flex flex-col left-0 z-[40] w-full max-w-[min(24rem,100vw)] transform transition-transform duration-300 ease-out shadow-2xl
             ${showFilters ? 'translate-x-0' : '-translate-x-full'} 
             md:static md:transform-none md:shadow-none ${showFilters ? 'md:w-80' : 'md:w-0 md:overflow-hidden'}`}
@@ -3867,6 +3904,7 @@ export default function DashboardView({
         <div
           ref={mapPanelRef}
           data-tour="map-panel"
+          inert={!showMapControls}
           className={`fixed inset-y-0 flex flex-col left-0 z-[40] w-full max-w-[min(24rem,100vw)] transform transition-transform duration-300 ease-out shadow-2xl
             ${showMapControls ? 'translate-x-0' : '-translate-x-full'} 
             md:static md:transform-none md:shadow-none ${showMapControls ? 'md:w-80' : 'md:w-0 md:overflow-hidden'}`}
@@ -4240,6 +4278,7 @@ export default function DashboardView({
         {/* Right Summary Panel */}
         <div
           ref={summaryPanelRef}
+          inert={!showSummary}
           className={`fixed inset-y-0 flex flex-col right-0 z-[40] w-full max-w-[min(24rem,100vw)] transform transition-transform duration-300 ease-out bg-transparent shadow-2xl
             md:static md:inset-auto md:h-full md:flex-shrink-0 md:shadow-none
             ${
