@@ -78,7 +78,7 @@ describe('ForecastRunSelector with several storms', () => {
     expect(within(screen.getByRole('list')).getAllByText('Latest')).toHaveLength(1);
   });
 
-  it('keeps a storm with no recent advisory under a collapsed "Available cyclone events"', () => {
+  it('keeps a storm with no recent advisory under a collapsed "Earlier cyclone events"', () => {
     render(
       <ForecastRunSelector
         runs={runs}
@@ -88,7 +88,7 @@ describe('ForecastRunSelector with several storms', () => {
       />
     );
     const past = screen
-      .getByText('Available cyclone events (1)')
+      .getByText('Earlier cyclone events (1)')
       .closest('details') as HTMLDetailsElement;
     expect(past.open).toBe(false);
     expect(within(past).getByRole('button', { name: 'Harold · 1' })).toBeInTheDocument();
@@ -104,7 +104,7 @@ describe('ForecastRunSelector with several storms', () => {
       />
     );
     const past = screen
-      .getByText('Available cyclone events (1)')
+      .getByText('Earlier cyclone events (1)')
       .closest('details') as HTMLDetailsElement;
     expect(past.open).toBe(true);
   });

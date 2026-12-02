@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Search } from 'lucide-react';
 import type { StormGroup } from '@/utils/forecastRuns';
@@ -36,6 +37,28 @@ function eventDate(date: string): string {
 }
 
 /**
+ * After a pick the dashboard swaps the picker for a loading line while the new advisory loads, so the button
+ * that had focus is gone and a ref to it is useless. The pick leaves a short-lived note here, and the picker that
+ * appears next takes focus if (and only if) focus was left on the page body in the meantime.
+ */
+const FOCUS_RESTORE_WINDOW_MS = 20_000;
+let focusRestoreUntil = 0;
+
+function markFocusRestore() {
+  focusRestoreUntil = Date.now() + FOCUS_RESTORE_WINDOW_MS;
+}
+
+/** True once per pick, while the note is fresh and focus is on the body (nothing else has it) */
+function takeFocusRestore(): boolean {
+  const lost = !document.activeElement || document.activeElement === document.body;
+  if (Date.now() < focusRestoreUntil && lost) {
+    focusRestoreUntil = 0;
+    return true;
+  }
+  return false;
+}
+
+/**
  * One place to choose what the dashboard shows, the same in every mode: forecast storms with
  * their advisories nested under them, then observed events. Advisories used to be listed as
  * separate events beside the storms, cut to "Tropica…", in a filter that said "Selected: 0"
@@ -65,7 +88,6 @@ export default function EventPicker({
       if (rect) setPosition({ top: rect.bottom + 6, left: Math.max(8, rect.left) });
     };
     place();
-    searchRef.current?.focus();
     const onPointerDown = (event: MouseEvent) => {
       const target = event.target as Node;
       if (!triggerRef.current?.contains(target) && !popupRef.current?.contains(target)) {
@@ -88,6 +110,18 @@ export default function EventPicker({
       document.removeEventListener('keydown', onKeyDown, true);
     };
   }, [open]);
+
+  // A pick leaves a note (see `markFocusRestore`): a picker that appears while it is fresh takes focus
+  useEffect(() => {
+    if (takeFocusRestore()) triggerRef.current?.focus();
+  }, []);
+
+  // The popup is drawn once its position is known, a render after `open` turns true, so the search box does
+  // not exist yet when `open` changes: focus it when the popup itself has mounted
+  const popupMounted = open && position !== null;
+  useEffect(() => {
+    if (popupMounted) searchRef.current?.focus();
+  }, [popupMounted]);
 
   const wanted = query.trim().toLowerCase();
   const storms = useMemo(
@@ -113,6 +147,23 @@ export default function EventPicker({
     setOpen(false);
     setQuery('');
     if (id !== activeId) onPick(id);
+    // The item that had focus is gone: give focus back to the button that opened the list, or to the
+    // picker that replaces it once the choice has loaded
+    triggerRef.current?.focus();
+    markFocusRestore();
+  };
+
+  // Up and Down move through the search box and the items, so a long list does not need a Tab per row
+  const onPopupKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const stops = Array.from(
+      popupRef.current?.querySelectorAll<HTMLElement>('input, button:not([disabled])') ?? []
+    );
+    if (stops.length === 0) return;
+    event.preventDefault();
+    const at = stops.indexOf(document.activeElement as HTMLElement);
+    const next = event.key === 'ArrowDown' ? at + 1 : at - 1;
+    stops[Math.min(stops.length - 1, Math.max(0, next))]?.focus();
   };
 
   const itemClass = (active: boolean) =>
@@ -154,6 +205,7 @@ export default function EventPicker({
             id={listId}
             role="dialog"
             aria-label="Choose an event"
+            onKeyDown={onPopupKeyDown}
             style={{ position: 'fixed', top: position.top, left: position.left }}
             className="z-[70] flex max-h-[min(70vh,32rem)] w-80 max-w-[calc(100vw-1rem)] flex-col rounded-xl border border-slate-700/70 bg-slate-900/95 shadow-2xl backdrop-blur"
           >
