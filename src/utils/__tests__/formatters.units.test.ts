@@ -36,13 +36,51 @@ describe('formatCurrency', () => {
       expect(formatCurrency(bad as number)).toBe('$0');
   });
 
-  /**
-   * Today's behaviour at a unit boundary, kept visible: a value that rounds up to the next unit is shown in the
-   * unit below ("$1,000K" for $999,999), which is exact but reads oddly. Cosmetic, not a wrong number.
-   */
-  it('shows a value just under a unit in the lower unit, e.g. $999,999 as $1,000K', () => {
-    expect(formatCurrency(999_999)).toBe('$1,000K');
-    expect(formatCurrency(999_999_999)).toBe('$1,000M');
+  it('promotes to the next magnitude when rounding crosses the boundary (TD-019)', () => {
+    expect(formatCurrency(999_999)).toBe('$1M');
+    expect(formatCurrency(999_999_999)).toBe('$1B');
+    expect(formatCurrency(999_995)).toBe('$1M'); // 999.995 rounds to 1,000.00 of a thousand
+    expect(formatCurrency(999_994)).toBe('$999.99K'); // still rounds to 999.99, so it stays in thousands
+    expect(formatCurrency(999_995_000)).toBe('$1B');
+  });
+
+  it('matches the agreed table: $999, $1K, $12.35K, $1M, $1.25M, $1B', () => {
+    expect(formatCurrency(999)).toBe('$999');
+    expect(formatCurrency(1_000)).toBe('$1K');
+    expect(formatCurrency(12_345)).toBe('$12.35K');
+    expect(formatCurrency(999_999)).toBe('$1M');
+    expect(formatCurrency(1_250_000)).toBe('$1.25M');
+    expect(formatCurrency(999_999_999)).toBe('$1B');
+  });
+
+  it('never shows 1,000 of a unit when a bigger unit exists, for any value', () => {
+    for (let n = 990_000; n < 1_010_000; n += 37) expect(formatCurrency(n)).not.toMatch(/1,000K/);
+    for (let n = 990_000_000; n < 1_010_000_000; n += 37_001) {
+      expect(formatCurrency(n)).not.toMatch(/1,000M/);
+    }
+  });
+
+  it('is monotonic across the boundaries: a bigger amount never reads as a smaller one', () => {
+    const scale: Record<string, number> = { '': 1, K: 1e3, M: 1e6, B: 1e9 };
+    const asNumber = (text: string) => {
+      const m = /^\$([\d,.]+)([KMB]?)$/.exec(text)!;
+      return Number(m[1].replace(/,/g, '')) * scale[m[2]];
+    };
+    let previous = 0;
+    for (const n of [
+      0, 999, 1000, 99_999, 999_994, 999_995, 999_999, 1_000_000, 1_250_000, 999_999_999,
+      1_000_000_000, 7_569_220_132,
+    ]) {
+      const shown = asNumber(formatCurrency(n));
+      expect(shown).toBeGreaterThanOrEqual(previous - 1e-6);
+      previous = shown;
+    }
+  });
+
+  it('does not change the underlying value: formatting is for display only', () => {
+    const amount = 999_999;
+    formatCurrency(amount);
+    expect(amount).toBe(999_999);
   });
 });
 
@@ -55,6 +93,8 @@ describe('formatNumber', () => {
     [2_500_000, '2.5M'],
     [0.5, '0.5'],
     [41.256, '41.26'],
+    [999_999, '1M'], // promoted after rounding, as for money (TD-019)
+    [999_994, '999.99K'],
   ])('%s is %s', (value, expected) => {
     expect(formatNumber(value)).toBe(expected);
   });
