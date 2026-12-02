@@ -3837,9 +3837,6 @@ export default function DashboardView({
           </div>
           <div className="flex min-h-0 flex-1 flex-col">
             <MapPanel
-              forecastRuns={!isPlanningMode && activeEventRecord?.isForecast ? forecastRuns : []}
-              activeForecastRunId={activeEventRecord?.id ?? null}
-              onForecastRunSelect={setModeEventId}
               forecastLayers={!isPlanningMode ? forecastLayerControls : null}
               forecastLayersFocusKey={forecastLayersFocusKey}
               mapStyle={mapStyle}
