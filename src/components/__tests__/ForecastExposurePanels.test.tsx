@@ -155,9 +155,9 @@ describe('Forecast run (track issue time) selector', () => {
 
   it('shows a visible title as a card, but only a screen-reader title inside a section', () => {
     const { rerender } = render(<ForecastRunSelector runs={runs} onSelect={jest.fn()} />);
-    expect(screen.getByText('Track issue time')).not.toHaveClass('sr-only');
+    expect(screen.getByText('Advisory issue time')).not.toHaveClass('sr-only');
     rerender(<ForecastRunSelector runs={runs} onSelect={jest.fn()} variant="plain" />);
-    expect(screen.getByText('Track issue time')).toHaveClass('sr-only');
+    expect(screen.getByText('Advisory issue time')).toHaveClass('sr-only');
   });
 
   it('is no longer part of the right-hand summary panel', () => {
@@ -379,7 +379,7 @@ describe('Information button', () => {
     );
     expect(info).toHaveTextContent(/not a probability of damage/i);
     expect(info).toHaveTextContent('Forecast data status');
-    expect(info).toHaveTextContent('Track issued: 2020-01-01 00:00 UTC');
+    expect(info).toHaveTextContent('Advisory issued: 2020-01-01 00:00 UTC');
     expect(info).toHaveTextContent('How to read this forecast');
     expect(screen.getByTestId('wind-scale-key')).toBeInTheDocument();
     open();

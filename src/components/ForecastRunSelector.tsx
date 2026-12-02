@@ -231,7 +231,7 @@ export default function ForecastRunSelector({
         id="forecast-run-label"
         className={plain ? 'sr-only' : 'text-xs font-semibold text-slate-100'}
       >
-        Track issue time
+        Advisory issue time
       </p>
 
       {(showSearch || showResultsToggle) && (
@@ -267,7 +267,7 @@ export default function ForecastRunSelector({
           </div>
           {past.length > 0 && (
             <details open={!selected.active} className="text-[11px] text-slate-400">
-              <summary className="cursor-pointer">Past storms ({past.length})</summary>
+              <summary className="cursor-pointer">Available cyclone events ({past.length})</summary>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {past.map(group => (
                   <StormChip
@@ -292,6 +292,7 @@ export default function ForecastRunSelector({
                 type="button"
                 aria-pressed={isActive}
                 onClick={() => onSelect(run.id)}
+                title={run.cycloneName ? `Run ${run.cycloneName}` : undefined}
                 className={`w-full rounded-md border px-2 py-1.5 text-left text-[11px] transition-colors ${
                   isActive
                     ? 'border-sky-400/60 bg-sky-500/20 text-sky-50'
@@ -307,7 +308,13 @@ export default function ForecastRunSelector({
                 {run.status && run.status !== 'complete' && (
                   <span className="ml-2 text-amber-300">{run.status}</span>
                 )}
-                {run.cycloneName && <span className="block text-slate-400">{run.cycloneName}</span>}
+                {/* The run id (e.g. 2026111818_Xavier) is for traceability, so it shows on the selected
+                    advisory and is a hover/assistive-tech title on the rest, not in every row */}
+                {run.cycloneName && isActive && (
+                  <span className="block text-slate-400" data-testid="advisory-run-id">
+                    Run {run.cycloneName}
+                  </span>
+                )}
               </button>
             </li>
           );

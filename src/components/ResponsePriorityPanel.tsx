@@ -145,7 +145,7 @@ export default function ResponsePriorityPanel({
           data-testid="priority-count-grey"
         >
           <span className="h-2 w-2 rounded-full bg-slate-400" aria-hidden="true" />
-          GREY {priority.counts.grey} · Unverified
+          {priority.counts.grey} {priority.counts.grey === 1 ? 'region' : 'regions'} · Unverified
         </p>
       )}
       {stale ? (

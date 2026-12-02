@@ -20,9 +20,9 @@ import {
   Satellite,
   Wind,
   Waves,
+  Layers,
   Building2,
   Construction,
-  Layers,
   CloudRain,
   Play,
   Pause,
@@ -443,10 +443,6 @@ const MapPanel = memo(function MapPanel({
             <div className="flex items-center gap-2">
               <MapIcon className="w-4 h-4 text-purple-400" />
               <h2 className="text-sm font-bold text-white tracking-tight">Map Controls</h2>
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold bg-purple-500/15 text-purple-200 rounded border border-purple-500/30">
-                <Layers className="w-2.5 h-2.5" />
-                VIZ
-              </span>
             </div>
             <button
               onClick={() => setShowAdvancedControls(!showAdvancedControls)}

@@ -128,7 +128,7 @@ describe('buildForecastBrief', () => {
 
     it('adds it next to UTC, with the weekday and the offset', () => {
       expect(times('CK')).toContain(
-        'Track issued: 18 Nov 2026 18:00 UTC · 08:00 Wed 18 Nov Cook Islands time (UTC-10)'
+        'Advisory issued: 18 Nov 2026 18:00 UTC · 08:00 Wed 18 Nov Cook Islands time (UTC-10)'
       );
       expect(times('CK')).toContain('· Generated:');
     });
@@ -143,9 +143,9 @@ describe('buildForecastBrief', () => {
 
     it('is UTC only without a country, or without a usable time', () => {
       expect(times(undefined)).toBe(
-        'Track issued: 18 Nov 2026 18:00 UTC · Generated: 08 Apr 2026 12:15 UTC'
+        'Advisory issued: 18 Nov 2026 18:00 UTC · Generated: 08 Apr 2026 12:15 UTC'
       );
-      expect(times('CK', 'not a time')).toContain('Track issue time not recorded');
+      expect(times('CK', 'not a time')).toContain('Advisory issue time not recorded');
       expect(times('CK', 'not a time')).not.toContain('Cook Islands time');
     });
   });
@@ -173,7 +173,7 @@ describe('buildForecastBrief', () => {
     expect(b.kicker).toBe('RAPID EXPOSURE FORECAST · OPERATIONAL BRIEF');
     expect(b.heading).toBe('TC Lola · Vanuatu');
     expect(b.timesLine).toBe(
-      'Track issued: 08 Apr 2026 12:00 UTC · Generated: 08 Apr 2026 12:15 UTC'
+      'Advisory issued: 08 Apr 2026 12:00 UTC · Generated: 08 Apr 2026 12:15 UTC'
     );
   });
 

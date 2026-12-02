@@ -1337,7 +1337,7 @@ export default function DashboardView({
         : `${COUNTRIES[selectedCountry].name} Disaster Risk Map`;
       const issuedText = formatUtc(activeEventRecord?.trackIssuedTime || activeEventRecord?.date);
       const contextText = forecastFraming
-        ? `${FORECAST_SIGNAL} | Track issued: ${issuedText ?? 'unknown'}`
+        ? `${FORECAST_SIGNAL} | Advisory issued: ${issuedText ?? 'unknown'}`
         : `${mapStyle.toUpperCase()} view | Hazards: ${selectedHazardNames} | Opacity: ${layerOpacity}%`;
 
       // The footer is laid out to the image's own width, so no line runs off the edge, and it grows to
