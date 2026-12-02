@@ -18,7 +18,9 @@ export function ageLabel(date: string, now: number): string | null {
   if (Number.isNaN(ms)) return null;
   const days = Math.floor((now - ms) / DAY_MS);
   if (days < 1) return 'today';
-  return days === 1 ? '1 day ago' : `${days} days ago`;
+  if (days < 365) return days === 1 ? '1 day ago' : `${days} days ago`;
+  const years = Math.floor(days / 365);
+  return years === 1 ? '1 year ago' : `${years} years ago`;
 }
 
 /**
@@ -27,11 +29,13 @@ export function ageLabel(date: string, now: number): string | null {
  * never says "active": the dashboard only knows what it has received.
  */
 export function landingEventStatus(
-  event: { date: string; eventKind?: string; isForecast?: boolean },
+  event: { date: string; eventKind?: string; isForecast?: boolean; trackIssuedTime?: string },
   now: number = Date.now()
 ): LandingEventStatus {
-  const age = ageLabel(event.date, now);
   const isForecast = event.eventKind === 'forecast' || (!event.eventKind && event.isForecast);
+  // A forecast is dated by its advisory issue time: `date` is a whole day and can fall after the issue.
+  const when = isForecast && event.trackIssuedTime ? event.trackIssuedTime : event.date;
+  const age = ageLabel(when, now);
   if (!isForecast) {
     return {
       dateLabel: event.eventKind === 'scenario' ? 'Scenario date' : 'Event date',
@@ -40,11 +44,11 @@ export function landingEventStatus(
       note: null,
     };
   }
-  const ms = Date.parse(event.date);
+  const ms = Date.parse(when);
   const hours = Number.isNaN(ms) ? null : (now - ms) / 3600000;
   const state = newestAdvisoryState(hours);
   return {
-    dateLabel: 'Latest advisory received',
+    dateLabel: event.trackIssuedTime ? 'Latest advisory issued' : 'Latest advisory received',
     age,
     state,
     note: state === 'current' ? null : 'No newer advisory received',

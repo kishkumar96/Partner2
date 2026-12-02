@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { EventRecord } from '@/data/eventRecords';
 import { prependBasePath } from '@/utils/basePath';
+import { utcStamp } from '@/utils/forecastInsight';
 import { landingEventStatus } from '@/utils/landingEventStatus';
 
 const KIND_LABEL: Record<string, string> = {
@@ -33,7 +34,9 @@ export default function CountryLatestEvent({ countryCode }: { countryCode: strin
       .then(response => (response.ok ? response.json() : null))
       .then(payload => {
         const events: EventRecord[] = Array.isArray(payload?.events) ? payload.events : [];
-        const newest = [...events].sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
+        // Newest by advisory issue time where there is one: `date` is a whole day, so two runs can tie
+        const key = (e: EventRecord) => Date.parse(e.trackIssuedTime || e.date || '') || 0;
+        const newest = [...events].sort((a, b) => key(b) - key(a))[0];
         setState(newest ?? 'none');
       })
       .catch(() => {
@@ -46,7 +49,8 @@ export default function CountryLatestEvent({ countryCode }: { countryCode: strin
   if (state === 'none') return <p className="mt-3 text-xs text-slate-500">No events yet</p>;
   const kind = state.eventKind ? KIND_LABEL[state.eventKind] : state.isForecast ? 'Forecast' : null;
   const status = landingEventStatus(state);
-  const date = shortDate(state.date);
+  const issued = status.dateLabel === 'Latest advisory issued' ? state.trackIssuedTime : undefined;
+  const date = issued ? utcStamp(issued) : shortDate(state.date);
   return (
     <div className="mt-3 text-xs text-slate-300">
       <p>
