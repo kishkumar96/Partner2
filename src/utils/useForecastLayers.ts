@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchPartnerRiskInformationGeometry } from '@/utils/realDataLoader';
 import type { ForecastExposure } from '@/utils/forecastExposure';
 import type { CountryCode } from '@/types/thredds';
-import { forecastPeriod } from '@/utils/forecastPeriod';
+import { forecastPeriod, forecastWindowLabel } from '@/utils/forecastPeriod';
 import {
   releaseSteps,
   selectAdvisoryReleases,
@@ -77,6 +77,8 @@ export interface ForecastLayerControls {
   timeZoneName: string;
   /** What period the wind shading covers, e.g. "18 Nov 18:00 – 24 Nov 00:00 UTC"; null without a timed track */
   period: string | null;
+  /** The same span in UTC with years, for exports ("18 Nov 2026 18:00 UTC – 24 Nov 2026 00:00 UTC"); null without a timed track */
+  windowUtc: string | null;
 }
 
 /** What the advisory and time-label overlays are drawn from. */
@@ -150,6 +152,11 @@ export function useForecastLayers(
   const period = useMemo(
     () => forecastPeriod(extras?.trackPoints, timeZoneMode, countryCode)?.label ?? null,
     [extras?.trackPoints, timeZoneMode, countryCode]
+  );
+
+  const windowUtc = useMemo(
+    () => forecastWindowLabel(forecastPeriod(extras?.trackPoints, 'utc', countryCode)),
+    [extras?.trackPoints, countryCode]
   );
 
   const radiiLabels = useMemo(
@@ -321,6 +328,7 @@ export function useForecastLayers(
       setTimeZoneMode,
       timeZoneName: zoneName,
       period,
+      windowUtc,
     };
   }, [
     exposure,
@@ -339,6 +347,7 @@ export function useForecastLayers(
     radiiShape,
     extras?.trackPoints,
     period,
+    windowUtc,
     timeZoneMode,
     zoneName,
   ]);

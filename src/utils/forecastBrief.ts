@@ -23,8 +23,12 @@ export interface ForecastBriefInput {
   /** For the country's own time next to UTC. Without it the brief is in UTC only. */
   countryCode?: CountryCode;
   eventName: string;
-  /** Forecast-track issue time (ISO) */
+  /** Advisory issue time (ISO) */
   issuedAt?: string;
+  /** First to last forecast-track time in UTC, from the run's own track (`forecastWindowLabel`); absent when the track has no times */
+  forecastWindow?: string | null;
+  /** The run's identifier, e.g. 2026111818_Xavier, for traceability */
+  advisoryId?: string;
   runCompletedAt?: string;
   /** The run's status as the API reports it, e.g. "complete", "superseded" */
   modelRunStatus?: string;
@@ -53,6 +57,8 @@ export interface ForecastBriefModel {
   kicker: string;
   heading: string;
   timesLine: string;
+  /** "Forecast window: …" or "not recorded": the span the track covers, not a validity period */
+  windowLine: string;
   freshness: BriefFreshness;
   mapCaption: string;
   /** Printed directly under the map and in each page footer */
@@ -113,9 +119,18 @@ const LEVEL_LABEL: Record<PriorityLevel, string> = {
   grey: 'GREY',
 };
 
-function freshnessOf(input: ForecastBriefInput): BriefFreshness {
-  const status = (input.modelRunStatus ?? '').toLowerCase();
-  const age = advisoryAge(input.issuedAt, input.generatedAt.getTime());
+/**
+ * What an export says about how old the advisory is, from the one shared age rule. The brief, the map PNG and
+ * anything else that leaves the dashboard use this, so they cannot disagree. Age alone never says the storm is
+ * active or the forecast valid: it says what the dashboard has received and when.
+ */
+export function advisoryFreshness(
+  issuedAt: string | undefined,
+  nowMs: number,
+  modelRunStatus?: string
+): BriefFreshness {
+  const status = (modelRunStatus ?? '').toLowerCase();
+  const age = advisoryAge(issuedAt, nowMs);
   if (status === 'superseded') {
     return {
       kind: 'superseded',
@@ -138,6 +153,10 @@ function freshnessOf(input: ForecastBriefInput): BriefFreshness {
     kind: 'latest-known',
     text: `Latest advisory known to this dashboard, issued ${age.label}.`,
   };
+}
+
+function freshnessOf(input: ForecastBriefInput): BriefFreshness {
+  return advisoryFreshness(input.issuedAt, input.generatedAt.getTime(), input.modelRunStatus);
 }
 
 /**
@@ -183,6 +202,11 @@ function areaRow(area: ExposureArea): string[] {
     int(area.exposed.healthFacilities),
     int(area.populationInFloodplains),
   ];
+}
+
+/** One wording for the window wherever it is printed; never invents one when the track has no times */
+export function forecastWindowLine(window: string | null | undefined): string {
+  return `Forecast window: ${window ?? NOT_RECORDED}`;
 }
 
 export function buildForecastBrief(input: ForecastBriefInput): ForecastBriefModel {
@@ -251,6 +275,7 @@ export function buildForecastBrief(input: ForecastBriefInput): ForecastBriefMode
   return {
     kicker: 'RAPID EXPOSURE FORECAST · OPERATIONAL BRIEF',
     heading: `${shortName(input.eventName)} · ${input.countryName}`,
+    windowLine: forecastWindowLine(input.forecastWindow),
     timesLine: `${issued ? `Advisory issued: ${issued}${localTimeNote(input.issuedAt, input.countryCode, input.countryName)}` : 'Advisory issue time not recorded'} · Generated: ${generated}`,
     freshness: freshnessOf(input),
     mapCaption: `Forecast wind exposure. Map shows: ${input.layerSummary}. Track: ${trackSource}.`,
@@ -322,7 +347,9 @@ export function buildForecastBrief(input: ForecastBriefInput): ForecastBriefMode
     },
     context: [
       'Source: Rapid Exposure Forecast',
-      `Forecast-track issue time: ${issued ?? NOT_RECORDED}`,
+      `Advisory issue time: ${issued ?? NOT_RECORDED}`,
+      `Forecast window (first to last forecast-track time): ${input.forecastWindow ?? NOT_RECORDED}`,
+      `Advisory run: ${input.advisoryId ?? NOT_RECORDED}`,
       `Run completed: ${formatUtc(input.runCompletedAt) ?? NOT_RECORDED}`,
       `Model run / version: ${NOT_RECORDED}`,
       `Exposure dataset date: ${NOT_RECORDED}`,

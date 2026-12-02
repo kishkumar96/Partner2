@@ -1,4 +1,4 @@
-import { forecastPeriod } from '../forecastPeriod';
+import { forecastPeriod, forecastWindowLabel } from '../forecastPeriod';
 
 const pt = (iso: string) => ({ time: new Date(iso) });
 
@@ -40,5 +40,21 @@ describe('forecastPeriod', () => {
     expect(
       forecastPeriod([pt('2026-11-18T18:00:00Z'), pt('2026-11-18T18:00:00Z')], 'utc', 'CK')
     ).toBeNull();
+  });
+});
+
+describe('forecastWindowLabel', () => {
+  const points = [pt('2026-11-18T18:00:00Z'), pt('2026-11-24T00:00:00Z')];
+
+  it('gives the first and last track time in UTC with the year, whatever zone the dashboard shows', () => {
+    const period = forecastPeriod(points, 'local', 'CK');
+    expect(forecastWindowLabel(period)).toBe('18 Nov 2026 18:00 UTC – 24 Nov 2026 00:00 UTC');
+  });
+
+  it('is null, not a made-up window, when the track has no span', () => {
+    expect(
+      forecastWindowLabel(forecastPeriod([pt('2026-11-18T18:00:00Z')], 'utc', 'CK'))
+    ).toBeNull();
+    expect(forecastWindowLabel(null)).toBeNull();
   });
 });
