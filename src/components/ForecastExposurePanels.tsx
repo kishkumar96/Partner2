@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useNow } from '@/utils/useNow';
+import { issueTimeOf } from '@/utils/forecastRuns';
 import {
   AlertTriangle,
   Building2,
@@ -84,7 +85,7 @@ function ForecastNote() {
 
 export function ForecastFreshness({ event }: { event: EventRecord | null }) {
   if (!event) return null;
-  const issued = event.trackIssuedTime || event.date;
+  const issued = issueTimeOf(event); // never the event's date (TD-013)
   const status = event.modelRunStatus?.replace(/_/g, ' ') || 'imported result';
   const statusLabel = status.charAt(0).toUpperCase() + status.slice(1);
   const superseded = event.modelRunStatus === 'superseded';
@@ -369,7 +370,7 @@ export function ForecastExposureSummary({
     setView(next);
     saveViewPreference(next);
   };
-  const issuedAt = event?.trackIssuedTime || event?.date || null;
+  const issuedAt = event ? issueTimeOf(event) : null; // no issue time means no age, never the event's date
   const now = useNow();
   const insight = useMemo(
     () =>
@@ -692,7 +693,7 @@ function HowToRead() {
 function AdvisoryAgeLine({ event }: { event: EventRecord | null }) {
   const now = useNow();
   if (!event) return null;
-  const issued = event.trackIssuedTime || event.date;
+  const issued = issueTimeOf(event); // never the event's date: no issue time means no age (TD-013)
   const age = advisoryAge(issued, now);
   if (!age) return null;
   return (

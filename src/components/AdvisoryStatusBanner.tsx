@@ -27,6 +27,43 @@ export default function AdvisoryStatusBanner({
   const hours = status.age?.hours;
   const quiet = newestAdvisoryState(hours) === 'quiet';
 
+  // No usable issue time (TD-013): it cannot be called latest, current or old, and nothing about it is verified
+  if (status.kind === 'unknown-time') {
+    const text =
+      'Advisory issue time unavailable. This dashboard cannot tell whether this is the latest advisory or how old it is; priorities are unverified.';
+    if (variant === 'pill') {
+      return (
+        <span
+          role="status"
+          data-testid="advisory-banner"
+          data-state="unknown-time"
+          data-variant="pill"
+          title={text}
+          className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold leading-snug text-amber-100"
+        >
+          <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0 text-amber-300" aria-hidden="true" />
+          <span className="truncate">Advisory issue time unavailable · priorities unverified</span>
+        </span>
+      );
+    }
+    return (
+      <div
+        role="status"
+        data-testid="advisory-banner"
+        data-state="unknown-time"
+        className="rounded-xl border border-amber-400/40 bg-amber-500/10 p-3 text-sm leading-snug text-amber-100"
+      >
+        <p className="flex items-start gap-2">
+          <AlertTriangle
+            className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-300"
+            aria-hidden="true"
+          />
+          <span>{text}</span>
+        </p>
+      </div>
+    );
+  }
+
   if (variant === 'pill' && (status.kind === 'older' || status.kind === 'latest-aging')) {
     // Amber, in the header's one row, beside the advisory it is about: no row of its own
     const older = status.kind === 'older' && status.newer;

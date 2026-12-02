@@ -80,6 +80,7 @@ import {
   listForecastRuns,
   countNewerAdvisories,
   stormNameOf,
+  issueTimeOf,
 } from '@/utils/forecastRuns';
 import AssessmentPendingNotice from '@/components/AssessmentPendingNotice';
 import { withRiskSource } from '@/utils/dataSourceLabel';
@@ -518,7 +519,7 @@ export default function DashboardView({
   const responsePriority = useResponsePriority(
     forecastExposure,
     regionalImpactsGeoJSON,
-    activeEventRecord?.trackIssuedTime || activeEventRecord?.date,
+    issueTimeOf(activeEventRecord ?? {}) ?? undefined,
     selectedCountry
   );
   const [isLoadingDamage, setIsLoadingDamage] = useState({ buildings: false, roads: false });
@@ -1346,7 +1347,7 @@ export default function DashboardView({
       const headerText = forecastFraming
         ? `${COUNTRIES[selectedCountry].name} Forecast Exposure Map`
         : `${COUNTRIES[selectedCountry].name} Disaster Risk Map`;
-      const issuedText = formatUtc(activeEventRecord?.trackIssuedTime || activeEventRecord?.date);
+      const issuedText = formatUtc(issueTimeOf(activeEventRecord ?? {}) ?? undefined);
       const exportFacts = forecastFraming ? forecastExportRef.current : null;
       const freshness = exportFacts
         ? advisoryFreshness(exportFacts.issuedAt, exportedAt.getTime(), exportFacts.modelRunStatus)
@@ -1752,16 +1753,13 @@ export default function DashboardView({
     advisoryStatus?.kind === 'older' ? 'superseded' : activeEventRecord?.modelRunStatus;
   forecastExportRef.current = forecastFramingRef.current
     ? {
-        issuedAt: activeEventRecord?.trackIssuedTime || activeEventRecord?.date,
+        issuedAt: issueTimeOf(activeEventRecord ?? {}) ?? undefined,
         modelRunStatus: exportRunStatus,
         windowUtc: forecastLayerControls?.windowUtc ?? null,
         advisoryId: activeEventRecord?.cycloneName,
         prioritiesUnverifiedAt: (nowMs: number) => {
           if (!responsePriority) return false;
-          const age = advisoryAge(
-            activeEventRecord?.trackIssuedTime || activeEventRecord?.date,
-            nowMs
-          )?.hours;
+          const age = advisoryAge(issueTimeOf(activeEventRecord ?? {}), nowMs)?.hours;
           return isAdvisoryStale(age ?? null, responsePriority.thresholds);
         },
       }
@@ -3453,7 +3451,8 @@ export default function DashboardView({
                       onPick={handlePickEvent}
                     />
                     {(advisoryStatus?.kind === 'older' ||
-                      advisoryStatus?.kind === 'latest-aging') && (
+                      advisoryStatus?.kind === 'latest-aging' ||
+                      advisoryStatus?.kind === 'unknown-time') && (
                       <AdvisoryStatusBanner
                         variant="pill"
                         status={advisoryStatus}
@@ -3574,7 +3573,7 @@ export default function DashboardView({
                           countryName: COUNTRIES[selectedCountry].name,
                           countryCode: selectedCountry,
                           eventName: activeEventRecord?.name ?? 'Forecast',
-                          issuedAt: activeEventRecord?.trackIssuedTime || activeEventRecord?.date,
+                          issuedAt: issueTimeOf(activeEventRecord ?? {}) ?? undefined,
                           runCompletedAt: activeEventRecord?.modelRunFinishedAt,
                           modelRunStatus: exportRunStatus,
                           forecastWindow: forecastLayerControls?.windowUtc ?? null,
@@ -3620,7 +3619,7 @@ export default function DashboardView({
                   forecastMeta={{
                     eventName: activeEventRecord?.name,
                     countryName: COUNTRIES[selectedCountry].name,
-                    issuedAt: activeEventRecord?.trackIssuedTime || activeEventRecord?.date,
+                    issuedAt: issueTimeOf(activeEventRecord ?? {}) ?? undefined,
                     runCompletedAt: activeEventRecord?.modelRunFinishedAt,
                   }}
                 />

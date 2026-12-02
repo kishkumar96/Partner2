@@ -151,7 +151,9 @@ export default function ForecastSummaryView({
             data-testid="summary-advisory-age"
             className="mt-1 text-sm font-semibold leading-snug text-amber-200"
           >
-            {insight.status.kind === 'older' ? (
+            {insight.status.kind === 'unknown-time' ? (
+              <>Advisory issue time unavailable: its age cannot be verified.</>
+            ) : insight.status.kind === 'older' ? (
               <>
                 Not the latest advisory
                 {insight.status.issuedAt ? `, issued ${utcStamp(insight.status.issuedAt)}` : ''}

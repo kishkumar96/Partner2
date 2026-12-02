@@ -5,11 +5,11 @@ const DAY_MS = 24 * 3600 * 1000;
 export interface LandingEventStatus {
   /** What the date on the card is, so it is never "a date of something" */
   dateLabel: string;
-  /** "3 days ago"; null when the date cannot be read */
+  /** "3 days ago"; null when there is no date to age */
   age: string | null;
   /** Forecasts only: current/overdue/quiet by the one advisory-age rule; null for other kinds */
   state: NewestAdvisoryState | null;
-  /** Set when a forecast has gone quiet: the dashboard has received nothing newer */
+  /** Set when a forecast has gone quiet, or has no issue time: what the dashboard cannot vouch for */
   note: string | null;
 }
 
@@ -26,30 +26,37 @@ export function ageLabel(date: string, now: number): string | null {
 /**
  * Landing-card wording for a country's newest event. It states what the date is and how old it is, and for
  * forecasts says when nothing newer has been received, using the same rule as the banner and map line. It
- * never says "active": the dashboard only knows what it has received.
+ * never says "active": the dashboard only knows what it has received. A forecast is dated by its advisory issue
+ * time and nothing else: with none, the event's date is NOT used in its place (TD-013), and the card says the
+ * issue time is unavailable.
  */
 export function landingEventStatus(
   event: { date: string; eventKind?: string; isForecast?: boolean; trackIssuedTime?: string },
   now: number = Date.now()
 ): LandingEventStatus {
   const isForecast = event.eventKind === 'forecast' || (!event.eventKind && event.isForecast);
-  // A forecast is dated by its advisory issue time: `date` is a whole day and can fall after the issue.
-  const when = isForecast && event.trackIssuedTime ? event.trackIssuedTime : event.date;
-  const age = ageLabel(when, now);
   if (!isForecast) {
     return {
       dateLabel: event.eventKind === 'scenario' ? 'Scenario date' : 'Event date',
-      age,
+      age: ageLabel(event.date, now),
       state: null,
       note: null,
     };
   }
-  const ms = Date.parse(when);
-  const hours = Number.isNaN(ms) ? null : (now - ms) / 3600000;
-  const state = newestAdvisoryState(hours);
+  const issued = event.trackIssuedTime;
+  const ms = typeof issued === 'string' && issued.trim() !== '' ? Date.parse(issued) : Number.NaN;
+  if (Number.isNaN(ms)) {
+    return {
+      dateLabel: 'Advisory issue time unavailable',
+      age: null,
+      state: null,
+      note: 'Cannot tell whether this is the latest advisory or how old it is',
+    };
+  }
+  const state = newestAdvisoryState((now - ms) / 3_600_000);
   return {
-    dateLabel: event.trackIssuedTime ? 'Latest advisory issued' : 'Latest advisory received',
-    age,
+    dateLabel: 'Latest advisory issued',
+    age: ageLabel(issued as string, now),
     state,
     note: state === 'current' ? null : 'No newer advisory received',
   };

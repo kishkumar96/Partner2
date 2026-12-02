@@ -51,8 +51,12 @@ export interface InsightArea {
 }
 
 export interface AdvisoryStatus {
-  /** latest: the newest advisory; latest-aging: the newest, but hours old; older: a newer one exists */
-  kind: 'latest' | 'latest-aging' | 'older';
+  /**
+   * latest: the newest advisory; latest-aging: the newest, but hours old; older: a newer one exists;
+   * unknown-time: this advisory has no usable issue time, so it cannot be called latest or current, and nothing
+   * about its age or priorities can be verified (TD-013)
+   */
+  kind: 'latest' | 'latest-aging' | 'older' | 'unknown-time';
   issuedAt: string | null;
   age: AdvisoryAge | null;
   newer: { issuedAt: string; count: number } | null;
@@ -304,7 +308,13 @@ export function buildAdvisoryStatus({
   const age = advisoryAge(issuedAt, now);
   const hasNewer = !Number.isNaN(issuedMs) && !Number.isNaN(latestMs) && latestMs > issuedMs;
   return {
-    kind: hasNewer ? 'older' : age?.stale ? 'latest-aging' : 'latest',
+    kind: Number.isNaN(issuedMs)
+      ? 'unknown-time'
+      : hasNewer
+        ? 'older'
+        : age?.stale
+          ? 'latest-aging'
+          : 'latest',
     issuedAt,
     age,
     newer: hasNewer
