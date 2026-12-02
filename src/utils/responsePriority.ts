@@ -291,10 +291,23 @@ export function isAdvisoryStale(
 /** A measure's value for an area, or null when it is unavailable (missing or invalid): never a stand-in 0 */
 export type PriorityMetrics = Record<PriorityMetric, number | null>;
 
+/**
+ * The wind band as a rank, or null when it is unavailable (docs/EXPOSURE_DATA_SEMANTICS.md, rule 7). REF writes
+ * a blank band for an area with no wind (in real tables, 10 of the 13 Cook Islands regions, always beside known
+ * zeros), so a blank is read as "Not exposed" ONLY when the same row reports nothing exposed. A blank beside real
+ * exposure, or beside an unavailable count, is unknown, and so is a label this version does not recognise.
+ */
+function windBandMetric(area: ExposureArea, rank: number): number | null {
+  if (rank >= 0) return rank;
+  const blank = area.overallWinds === null || area.overallWinds.trim() === '';
+  const { population, buildings } = area.exposed;
+  return blank && population === 0 && buildings === 0 ? 0 : null;
+}
+
 export function areaMetrics(area: ExposureArea): PriorityMetrics {
   const band = windDangerRank(area.overallWinds, area.maxWindKmph);
   return {
-    windBand: Math.max(0, band),
+    windBand: windBandMetric(area, band),
     people: area.exposed.population,
     peopleInFloodplains: area.populationInFloodplains,
     peopleInTrackUncertainty: area.populationInTrackUncertainty,

@@ -66,7 +66,7 @@ describe('TC Xavier 18 Nov 12:00 as the partner API served it', () => {
 
       it('has the wind table of the Cook Islands alone: 15,279 people, none of Samoa’s', () => {
         const total = exposure().byWindDanger.reduce(
-          (sum, band) => sum + band.totals.population,
+          (sum, band) => sum + (band.totals.population ?? 0),
           0
         );
         expect(total).toBe(15279);

@@ -2,24 +2,22 @@
  * The hook that turns an exposure table and an advisory time into operational priorities (TD-002, P0).
  */
 import { act, renderHook } from '@testing-library/react';
-import { toArea, type ForecastExposure } from '../forecastExposure';
+import type { ForecastExposure } from '../forecastExposure';
+import { exposureFixture } from '../testing/forecastFixtures';
 import { useResponsePriority } from '../useResponsePriority';
 
 const HOUR = 3_600_000;
 const ISSUED = '2026-11-18T18:00:00Z';
 
+// Complete rows, as REF writes them: a missing column now means "unavailable", not zero
 const exposure = (regions: Array<[string, string, number]>): ForecastExposure =>
-  ({
-    national: null,
-    regions: regions.map(([name, winds, people]) =>
-      toArea({ Region: name, Overall_Winds: winds, Exposed_Population: people }, name)
-    ),
-    byWindDanger: [],
-    byTrackDistance: [],
-    facilities: [],
-    layers: {},
-    neighbouringCountries: [],
-  }) as unknown as ForecastExposure;
+  exposureFixture({
+    regions: regions.map(([name, winds, people]) => ({
+      name,
+      winds: winds === 'Not exposed' ? '' : winds,
+      people,
+    })),
+  });
 
 const feature = (props: Record<string, unknown>) =>
   ({ type: 'Feature', geometry: null, properties: props }) as unknown as GeoJSON.Feature;

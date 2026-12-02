@@ -1,5 +1,11 @@
 import type { EventRecord } from '@/data/eventRecords';
-import { isExposedDanger, windDangerRank, type ForecastExposure } from './forecastExposure';
+import {
+  isExposedDanger,
+  isKnown,
+  windDangerRank,
+  type ForecastExposure,
+} from './forecastExposure';
+import { sumMeasures } from './exposureCoverage';
 import { stormNameOf } from './forecastRuns';
 import {
   isCoreBand,
@@ -14,9 +20,9 @@ export interface TimelinePoint {
   /** The advisory's record id, so a point can be matched to the one on screen */
   id: string;
   issuedAt: string;
-  /** People under gale-force winds or stronger, confirmed or possible */
-  people: number;
-  buildings: number;
+  /** People under gale-force winds or stronger, confirmed or possible; null when the advisory's figure is unavailable */
+  people: number | null;
+  buildings: number | null;
   /** The strongest wind kind reaching any area, or null when none does */
   strongest: WindKind | null;
 }
@@ -38,7 +44,13 @@ export function strongestBandLabel(exposure: ForecastExposure): string | null {
   consider(exposure.national?.overallWinds);
   exposure.regions.forEach(area => consider(area.overallWinds));
   exposure.byWindDanger.forEach(band => {
-    if (isExposedDanger(band.label) && band.totals.population > 0) consider(band.label);
+    if (
+      isExposedDanger(band.label) &&
+      isKnown(band.totals.population) &&
+      band.totals.population > 0
+    ) {
+      consider(band.label);
+    }
   });
   return best;
 }
@@ -57,7 +69,11 @@ export function strongestWind(exposure: ForecastExposure): WindKind | null {
   consider(label(exposure.national?.overallWinds, exposure.national?.maxWindKmph ?? null));
   exposure.regions.forEach(area => consider(label(area.overallWinds, area.maxWindKmph)));
   exposure.byWindDanger.forEach(band => {
-    if (isExposedDanger(band.label) && band.totals.population > 0) {
+    if (
+      isExposedDanger(band.label) &&
+      isKnown(band.totals.population) &&
+      band.totals.population > 0
+    ) {
       // The band row's WindSpeed is on REF's knot scale (34/48/64), not km/h, so it is no use for the core
       consider(label(band.label, null));
     }
@@ -65,15 +81,21 @@ export function strongestWind(exposure: ForecastExposure): WindKind | null {
   return best;
 }
 
-/** People under forecast winds: the national row, else the sum of its areas. */
-export function exposedPeople(exposure: ForecastExposure): number {
+/**
+ * People under forecast winds: REF's national row, else the sum of its areas. Null when that figure is
+ * unavailable: a national row with no value is not replaced by a sum of areas (the national row also counts what
+ * lies outside every area), and a sum is only given when every area has a value. Never a stand-in 0.
+ */
+export function exposedPeople(exposure: ForecastExposure): number | null {
   if (exposure.national) return exposure.national.exposed.population;
-  return exposure.regions.reduce((sum, area) => sum + area.exposed.population, 0);
+  const sum = sumMeasures(exposure.regions.map(area => area.exposed.population));
+  return sum.complete && sum.count > 0 ? sum.total : null;
 }
 
-export function exposedBuildings(exposure: ForecastExposure): number {
+export function exposedBuildings(exposure: ForecastExposure): number | null {
   if (exposure.national) return exposure.national.exposed.buildings;
-  return exposure.regions.reduce((sum, area) => sum + area.exposed.buildings, 0);
+  const sum = sumMeasures(exposure.regions.map(area => area.exposed.buildings));
+  return sum.complete && sum.count > 0 ? sum.total : null;
 }
 
 /**

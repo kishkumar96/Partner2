@@ -88,6 +88,8 @@ export interface ForecastBriefModel {
 const NOT_RECORDED = 'not recorded';
 
 const int = (n: number) => Math.round(n).toLocaleString('en-US');
+/** A measure for print: a dash when unavailable, never 0 (TD-016) */
+const measure = (n: number | null | undefined) => (n === null || n === undefined ? '—' : int(n));
 
 function compactUsd(n: number): string {
   if (n >= 1e9) return `US$${(n / 1e9).toFixed(2)}B`;
@@ -199,10 +201,10 @@ function areaRow(area: ExposureArea): string[] {
   return [
     area.name,
     shortWind(area.overallWinds),
-    int(area.exposed.population),
-    int(area.exposed.buildings),
-    int(area.exposed.healthFacilities),
-    int(area.populationInFloodplains),
+    measure(area.exposed.population),
+    measure(area.exposed.buildings),
+    measure(area.exposed.healthFacilities),
+    measure(area.populationInFloodplains),
   ];
 }
 
@@ -269,15 +271,22 @@ export function buildForecastBrief(input: ForecastBriefInput): ForecastBriefMode
     !!input.priority &&
     isAdvisoryStale(input.priority.ageHours, { staleAfterHours: input.priority.staleAfterHours });
 
-  const areas = [...exposure.regions].sort((a, b) => b.exposed.population - a.exposed.population);
+  const areas = [...exposure.regions].sort(
+    (a, b) => (b.exposed.population ?? -1) - (a.exposed.population ?? -1)
+  );
   const exposedBands = exposure.byWindDanger.filter(band => isExposedDanger(band.label));
   // The table is for areas that matter: under forecast winds, or inside the track's uncertainty. A dozen rows of
   // zeros push the decision context down and bury the two that are not zero; the rest are counted in one line.
+  // Only an area that is KNOWN to be quiet is left out: all three counts known and zero, and no wind band (REF
+  // leaves the band blank for an area with no wind) or "Not exposed". An area with an unavailable figure stays
+  // in the table, with dashes: it cannot be called quiet.
   const mattersForBrief = (area: ExposureArea) =>
-    area.exposed.population > 0 ||
-    area.exposed.buildings > 0 ||
-    area.populationInTrackUncertainty > 0 ||
-    (!!area.overallWinds && area.overallWinds !== 'Not exposed');
+    !(
+      area.exposed.population === 0 &&
+      area.exposed.buildings === 0 &&
+      area.populationInTrackUncertainty === 0 &&
+      (!area.overallWinds || area.overallWinds === 'Not exposed')
+    );
   const tableAreas = areas.filter(mattersForBrief);
   const quietAreas = areas.length - tableAreas.length;
 
@@ -298,15 +307,18 @@ export function buildForecastBrief(input: ForecastBriefInput): ForecastBriefMode
     disclaimer:
       'Exposure forecast, not a damage estimate. Exposure is not a probability of damage or casualty.',
     headline: [
-      { label: 'People exposed', value: int(totals?.population ?? 0) },
-      { label: 'Buildings in forecast wind zones', value: int(totals?.buildings ?? 0) },
+      { label: 'People exposed', value: measure(totals?.population) },
+      { label: 'Buildings in forecast wind zones', value: measure(totals?.buildings) },
       {
         label: 'Building value potentially exposed',
-        value: compactUsd(totals?.buildingValue ?? 0),
+        value:
+          totals?.buildingValue === null || totals?.buildingValue === undefined
+            ? '—'
+            : compactUsd(totals.buildingValue),
       },
-      { label: 'Health facilities', value: int(totals?.healthFacilities ?? 0) },
-      { label: 'Schools', value: int(totals?.schools ?? 0) },
-      { label: 'Evacuation centres', value: int(totals?.evacuationCentres ?? 0) },
+      { label: 'Health facilities', value: measure(totals?.healthFacilities) },
+      { label: 'Schools', value: measure(totals?.schools) },
+      { label: 'Evacuation centres', value: measure(totals?.evacuationCentres) },
     ],
     priorities: {
       show: !!input.priority && priorityRows.length > 0,
@@ -372,8 +384,8 @@ export function buildForecastBrief(input: ForecastBriefInput): ForecastBriefMode
       headers: ['Forecast wind', 'People', 'Buildings'],
       rows: exposedBands.map(band => [
         shortWind(band.label),
-        int(band.totals.population),
-        int(band.totals.buildings),
+        measure(band.totals.population),
+        measure(band.totals.buildings),
       ]),
     },
     context: [

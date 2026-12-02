@@ -41,19 +41,20 @@ export function advisoryAge(
 }
 
 export interface OperationalPriorities {
-  healthFacilities: number;
-  schools: number;
-  evacuationCentres: number;
+  /** Each null when unavailable (never a stand-in 0) */
+  healthFacilities: number | null;
+  schools: number | null;
+  evacuationCentres: number | null;
   /** Exposed facilities that also sit in a mapped floodplain */
   facilitiesInFloodplain: number;
-  populationInFloodplains: number;
-  roadKm: number;
-  /** The areas with the most people under forecast winds */
+  populationInFloodplains: number | null;
+  roadKm: number | null;
+  /** The areas with the most people under forecast winds; areas whose count is unavailable come last */
   topAreas: Array<{
     name: string;
-    people: number;
+    people: number | null;
     winds: string | null;
-    evacuationCentres: number;
+    evacuationCentres: number | null;
   }>;
 }
 
@@ -62,16 +63,16 @@ export function operationalPriorities(exposure: ForecastExposure): OperationalPr
   const national: ExposureArea | null = exposure.national;
   const exposed: ExposureTotals | undefined = national?.exposed;
   return {
-    healthFacilities: exposed?.healthFacilities ?? 0,
-    schools: exposed?.schools ?? 0,
-    evacuationCentres: exposed?.evacuationCentres ?? 0,
+    healthFacilities: exposed ? exposed.healthFacilities : null,
+    schools: exposed ? exposed.schools : null,
+    evacuationCentres: exposed ? exposed.evacuationCentres : null,
     facilitiesInFloodplain: exposure.facilities.filter(
       facility => facility.inFloodplain && isExposedDanger(facility.danger ?? '')
     ).length,
-    populationInFloodplains: national?.populationInFloodplains ?? 0,
-    roadKm: exposed?.roadKm ?? 0,
+    populationInFloodplains: national ? national.populationInFloodplains : null,
+    roadKm: exposed ? exposed.roadKm : null,
     topAreas: [...exposure.regions]
-      .sort((a, b) => b.exposed.population - a.exposed.population)
+      .sort((a, b) => (b.exposed.population ?? -1) - (a.exposed.population ?? -1))
       .slice(0, 3)
       .map(area => ({
         name: area.name,
@@ -92,7 +93,7 @@ export interface ForecastExportMeta {
   exportedAt?: string;
 }
 
-const CSV_COLUMNS: Array<[string, (area: ExposureArea) => number]> = [
+const CSV_COLUMNS: Array<[string, (area: ExposureArea) => number | null]> = [
   ['people_exposed_to_forecast_winds', area => area.exposed.population],
   ['people_in_floodplains', area => area.populationInFloodplains],
   ['buildings_in_forecast_wind_zones', area => area.exposed.buildings],
@@ -115,11 +116,38 @@ const EXTRA_CSV_COLUMNS: Array<[string, (area: ExposureArea) => number | null]> 
   ['buildings_in_track_uncertainty', area => area.inTrackUncertainty.buildings],
 ];
 
-/** Keeps up to two decimals (0.4 km of road must not export as 0); missing values export as 0. */
+/** Which `ExposureArea.quality` key explains a blank in each exported column */
+const CSV_QUALITY_KEYS: Record<string, string> = {
+  people_exposed_to_forecast_winds: 'exposed.population',
+  people_in_floodplains: 'populationInFloodplains',
+  buildings_in_forecast_wind_zones: 'exposed.buildings',
+  building_value_potentially_exposed_usd: 'exposed.buildingValue',
+  road_km_exposed: 'exposed.roadKm',
+  crop_value_potentially_exposed_usd: 'exposed.cropValue',
+  health_facilities_exposed: 'exposed.healthFacilities',
+  schools_exposed: 'exposed.schools',
+  evacuation_centres_exposed: 'exposed.evacuationCentres',
+  people_in_track_uncertainty: 'populationInTrackUncertainty',
+  buildings_in_track_uncertainty: 'inTrackUncertainty.buildings',
+};
+
+/** "health_facilities_exposed: missing; schools_exposed: invalid": why any blank cell in the row is blank */
+function csvDataUnavailable(area: ExposureArea): string {
+  return Object.entries(CSV_QUALITY_KEYS)
+    .filter(([, key]) => area.quality?.[key])
+    .map(([column, key]) => `${column}: ${area.quality[key]}`)
+    .join('; ');
+}
+
+/**
+ * Keeps up to two decimals (0.4 km of road must not export as 0). An unavailable value exports as an empty cell,
+ * never 0: in a spreadsheet 0 reads as "none exposed" and a blank as "no value" (TD-016). The reason is in the
+ * row's `data_unavailable` column.
+ */
 function csvNumber(value: number | null | undefined): string {
   return typeof value === 'number' && Number.isFinite(value)
     ? String(Number(value.toFixed(2)))
-    : '0';
+    : '';
 }
 
 /** An unknown wind speed stays blank, not 0: 0 km/h would read as no wind */
@@ -139,6 +167,10 @@ export function forecastCsvRows(
     ['forecast_track_issued', meta.issuedAt ?? ''],
     ['run_completed', meta.runCompletedAt || 'not recorded'],
     ['exported', meta.exportedAt ?? ''],
+    [
+      'empty_cells',
+      'An empty cell means the value is unavailable, not zero: see the data_unavailable column',
+    ],
     [],
     [
       'area',
@@ -147,6 +179,8 @@ export function forecastCsvRows(
       ...CSV_COLUMNS.map(([name]) => name),
       'country',
       ...EXTRA_CSV_COLUMNS.map(([name]) => name),
+      // Last, so a partner reading the file by position still gets the same columns before it
+      'data_unavailable',
     ],
   ];
   // The country's strongest wind is the strongest of any of its areas. REF's national row can
@@ -172,6 +206,7 @@ export function forecastCsvRows(
       ...EXTRA_CSV_COLUMNS.map(([name, pick]) =>
         name === 'strongest_wind_kmph' ? csvOptionalNumber(pick(area)) : csvNumber(pick(area))
       ),
+      csvDataUnavailable(area),
     ]);
   }
   return rows;

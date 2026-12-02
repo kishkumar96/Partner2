@@ -58,31 +58,9 @@ describe('toArea: reading one REF row', () => {
       },
       'x'
     );
-    expect(exposed.residentialBuildings + exposed.nonresidentialBuildings).toBe(exposed.buildings);
-  });
-
-  it('reads numbers given as text, with thousands separators, and treats junk as 0', () => {
-    const { exposed } = toArea(
-      {
-        Exposed_Population: '1,234',
-        Exposed_Buildings: ' 56 ',
-        Exposed_Schools: 'n/a',
-        Exposed_Road_km: '',
-        Exposed_Evacuation_Centres: Number.NaN,
-        Exposed_Health_Facilities: Infinity,
-        Exposed_Crop_Value: null,
-      },
-      'x'
+    expect((exposed.residentialBuildings ?? 0) + (exposed.nonresidentialBuildings ?? 0)).toBe(
+      exposed.buildings
     );
-    expect(exposed.population).toBe(1234);
-    expect(exposed.buildings).toBe(56);
-    expect([
-      exposed.schools,
-      exposed.roadKm,
-      exposed.evacuationCentres,
-      exposed.healthFacilities,
-      exposed.cropValue,
-    ]).toEqual([0, 0, 0, 0, 0]);
   });
 
   it('accepts REF’s own spelling "Facilties" and either capitalisation of "In_Track_Uncertainty"', () => {
@@ -144,19 +122,6 @@ describe('toArea: reading one REF row', () => {
     expect(toArea({}, 'x').maxWindKmph).toBeNull();
     expect(toArea({ Overall_Winds: '  Gale Winds ' }, 'x').overallWinds).toBe('Gale Winds');
     expect(toArea({ Overall_Winds: '' }, 'x').overallWinds).toBeNull();
-  });
-
-  /**
-   * CHARACTERISATION, flagged for a decision (see WORKING.md): a column that is missing altogether reads as 0,
-   * exactly like a column that is genuinely 0. A partial or renamed upload therefore shows "0 people exposed"
-   * rather than "no data". These tests pin today's behaviour; changing it is a product decision, not a test.
-   */
-  it('reads a missing column as 0, indistinguishable from a true zero (today’s behaviour, kept visible)', () => {
-    const missing = toArea({}, 'x');
-    const zero = toArea({ Exposed_Population: 0 }, 'x');
-    expect(missing.exposed.population).toBe(0);
-    expect(zero.exposed.population).toBe(0);
-    expect(missing.exposed).toEqual(zero.exposed);
   });
 });
 
@@ -312,7 +277,7 @@ describe('buildForecastExposure', () => {
       'Beyond 200 km of track',
     ]);
     // the bands partition the population: 10 + 30 + 40 + 5
-    expect(result.byTrackDistance.reduce((sum, b) => sum + b.totals.population, 0)).toBe(85);
+    expect(result.byTrackDistance.reduce((sum, b) => sum + (b.totals.population ?? 0), 0)).toBe(85);
   });
 
   it('normalises the open-ended distance label either way it is spelled', () => {

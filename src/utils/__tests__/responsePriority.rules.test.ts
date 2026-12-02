@@ -267,9 +267,54 @@ describe('area metrics from an exposure row', () => {
     });
   });
 
-  it('reads a missing or unrecognised wind band as the lowest rank (0), never negative', () => {
-    expect(areaMetrics(area({ overallWinds: null })).windBand).toBe(0);
-    expect(areaMetrics(area({ overallWinds: 'Something else' })).windBand).toBe(0);
+  describe('the wind band when it is missing (REF leaves it blank for an area with no wind)', () => {
+    const nothingExposed = {
+      exposed: {
+        population: 0,
+        buildings: 0,
+        healthFacilities: 0,
+        schools: 0,
+        evacuationCentres: 0,
+      },
+    };
+
+    it('reads a blank band as "Not exposed" (0) only when the same row reports nothing exposed', () => {
+      expect(areaMetrics(area({ overallWinds: null, ...nothingExposed } as never)).windBand).toBe(
+        0
+      );
+      expect(areaMetrics(area({ overallWinds: '  ', ...nothingExposed } as never)).windBand).toBe(
+        0
+      );
+    });
+
+    it('reads a blank band beside real exposure as unavailable, not as no wind', () => {
+      expect(areaMetrics(area({ overallWinds: null })).windBand).toBeNull(); // 7 people exposed in the fixture
+    });
+
+    it('reads a blank band beside an unavailable count as unavailable', () => {
+      const unknownCount = {
+        exposed: {
+          population: null,
+          buildings: 0,
+          healthFacilities: 0,
+          schools: 0,
+          evacuationCentres: 0,
+        },
+      };
+      expect(
+        areaMetrics(area({ overallWinds: null, ...unknownCount } as never)).windBand
+      ).toBeNull();
+    });
+
+    it('reads a band label this version does not recognise as unavailable', () => {
+      expect(
+        areaMetrics(area({ overallWinds: 'Something else', ...nothingExposed } as never)).windBand
+      ).toBeNull();
+    });
+
+    it('still reads REF explicit "Not exposed" as 0', () => {
+      expect(areaMetrics(area({ overallWinds: 'Not exposed' })).windBand).toBe(0);
+    });
   });
 
   it('uses the area’s own maximum wind for the core ring', () => {
