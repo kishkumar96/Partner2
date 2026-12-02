@@ -109,7 +109,7 @@ import {
   mapExportCredits,
   mapExportFilename,
 } from '@/utils/mapExport';
-import { formatUtc } from '@/utils/forecastBrief';
+import { advisoryFreshness, forecastWindowLine, formatUtc } from '@/utils/forecastBrief';
 import { highlightPoint } from '@/utils/mapHighlight';
 import { CODE_TO_SLUG } from '@/utils/countrySlug';
 import { normalizeHazardIds } from '@/utils/hazardIds';
@@ -1258,6 +1258,14 @@ export default function DashboardView({
 
   // Whether a forecast is showing (set once the view mode is known, below)
   const forecastFramingRef = useRef(false);
+  // What the forecast map image must say about the advisory (kept current below, read when exporting)
+  const forecastExportRef = useRef<{
+    issuedAt?: string;
+    modelRunStatus?: string;
+    windowUtc: string | null;
+    advisoryId?: string;
+    prioritiesUnverified: boolean;
+  } | null>(null);
 
   const handleDownloadMap = useCallback(async () => {
     if (!mapInstance || isDownloadingMap) {
@@ -1336,8 +1344,12 @@ export default function DashboardView({
         ? `${COUNTRIES[selectedCountry].name} Forecast Exposure Map`
         : `${COUNTRIES[selectedCountry].name} Disaster Risk Map`;
       const issuedText = formatUtc(activeEventRecord?.trackIssuedTime || activeEventRecord?.date);
+      const exportFacts = forecastFraming ? forecastExportRef.current : null;
+      const freshness = exportFacts
+        ? advisoryFreshness(exportFacts.issuedAt, exportedAt.getTime(), exportFacts.modelRunStatus)
+        : null;
       const contextText = forecastFraming
-        ? `${FORECAST_SIGNAL} | Advisory issued: ${issuedText ?? 'unknown'}`
+        ? FORECAST_SIGNAL
         : `${mapStyle.toUpperCase()} view | Hazards: ${selectedHazardNames} | Opacity: ${layerOpacity}%`;
 
       // The footer is laid out to the image's own width, so no line runs off the edge, and it grows to
@@ -1350,7 +1362,27 @@ export default function DashboardView({
       };
       const footer = layoutExportFooter(measureText, exportedCanvas.width, exportRatio, {
         headline: headerText,
+        ...(freshness
+          ? {
+              notice: {
+                text: freshness.text,
+                tone: freshness.kind === 'latest-known' ? ('info' as const) : ('warn' as const),
+              },
+            }
+          : {}),
         context: contextText,
+        ...(exportFacts
+          ? {
+              details: [
+                `Advisory issue time: ${issuedText ?? 'not recorded'}`,
+                forecastWindowLine(exportFacts.windowUtc),
+                ...(exportFacts.advisoryId ? [`Advisory run: ${exportFacts.advisoryId}`] : []),
+                ...(exportFacts.prioritiesUnverified
+                  ? ['Response priorities: unverified for this advisory age']
+                  : []),
+              ],
+            }
+          : {}),
         exportedAt,
         credits: mapExportCredits({ basemapStyle: String(basemapStyle), eezVisible: showEez }),
         ...(forecastFraming
@@ -1582,6 +1614,18 @@ export default function DashboardView({
         : 'planning';
   const isPlanningMode = viewMode === 'planning';
   forecastFramingRef.current = !isPlanningMode && !!forecastExposure;
+  forecastExportRef.current = forecastFramingRef.current
+    ? {
+        issuedAt: activeEventRecord?.trackIssuedTime || activeEventRecord?.date,
+        modelRunStatus: activeEventRecord?.modelRunStatus,
+        windowUtc: forecastLayerControls?.windowUtc ?? null,
+        advisoryId: activeEventRecord?.cycloneName,
+        prioritiesUnverified:
+          !!responsePriority &&
+          (responsePriority.ageHours === null ||
+            responsePriority.ageHours > responsePriority.thresholds.staleAfterHours),
+      }
+    : null;
 
   // In planning mode the Hazards filter picks which scenario products are
   // offered (cyclone vs flood-type); with nothing or both selected, all are.
@@ -3487,6 +3531,8 @@ export default function DashboardView({
                           issuedAt: activeEventRecord?.trackIssuedTime || activeEventRecord?.date,
                           runCompletedAt: activeEventRecord?.modelRunFinishedAt,
                           modelRunStatus: activeEventRecord?.modelRunStatus,
+                          forecastWindow: forecastLayerControls?.windowUtc ?? null,
+                          advisoryId: activeEventRecord?.cycloneName,
                           layerSummary: forecastLayerControls?.summary ?? 'none',
                           activeLayers: forecastLayerControls
                             ? forecastLayerControls.options

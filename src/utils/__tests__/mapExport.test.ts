@@ -141,6 +141,44 @@ describe('the footer', () => {
     }
   });
 
+  it('draws the freshness notice and the advisory facts, and keeps them inside the image', () => {
+    const full = {
+      ...input,
+      context: 'Planning signal — exposure, not a damage estimate',
+      notice: {
+        text: 'ADVISORY ISSUED 13 DAYS AGO: a newer advisory may be available; check before acting.',
+        tone: 'warn' as const,
+      },
+      details: [
+        'Advisory issue time: 18 Nov 2026 18:00 UTC',
+        'Forecast window: 18 Nov 2026 18:00 UTC – 24 Nov 2026 00:00 UTC',
+        'Advisory run: 2026111818_Xavier',
+      ],
+    };
+    const text = (width: number) =>
+      layoutExportFooter(measure, width, width / 960, full).items.filter(
+        (i): i is Extract<typeof i, { kind: 'text' }> => i.kind === 'text'
+      );
+    for (const width of [640, 960]) {
+      const joined = text(width)
+        .map(i => i.text)
+        .join(' ');
+      expect(joined).toContain('check before acting');
+      expect(joined).toContain('Forecast window:');
+      expect(joined).toContain('2026111818_Xavier');
+      expect(joined).toContain('Exported');
+      for (const item of text(width)) {
+        expect(item.x + measure(item.text, item.font)).toBeLessThanOrEqual(width);
+      }
+    }
+    // The warning sits above the facts, right under the headline
+    const lines = text(960).map(i => i.text);
+    expect(lines.findIndex(l => l.startsWith('ADVISORY ISSUED'))).toBeLessThan(
+      lines.findIndex(l => l.startsWith('Advisory issue time'))
+    );
+    expect(text(960).find(i => i.text.startsWith('ADVISORY ISSUED'))?.color).toBe('#fcd34d');
+  });
+
   it('grows to hold what it says: a narrower image needs a taller footer', () => {
     const wide = layoutExportFooter(measure, 1920, 2, input);
     const narrow = layoutExportFooter(measure, 640, 1, input);

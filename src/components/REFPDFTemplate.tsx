@@ -287,6 +287,12 @@ const REFPDFTemplate = forwardRef<HTMLDivElement, REFPDFTemplateProps>(
             <div style={{ fontSize: '8.5pt', color: '#dbeafe', marginTop: '1mm' }}>
               {brief.timesLine}
             </div>
+            <div
+              style={{ fontSize: '8.5pt', color: '#dbeafe', marginTop: '0.5mm' }}
+              data-testid="ref-brief-window"
+            >
+              {brief.windowLine}
+            </div>
           </div>
           <div
             style={{

@@ -139,7 +139,11 @@ export function wrapText(
 
 export interface ExportFooterInput {
   headline: string;
+  /** A warning or status that must travel with the image (e.g. how old the advisory is); drawn right under the headline */
+  notice?: { text: string; tone: 'warn' | 'info' };
   context: string;
+  /** Further facts, one line each (advisory issue time, forecast window, run id...) */
+  details?: string[];
   exportedAt: Date;
   credits: string;
   legendTitle?: string;
@@ -203,7 +207,13 @@ export function layoutExportFooter(
   };
 
   block(input.headline, 15, 600, '#f8fafc', 2);
-  block(input.context, 12, 400, '#cbd5e1', 6);
+  if (input.notice) {
+    block(input.notice.text, 13, 700, input.notice.tone === 'warn' ? '#fcd34d' : '#cbd5e1', 2);
+  }
+  block(input.context, 12, 400, '#cbd5e1', input.details?.length ? 2 : 6);
+  (input.details ?? []).forEach((line, index, all) =>
+    block(line, 12, 400, '#cbd5e1', index === all.length - 1 ? 6 : 1)
+  );
 
   if (input.legend && input.legend.length > 0) {
     const size = Math.round(12 * ratio);

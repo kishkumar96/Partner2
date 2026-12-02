@@ -26,6 +26,19 @@ function formatInstant(date: Date, timeZone: string): string {
   return `${get('day')} ${get('month')} ${get('hour')}:${get('minute')}`;
 }
 
+const utcStamp = (date: Date) =>
+  `${String(date.getUTCDate()).padStart(2, '0')} ${date.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })} ${date.getUTCFullYear()} ${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')} UTC`;
+
+/**
+ * "18 Nov 2026 18:00 UTC – 24 Nov 2026 00:00 UTC": the first and last forecast-track times, always in UTC and
+ * with the year, for exports that travel without the dashboard around them. It is the span the track covers,
+ * not a statement that the forecast is valid or the storm is active.
+ */
+export function forecastWindowLabel(period: ForecastPeriod | null | undefined): string | null {
+  if (!period) return null;
+  return `${utcStamp(period.start)} – ${utcStamp(period.end)}`;
+}
+
 /** Null when the track has fewer than two usable times: one point is a moment, not a period. */
 export function forecastPeriod(
   points: ReadonlyArray<{ time: Date }> | null | undefined,
