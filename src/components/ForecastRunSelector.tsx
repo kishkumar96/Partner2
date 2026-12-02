@@ -1,6 +1,7 @@
 'use client';
 
 import { newestBadgeLabel } from '@/utils/advisoryWording';
+import { useNow } from '@/utils/useNow';
 import { advisoryAge } from '@/utils/forecastBriefing';
 import { useState } from 'react';
 import {
@@ -12,6 +13,7 @@ import {
   type StormStatusFilter,
 } from '@/utils/forecastRunFilters';
 import {
+  advisoryOrderingNotes,
   groupForecastRuns,
   newestUsableRun,
   type ForecastRun,
@@ -23,9 +25,11 @@ const VISIBLE_ADVISORIES = 6;
 /** A list only a little longer than this is shown whole: a button to reveal one or two rows is worse than the rows */
 const COLLAPSE_AFTER = VISIBLE_ADVISORIES + 2;
 
-function formatIssued(iso: string): string {
+function formatIssued(iso: string | null): string {
+  // No issue time is said so: it is never replaced by the event's date or the current time (TD-013)
+  if (iso === null) return 'Issue time unavailable';
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso || 'Unknown time';
+  if (Number.isNaN(date.getTime())) return 'Issue time unavailable';
   return `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
 
@@ -188,11 +192,13 @@ export default function ForecastRunSelector({
   /** Clock for "active storm", injectable for tests */
   now?: number;
 }) {
+  const clock = useNow();
+  const clockNow = now ?? clock; // a test can still pass its own clock
   const [showAll, setShowAll] = useState(false);
   const [filter, setFilter] = useState<StormFilter>(NO_STORM_FILTER);
   if (runs.length < 2) return null;
 
-  const allGroups = groupForecastRuns(runs, now);
+  const allGroups = groupForecastRuns(runs, clockNow);
   const selectedAll =
     allGroups.find(group => group.runs.some(run => run.id === activeRunId)) ?? allGroups[0];
   // What is on screen stays listed, so a filter can never swap the forecast being looked at
@@ -220,6 +226,8 @@ export default function ForecastRunSelector({
     : selected.runs;
 
   const plain = variant === 'plain';
+  // How well this storm's advisories could be ordered: missing issue times, or several at the latest time
+  const notes = advisoryOrderingNotes(selected.runs);
   return (
     <div
       className={
@@ -283,6 +291,18 @@ export default function ForecastRunSelector({
         </div>
       )}
 
+      {notes.length > 0 && (
+        <div
+          role="note"
+          className="space-y-1 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-[11px] leading-snug text-amber-100"
+          data-testid="advisory-order-notes"
+        >
+          {notes.map(note => (
+            <p key={note}>{note}</p>
+          ))}
+        </div>
+      )}
+
       <ul aria-labelledby="forecast-run-label" className="space-y-1">
         {visible.map(run => {
           const isActive = run.id === activeRunId;
@@ -302,7 +322,13 @@ export default function ForecastRunSelector({
                 <span className="font-medium">{formatIssued(run.issuedAt)}</span>
                 {run.isLatest && (
                   <span className="ml-2 text-sky-300">
-                    {newestBadgeLabel(advisoryAge(run.issuedAt, now)?.hours)}
+                    {newestBadgeLabel(advisoryAge(run.issuedAt, clockNow)?.hours)}
+                    {run.sharesLatestIssueTime ? ' · shares this issue time' : ''}
+                  </span>
+                )}
+                {run.issuedAt === null && (
+                  <span className="ml-2 text-amber-300" data-testid="advisory-time-unavailable">
+                    cannot be ordered
                   </span>
                 )}
                 {run.status && run.status !== 'complete' && (

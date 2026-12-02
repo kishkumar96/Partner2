@@ -72,9 +72,14 @@ const exposure: ForecastExposure = {
   }),
   regions,
   byWindDanger: [
-    { label: 'Hurricane Winds', value: null, totals: totals({ population: 79950, buildings: 5 }) },
-    { label: 'Track Uncertainty', value: null, totals: totals({ population: 43510 }) },
-    { label: 'Gale Winds', value: null, totals: totals({ population: 16600 }) },
+    {
+      label: 'Hurricane Winds',
+      value: null,
+      totals: totals({ population: 79950, buildings: 5 }),
+      quality: {},
+    },
+    { label: 'Track Uncertainty', value: null, totals: totals({ population: 43510 }), quality: {} },
+    { label: 'Gale Winds', value: null, totals: totals({ population: 16600 }), quality: {} },
   ],
   byTrackDistance: [],
   facilities: [],

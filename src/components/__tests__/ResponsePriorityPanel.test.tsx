@@ -65,6 +65,7 @@ const make = (ageHours: number | null, thresholds: PriorityThresholds = defaultT
     reset,
     ageHours,
     features: null,
+    evaluateAt: jest.fn(),
   };
   return { priority, update, reset };
 };

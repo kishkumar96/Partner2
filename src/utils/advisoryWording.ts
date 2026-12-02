@@ -67,6 +67,8 @@ export function noNewerSentence(
  * of the map alone cannot pass an old advisory off as current. Null when there is no status to report.
  */
 export function mapStatusLine(status: AdvisoryStatus | null | undefined): string | null {
+  if (status?.kind === 'unknown-time')
+    return 'Advisory issue time unavailable · priorities unverified';
   if (!status || !status.issuedAt) return null;
   const issued = utcStamp(status.issuedAt);
   const age = status.age?.label;

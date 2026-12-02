@@ -73,6 +73,8 @@ describe('forecast CSV on the real Xavier run', () => {
       'strongest_wind_kmph',
       'people_in_track_uncertainty',
       'buildings_in_track_uncertainty',
+      // Added last (TD-016), so a partner reading by position still gets every earlier column unchanged
+      'data_unavailable',
     ]);
   });
 

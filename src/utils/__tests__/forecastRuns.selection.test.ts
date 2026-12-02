@@ -79,41 +79,6 @@ describe('listForecastRuns', () => {
     );
     expect(run).toMatchObject({ status: 'failed', error: 'out of memory' });
   });
-
-  /**
-   * KNOWN DEFECTS, pinned so a fix is a deliberate change (see WORKING.md, TD-013 and TD-014). Neither is a
-   * scientific rule; both are in how "latest" is chosen, so the intended behaviour needs agreeing first.
-   */
-  describe('known defects in choosing "latest" (TD-013, TD-014)', () => {
-    it('TD-013: a run whose issue time is unreadable text sorts first and is flagged Latest', () => {
-      const records = [
-        rec('a', { trackIssuedTime: at('06:00') }),
-        rec('b', { trackIssuedTime: at('18:00') }),
-        rec('bad', { trackIssuedTime: 'garbage' }),
-      ];
-      const runs = listForecastRuns(records, 'CK');
-      expect(ids(runs)[0]).toBe('bad'); // wanted: 'b'
-      expect(runs[0].isLatest).toBe(true);
-      // ...while the run that opens by default, and the storm grouping, rank the unreadable one oldest
-      expect(defaultForecastRecord(records)?.id).toBe('b');
-      expect(ids(groupForecastRuns(runs, Date.parse(at('20:00')))[0].runs)[0]).toBe('b');
-    });
-
-    it('TD-013: a run with no issue time and no date sorts after the real ones, as it should', () => {
-      const runs = listForecastRuns(
-        [rec('blank'), rec('a', { trackIssuedTime: at('06:00') })],
-        'CK'
-      );
-      expect(ids(runs)).toEqual(['a', 'blank']);
-    });
-
-    it('TD-014: with identical issue times, "latest" depends on the order the API returned them', () => {
-      const x = rec('x', { trackIssuedTime: at('18:00') });
-      const y = rec('y', { trackIssuedTime: at('18:00') });
-      expect(listForecastRuns([x, y], 'CK').find(r => r.isLatest)?.id).toBe('x');
-      expect(listForecastRuns([y, x], 'CK').find(r => r.isLatest)?.id).toBe('y'); // wanted: the same run both times
-    });
-  });
 });
 
 describe('defaultForecastRecord (what opens first)', () => {

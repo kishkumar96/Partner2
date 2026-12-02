@@ -110,6 +110,9 @@ export function buildAdvisoryReleases(
   for (const record of records) {
     const run = runs.get(record.id);
     if (!run || !record.backendCycloneTrackId) continue;
+    // A run with no usable issue time has no place on a time scale: it is not drawn as an advisory origin (the
+    // picker still lists it), rather than being given a guessed time
+    if (run.issuedAt === null) continue;
     const row = rowsById.get(String(record.backendCycloneTrackId));
     if (!row) continue;
 

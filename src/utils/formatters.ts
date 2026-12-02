@@ -1,18 +1,46 @@
 import { getHazardColor as getThemeHazardColor } from '@/theme/colors';
 
+interface Magnitude {
+  at: number;
+  suffix: string;
+}
+
+/**
+ * A compact number ("12.35K", "1.25M"), promoted to the next magnitude when ROUNDING carries it across the
+ * boundary: 999,999 is "1M", not "1,000K", and 999,999,999 is "1B" (TD-019). The unit is chosen from the value as
+ * it will be shown (two decimals), not from the raw value. `tiers` run from the largest unit to the smallest;
+ * null when the value is below the smallest. The caller's value is never changed: this is for display only, and a
+ * detailed table or an export uses the full-precision number.
+ */
+function compactMagnitude(value: number, tiers: Magnitude[]): string | null {
+  let index = tiers.findIndex(tier => value >= tier.at);
+  if (index === -1) return null;
+  for (;;) {
+    const rounded = Number((value / tiers[index].at).toFixed(2));
+    if (rounded >= 1000 && index > 0) {
+      index -= 1; // 1,000.00 of a unit is 1 of the next one up
+      continue;
+    }
+    return `${rounded.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}${tiers[index].suffix}`;
+  }
+}
+
+const CURRENCY_TIERS: Magnitude[] = [
+  { at: 1e9, suffix: 'B' },
+  { at: 1e6, suffix: 'M' },
+  { at: 1e3, suffix: 'K' },
+];
+const NUMBER_TIERS: Magnitude[] = [
+  { at: 1e6, suffix: 'M' },
+  { at: 1e3, suffix: 'K' },
+];
+
 export function formatCurrency(value: number | undefined | null): string {
   if (value == null || isNaN(value)) {
     return '$0';
   }
-  if (value >= 1000000000) {
-    return `$${(value / 1000000000).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}B`;
-  }
-  if (value >= 1000000) {
-    return `$${(value / 1000000).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}M`;
-  }
-  if (value >= 1000) {
-    return `$${(value / 1000).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}K`;
-  }
+  const compact = compactMagnitude(value, CURRENCY_TIERS);
+  if (compact !== null) return `$${compact}`;
   // For whole numbers, don't show decimal places
   // For decimals, show up to 2 decimal places
   const isWholeNumber = Number.isInteger(value);
@@ -22,16 +50,20 @@ export function formatCurrency(value: number | undefined | null): string {
   })}`;
 }
 
+/**
+ * A measure that may be unavailable: a dash, never a 0. A known 0 reads "0"; a missing, invalid or not-applicable
+ * value reads "—" (TD-016). Use this wherever the value comes from exposure data.
+ */
+export function formatMeasure(value: number | undefined | null): string {
+  return value == null || !Number.isFinite(value) ? '—' : formatNumber(value);
+}
+
 export function formatNumber(value: number | undefined | null): string {
   if (value == null || isNaN(value)) {
     return '0';
   }
-  if (value >= 1000000) {
-    return `${(value / 1000000).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}M`;
-  }
-  if (value >= 1000) {
-    return `${(value / 1000).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}K`;
-  }
+  const compact = compactMagnitude(value, NUMBER_TIERS);
+  if (compact !== null) return compact;
   // For whole numbers, don't show decimal places
   // For decimals, show up to 2 decimal places
   const isWholeNumber = Number.isInteger(value);

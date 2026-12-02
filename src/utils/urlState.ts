@@ -11,6 +11,7 @@
 import { BASEMAP_STYLES } from '@/utils/basemaps';
 import { SHARED_MOBILE_PANELS, type SharedMobilePanel } from '@/utils/mobilePanel';
 import { parseAdvisoryPin } from '@/utils/advisoryLink';
+import { HAZARD_PRODUCTS } from '@/utils/hazardZarr';
 
 /**
  * Map state that can be persisted in URL
@@ -78,11 +79,12 @@ export interface MapURLState {
 export function serializeMapState(state: MapURLState): URLSearchParams {
   const params = new URLSearchParams();
 
-  if (state.center) {
+  // Only finite numbers are written: a link must never carry "NaN" or "Infinity"
+  if (state.center && Number.isFinite(state.center.lat) && Number.isFinite(state.center.lng)) {
     params.set('lat', state.center.lat.toFixed(4));
     params.set('lng', state.center.lng.toFixed(4));
   }
-  if (state.zoom !== undefined) {
+  if (state.zoom !== undefined && Number.isFinite(state.zoom)) {
     params.set('zoom', state.zoom.toFixed(1));
   }
 
@@ -120,10 +122,13 @@ export function serializeMapState(state: MapURLState): URLSearchParams {
 
   if (state.hazardScenarioProduct) {
     params.set('hazProduct', state.hazardScenarioProduct);
-    if (state.hazardScenarioSlr !== undefined) {
+    if (state.hazardScenarioSlr !== undefined && Number.isFinite(state.hazardScenarioSlr)) {
       params.set('hazSlr', String(state.hazardScenarioSlr));
     }
-    if (state.hazardScenarioReturnPeriod !== undefined) {
+    if (
+      state.hazardScenarioReturnPeriod !== undefined &&
+      Number.isFinite(state.hazardScenarioReturnPeriod)
+    ) {
       params.set('hazRp', String(state.hazardScenarioReturnPeriod));
     }
     if (state.hazardScenarioEvent) {
@@ -134,79 +139,218 @@ export function serializeMapState(state: MapURLState): URLSearchParams {
   return params;
 }
 
-export function deserializeMapState(params: URLSearchParams): Partial<MapURLState> {
+/** One parameter of a link that was refused, and why: for tests, and so a substitution can be disclosed */
+export interface UrlIssue {
+  param: string;
+  value: string;
+  reason: string;
+}
+
+// A plain decimal only. No exponent ("1e2"), no "Infinity" or "NaN", no hex, no thousands separators, no trailing
+// text ("12abc"): parseFloat would accept the last and the first, and a map position must never be a surprise.
+const PLAIN_DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)$/;
+const PLAIN_INTEGER = /^\d+$/;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+// Printable text only, no markup characters: names and ids in a link are looked up, never trusted as content
+const SAFE_TEXT = /^[^\u0000-\u001f\u007f<>"`\\]{1,100}$/;
+const MAX_LIST_ITEMS = 50;
+/** Zoom MapLibre supports for this app: below 0 or past street level is not a real view */
+const ZOOM_RANGE = { min: 0, max: 22 } as const;
+
+/**
+ * The state a link names, with every parameter checked by type and range (TD-018). A link is external input:
+ * nothing in it is trusted. A parameter that is empty, repeated, not the right type, out of range or not a known
+ * value is IGNORED and recorded in `issues`, so the page falls back to its documented default instead of
+ * receiving NaN, Infinity or an arbitrary string. Never throws.
+ *
+ *   lat -90..90, lng -180..180 (both needed)   zoom 0..22            plain decimals only (no 1e2, 12abc, NaN)
+ *   cyclone, hazRp: whole numbers              hazSlr 0..10 m        advisory: letters, digits, _ and -, not first -
+ *   agg, style, mode, panel: known words       map, filters, summary, story: only "true" turns them on
+ *   dateStart, dateEnd: real YYYY-MM-DD        lists: up to 50 plain items of up to 100 characters
+ *   basemap: a known name, or an https:// style address
+ *   hazProduct: a known product (the scenario is ignored whole if it is not)
+ */
+export function inspectMapState(params: URLSearchParams): {
+  state: Partial<MapURLState>;
+  issues: UrlIssue[];
+} {
   const state: Partial<MapURLState> = {};
+  const issues: UrlIssue[] = [];
+  const refuse = (param: string, value: string, reason: string) =>
+    issues.push({ param, value, reason });
 
-  const lat = params.get('lat');
-  const lng = params.get('lng');
-  if (lat && lng) {
-    state.center = { lat: parseFloat(lat), lng: parseFloat(lng) };
+  /** The one value of a parameter, or undefined when absent, empty or repeated (ambiguous: none is used) */
+  const single = (key: string): string | undefined => {
+    const all = params.getAll(key);
+    if (all.length === 0) return undefined;
+    if (all.length > 1) {
+      refuse(key, all.join(' | '), 'repeated');
+      return undefined;
+    }
+    const value = all[0].trim();
+    if (value === '') {
+      refuse(key, '', 'empty');
+      return undefined;
+    }
+    return value;
+  };
+  const decimal = (key: string, min: number, max: number): number | undefined => {
+    const value = single(key);
+    if (value === undefined) return undefined;
+    if (!PLAIN_DECIMAL.test(value)) {
+      refuse(key, value, 'not a plain number');
+      return undefined;
+    }
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < min || n > max) {
+      refuse(key, value, `outside ${min} to ${max}`);
+      return undefined;
+    }
+    return n;
+  };
+  const integer = (key: string, max: number): number | undefined => {
+    const value = single(key);
+    if (value === undefined) return undefined;
+    const n = PLAIN_INTEGER.test(value) ? Number(value) : Number.NaN;
+    if (!Number.isSafeInteger(n) || n > max) {
+      refuse(key, value, `not a whole number up to ${max}`);
+      return undefined;
+    }
+    return n;
+  };
+  const text = (key: string): string | undefined => {
+    const value = single(key);
+    if (value === undefined) return undefined;
+    if (!SAFE_TEXT.test(value)) {
+      refuse(key, value, 'not plain text of up to 100 characters');
+      return undefined;
+    }
+    return value;
+  };
+  const list = (key: string): string[] | undefined => {
+    const value = single(key);
+    if (value === undefined) return undefined;
+    const items: string[] = [];
+    for (const raw of value.split(',')) {
+      const item = raw.trim();
+      if (item === '') continue;
+      if (!SAFE_TEXT.test(item))
+        refuse(key, item, 'item is not plain text of up to 100 characters');
+      else if (items.length < MAX_LIST_ITEMS) items.push(item);
+      else refuse(key, item, `more than ${MAX_LIST_ITEMS} items`);
+    }
+    return items.length > 0 ? items : undefined;
+  };
+  const date = (key: string): string | undefined => {
+    const value = single(key);
+    if (value === undefined) return undefined;
+    // toISOString throws on an invalid date, so check validity first; a date that rolls over (30 February) does
+    // not read back as itself and is refused too
+    const parsed = ISO_DATE.test(value) ? new Date(`${value}T00:00:00Z`) : null;
+    const real =
+      parsed !== null && !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(value);
+    if (!real) {
+      refuse(key, value, 'not a real YYYY-MM-DD date');
+      return undefined;
+    }
+    return value;
+  };
+  const word = <T extends string>(key: string, allowed: readonly T[]): T | undefined => {
+    const value = single(key);
+    if (value === undefined) return undefined;
+    if (!(allowed as readonly string[]).includes(value)) {
+      refuse(key, value, `not one of ${allowed.join(', ')}`);
+      return undefined;
+    }
+    return value as T;
+  };
+  /** Only the exact word "true" turns a panel or mode on; anything else is the default (off) */
+  const flag = (key: string): boolean => {
+    const value = single(key);
+    if (value === undefined) return false;
+    if (value !== 'true') refuse(key, value, 'only "true" is read; the default applies');
+    return value === 'true';
+  };
+
+  // Position: both coordinates, each in range, or neither
+  const lat = decimal('lat', -90, 90);
+  const lng = decimal('lng', -180, 180);
+  if (lat !== undefined && lng !== undefined) state.center = { lat, lng };
+  else if (lat !== undefined || lng !== undefined) {
+    refuse(lat === undefined ? 'lat' : 'lng', '', 'a position needs both lat and lng');
   }
+  const zoom = decimal('zoom', ZOOM_RANGE.min, ZOOM_RANGE.max);
+  if (zoom !== undefined) state.zoom = zoom;
 
-  const zoom = params.get('zoom');
-  if (zoom) state.zoom = parseFloat(zoom);
-
-  const region = params.get('region');
+  const region = text('region');
   if (region) state.region = region;
 
-  const hazards = params.get('hazards');
-  if (hazards) state.hazards = hazards.split(',').filter(Boolean);
+  const hazards = list('hazards');
+  if (hazards) state.hazards = hazards;
+  const sectors = list('sectors');
+  if (sectors) state.sectors = sectors;
+  const events = list('events');
+  if (events) state.events = events;
 
-  const sectors = params.get('sectors');
-  if (sectors) state.sectors = sectors.split(',').filter(Boolean);
+  const advisoryRaw = single('advisory');
+  if (advisoryRaw !== undefined) {
+    const advisory = parseAdvisoryPin(advisoryRaw);
+    if (advisory) state.advisory = advisory;
+    else refuse('advisory', advisoryRaw, 'not a valid advisory identifier');
+  }
 
-  const events = params.get('events');
-  if (events) state.events = events.split(',').filter(Boolean);
-
-  const advisory = parseAdvisoryPin(params.get('advisory'));
-  if (advisory) state.advisory = advisory;
-
-  const dateStart = params.get('dateStart');
+  const dateStart = date('dateStart');
   if (dateStart) state.dateStart = dateStart;
-
-  const dateEnd = params.get('dateEnd');
+  const dateEnd = date('dateEnd');
   if (dateEnd) state.dateEnd = dateEnd;
 
-  const agg = params.get('agg');
-  if (agg === 'province' || agg === 'district') state.aggregation = agg;
+  const agg = word('agg', ['province', 'district'] as const);
+  if (agg) state.aggregation = agg;
+  const layers = list('layers');
+  if (layers) state.layers = layers;
+  const style = word('style', ['loss', 'wind'] as const);
+  if (style) state.mapStyle = style;
 
-  const layers = params.get('layers');
-  if (layers) state.layers = layers.split(',').filter(Boolean);
-
-  const style = params.get('style');
-  if (style === 'loss' || style === 'wind') state.mapStyle = style;
-
-  const basemap = params.get('basemap');
-  if (basemap) state.basemap = decodeBasemapUrl(basemap);
-
-  const cycloneIndex = params.get('cyclone');
-  if (cycloneIndex) state.cycloneIndex = parseInt(cycloneIndex, 10);
-
-  if (params.get('story') === 'true') state.storyMode = true;
-  if (params.get('filters') === 'true') state.showFilters = true;
-  if (params.get('map') === 'true') state.showMapControls = true;
-  if (params.get('summary') === 'true') state.showSummary = true;
-  const panel = params.get('panel');
-  if (panel && (SHARED_MOBILE_PANELS as readonly string[]).includes(panel)) {
-    state.mobilePanel = panel as SharedMobilePanel;
-  }
-  const eez = params.get('eez');
-  if (eez === 'off' || eez === '0' || eez === 'false') state.eezVisible = false;
-  const mode = params.get('mode');
-  if (mode === 'event' || mode === 'planning') state.viewMode = mode;
-
-  const hazProduct = params.get('hazProduct');
-  if (hazProduct) {
-    state.hazardScenarioProduct = hazProduct;
-    const hazSlr = params.get('hazSlr');
-    if (hazSlr !== null) state.hazardScenarioSlr = parseFloat(hazSlr);
-    const hazRp = params.get('hazRp');
-    if (hazRp !== null) state.hazardScenarioReturnPeriod = parseInt(hazRp, 10);
-    const hazEvent = params.get('hazEvent');
-    if (hazEvent) state.hazardScenarioEvent = hazEvent;
+  const basemap = single('basemap');
+  if (basemap !== undefined) {
+    const decoded = decodeBasemapUrl(basemap);
+    if (decoded) state.basemap = decoded;
+    else refuse('basemap', basemap, 'not a known basemap or an https:// style address');
   }
 
-  return state;
+  const cyclone = integer('cyclone', 100000);
+  if (cyclone !== undefined) state.cycloneIndex = cyclone;
+
+  if (flag('story')) state.storyMode = true;
+  if (flag('filters')) state.showFilters = true;
+  if (flag('map')) state.showMapControls = true;
+  if (flag('summary')) state.showSummary = true;
+  const panel = word('panel', SHARED_MOBILE_PANELS as readonly SharedMobilePanel[]);
+  if (panel) state.mobilePanel = panel;
+
+  const eez = single('eez');
+  if (eez !== undefined) {
+    if (eez === 'off' || eez === '0' || eez === 'false') state.eezVisible = false;
+    else refuse('eez', eez, 'only off, 0 or false is read; the default (on) applies');
+  }
+  const mode = word('mode', ['event', 'planning'] as const);
+  if (mode) state.viewMode = mode;
+
+  const product = word('hazProduct', Object.keys(HAZARD_PRODUCTS));
+  if (product) {
+    state.hazardScenarioProduct = product;
+    const slr = decimal('hazSlr', 0, 10);
+    if (slr !== undefined) state.hazardScenarioSlr = slr;
+    const returnPeriod = integer('hazRp', 100000);
+    if (returnPeriod !== undefined) state.hazardScenarioReturnPeriod = returnPeriod;
+    const event = text('hazEvent');
+    if (event) state.hazardScenarioEvent = event;
+  }
+  return { state, issues };
+}
+
+export function deserializeMapState(params: URLSearchParams): Partial<MapURLState> {
+  return inspectMapState(params).state;
 }
 
 function encodeBasemapUrl(url: string): string {
@@ -218,13 +362,20 @@ function encodeBasemapUrl(url: string): string {
   return shortcuts[url] || encodeURIComponent(url);
 }
 
-function decodeBasemapUrl(encoded: string): string {
+/** A known name, or an https:// style address; anything else (including a malformed %-escape) is refused (null) */
+function decodeBasemapUrl(encoded: string): string | null {
   const shortcuts: Record<string, string> = {
     positron: BASEMAP_STYLES.positron,
     voyager: BASEMAP_STYLES.voyager,
     dark: BASEMAP_STYLES.dark,
   };
-  return shortcuts[encoded] || decodeURIComponent(encoded);
+  if (shortcuts[encoded]) return shortcuts[encoded];
+  try {
+    const decoded = decodeURIComponent(encoded);
+    return /^https:\/\/[^\u0000-\u001f\u007f<>"`\\]+$/.test(decoded) ? decoded : null;
+  } catch {
+    return null;
+  }
 }
 
 export function buildShareableUrl(state: MapURLState, path: string, baseUrl?: string): string {

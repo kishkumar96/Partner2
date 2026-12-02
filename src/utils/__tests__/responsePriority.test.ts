@@ -4,7 +4,7 @@ import {
   defaultThresholds,
   evaluateArea,
   prioritise,
-  sanitizeThresholds,
+  validateThresholds,
   type PriorityMetrics,
 } from '../responsePriority';
 import type { ExposureArea, ExposureTotals } from '../forecastExposure';
@@ -159,22 +159,22 @@ describe('prioritise', () => {
   });
 });
 
-describe('sanitizeThresholds', () => {
-  it('falls back to defaults for junk', () => {
-    expect(sanitizeThresholds(null)).toEqual(defaultThresholds());
-    expect(sanitizeThresholds('x')).toEqual(defaultThresholds());
-    expect(sanitizeThresholds({ red: 'nope', amber: [], staleAfterHours: -5 })).toEqual(
-      defaultThresholds()
-    );
+describe('validateThresholds', () => {
+  it('uses the defaults when nothing was stored, and says so when what was stored cannot be read', () => {
+    expect(validateThresholds(null)).toEqual(defaultThresholds());
+    const unreadable = validateThresholds('x');
+    expect(unreadable.red).toEqual(defaultThresholds().red);
+    expect(unreadable.issues?.[0].message).toContain('could not be read');
   });
 
-  it('keeps valid edits and drops invalid conditions', () => {
+  it('keeps valid edits, and marks a condition on an unknown measure so its rule cannot be evaluated', () => {
     const raw = defaultThresholds() as unknown as Record<string, unknown>;
     (raw.red as Array<{ conditions: unknown[] }>)[0].conditions.push({ metric: 'bogus', min: 1 });
     (raw as { staleAfterHours: number }).staleAfterHours = 6;
-    const clean = sanitizeThresholds(raw);
+    const clean = validateThresholds(raw);
     expect(clean.staleAfterHours).toBe(6);
-    expect(clean.red[0].conditions.map(c => c.metric)).not.toContain('bogus' as never);
+    expect(clean.red[0].problems?.[0]).toContain('names a measure this version does not know');
+    expect(clean.issues?.length).toBeGreaterThan(0);
   });
 });
 

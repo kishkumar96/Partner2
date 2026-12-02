@@ -31,11 +31,13 @@ import TopInsightsCards from '@/components/TopInsightsCards';
 import ViewStatusLine from '@/components/ViewStatusLine';
 import AdvisoryStatusBanner from '@/components/AdvisoryStatusBanner';
 import { mapStatusLine } from '@/utils/advisoryWording';
+import { useNow } from '@/utils/useNow';
+import { isAdvisoryStale } from '@/utils/responsePriority';
 import { buildAdvisoryStatus, utcStamp } from '@/utils/forecastInsight';
 import { MULTI_HAZARD_ID } from '@/utils/hazardLossScope';
 import { resolveHazard } from '@/data/vanuatuHazards';
 import ToolsMenu from '@/components/ToolsMenu';
-import { FORECAST_SIGNAL } from '@/utils/forecastBriefing';
+import { advisoryAge, FORECAST_SIGNAL } from '@/utils/forecastBriefing';
 import { useForecastLayers } from '@/utils/useForecastLayers';
 import { useResponsePriority } from '@/utils/useResponsePriority';
 import AnalysisModeSwitch, { type AnalysisMode } from '@/components/AnalysisModeSwitch';
@@ -78,6 +80,7 @@ import {
   listForecastRuns,
   countNewerAdvisories,
   stormNameOf,
+  issueTimeOf,
 } from '@/utils/forecastRuns';
 import AssessmentPendingNotice from '@/components/AssessmentPendingNotice';
 import { withRiskSource } from '@/utils/dataSourceLabel';
@@ -97,7 +100,12 @@ import {
 } from '@/utils/realDataLoader';
 import { getFilteredData } from '@/stores/filteredDataStore';
 import { detectStoryBeats } from '@/utils/cycloneStory';
-import { deserializeMapState, serializeMapState, MapURLState } from '@/utils/urlState';
+import {
+  deserializeMapState,
+  inspectMapState,
+  serializeMapState,
+  MapURLState,
+} from '@/utils/urlState';
 import type { EezStatus, MapViewCommand } from '@/utils/pacificEez';
 import HazardLayerStatus from '@/components/HazardLayerStatus';
 import type { HazardLayerIssue } from '@/components/RealDataLayers';
@@ -244,8 +252,14 @@ export default function DashboardView({
   const lastReplacedUrlRef = useRef<string>('');
 
   // Restore URL state synchronously to prevent flash of unfiltered data
-  const urlState = deserializeMapState(searchParams);
+  const urlInspection = inspectMapState(searchParams);
+  const urlState = urlInspection.state;
   const pendingAdvisoryRef = useRef<string | undefined>(urlState.advisory);
+  // The link named an advisory, but what it named was refused (not a valid identifier): said once, below,
+  // so a substitution is never silent (TD-018)
+  const rejectedAdvisoryRef = useRef(
+    urlInspection.issues.some(issue => issue.param === 'advisory')
+  );
   const normalizedUrlHazards = normalizeHazardIds(urlState.hazards || []);
 
   const [filters, setFilters] = useState<FilterState>({
@@ -516,7 +530,7 @@ export default function DashboardView({
   const responsePriority = useResponsePriority(
     forecastExposure,
     regionalImpactsGeoJSON,
-    activeEventRecord?.trackIssuedTime || activeEventRecord?.date,
+    issueTimeOf(activeEventRecord ?? {}) ?? undefined,
     selectedCountry
   );
   const [isLoadingDamage, setIsLoadingDamage] = useState({ buildings: false, roads: false });
@@ -1264,7 +1278,8 @@ export default function DashboardView({
     modelRunStatus?: string;
     windowUtc: string | null;
     advisoryId?: string;
-    prioritiesUnverified: boolean;
+    /** Evaluated with the time of the export, not the last screen tick */
+    prioritiesUnverifiedAt: (nowMs: number) => boolean;
   } | null>(null);
 
   const handleDownloadMap = useCallback(async () => {
@@ -1343,7 +1358,7 @@ export default function DashboardView({
       const headerText = forecastFraming
         ? `${COUNTRIES[selectedCountry].name} Forecast Exposure Map`
         : `${COUNTRIES[selectedCountry].name} Disaster Risk Map`;
-      const issuedText = formatUtc(activeEventRecord?.trackIssuedTime || activeEventRecord?.date);
+      const issuedText = formatUtc(issueTimeOf(activeEventRecord ?? {}) ?? undefined);
       const exportFacts = forecastFraming ? forecastExportRef.current : null;
       const freshness = exportFacts
         ? advisoryFreshness(exportFacts.issuedAt, exportedAt.getTime(), exportFacts.modelRunStatus)
@@ -1377,7 +1392,7 @@ export default function DashboardView({
                 `Advisory issue time: ${issuedText ?? 'not recorded'}`,
                 forecastWindowLine(exportFacts.windowUtc),
                 ...(exportFacts.advisoryId ? [`Advisory run: ${exportFacts.advisoryId}`] : []),
-                ...(exportFacts.prioritiesUnverified
+                ...(exportFacts.prioritiesUnverifiedAt(exportedAt.getTime())
                   ? ['Response priorities: unverified for this advisory age']
                   : []),
               ],
@@ -1685,6 +1700,15 @@ export default function DashboardView({
   // situation report or a printed brief's QR code keeps showing the forecast it was made with (the newest
   // advisory's own id moves on). It waits until the advisories are known; if that run is gone, say so.
   useEffect(() => {
+    if (rejectedAdvisoryRef.current && countryEventRecords.length > 0) {
+      rejectedAdvisoryRef.current = false;
+      setToastMessage(
+        'The advisory in this link is not a valid identifier, so the default advisory is shown instead.'
+      );
+      setToastType('warning');
+      setToastAction(undefined);
+      setShowToast(true);
+    }
     const pin = pendingAdvisoryRef.current;
     if (!pin || !countryEventRecords.some(record => record.isForecast && record.forecastRunId)) {
       return;
@@ -1693,7 +1717,7 @@ export default function DashboardView({
     const target = findPinnedAdvisory(countryEventRecords, pin);
     if (!target) {
       setToastMessage(
-        'The advisory in this link is no longer available, so the latest is shown instead.'
+        'The advisory in this link is not available, so the default advisory is shown instead.'
       );
       setToastType('warning');
       setToastAction(undefined);
@@ -1712,10 +1736,13 @@ export default function DashboardView({
   );
   // Choosing an advisory changes the map and every figure, so a notice that this is not the newest
   // one belongs to the page, not to one panel
+  // Advisory age is read from the shared clock, so these statuses move on by themselves (TD-015)
+  const now = useNow();
   const advisoryStatus = useMemo(
     () =>
       !isPlanningMode && forecastExposure
         ? buildAdvisoryStatus({
+            now,
             issuedAt: activeEventRecord?.trackIssuedTime,
             latestIssuedAt: forecastRecord?.trackIssuedTime,
             timeline: forecastTimeline,
@@ -1735,6 +1762,7 @@ export default function DashboardView({
       forecastRecord,
       forecastTimeline,
       forecastRuns,
+      now,
     ]
   );
 
@@ -1745,14 +1773,15 @@ export default function DashboardView({
     advisoryStatus?.kind === 'older' ? 'superseded' : activeEventRecord?.modelRunStatus;
   forecastExportRef.current = forecastFramingRef.current
     ? {
-        issuedAt: activeEventRecord?.trackIssuedTime || activeEventRecord?.date,
+        issuedAt: issueTimeOf(activeEventRecord ?? {}) ?? undefined,
         modelRunStatus: exportRunStatus,
         windowUtc: forecastLayerControls?.windowUtc ?? null,
         advisoryId: activeEventRecord?.cycloneName,
-        prioritiesUnverified:
-          !!responsePriority &&
-          (responsePriority.ageHours === null ||
-            responsePriority.ageHours > responsePriority.thresholds.staleAfterHours),
+        prioritiesUnverifiedAt: (nowMs: number) => {
+          if (!responsePriority) return false;
+          const age = advisoryAge(issueTimeOf(activeEventRecord ?? {}), nowMs)?.hours;
+          return isAdvisoryStale(age ?? null, responsePriority.thresholds);
+        },
       }
     : null;
   const assessmentRecord = useMemo(
@@ -2214,7 +2243,7 @@ export default function DashboardView({
   );
 
   // The header's event picker: forecast storms with their advisories, then observed events
-  const stormGroups = useMemo(() => groupForecastRuns(forecastRuns), [forecastRuns]);
+  const stormGroups = useMemo(() => groupForecastRuns(forecastRuns, now), [forecastRuns, now]);
   const observedEventOptions = useMemo(
     () =>
       countryEventRecords
@@ -3442,7 +3471,8 @@ export default function DashboardView({
                       onPick={handlePickEvent}
                     />
                     {(advisoryStatus?.kind === 'older' ||
-                      advisoryStatus?.kind === 'latest-aging') && (
+                      advisoryStatus?.kind === 'latest-aging' ||
+                      advisoryStatus?.kind === 'unknown-time') && (
                       <AdvisoryStatusBanner
                         variant="pill"
                         status={advisoryStatus}
@@ -3563,7 +3593,7 @@ export default function DashboardView({
                           countryName: COUNTRIES[selectedCountry].name,
                           countryCode: selectedCountry,
                           eventName: activeEventRecord?.name ?? 'Forecast',
-                          issuedAt: activeEventRecord?.trackIssuedTime || activeEventRecord?.date,
+                          issuedAt: issueTimeOf(activeEventRecord ?? {}) ?? undefined,
                           runCompletedAt: activeEventRecord?.modelRunFinishedAt,
                           modelRunStatus: exportRunStatus,
                           forecastWindow: forecastLayerControls?.windowUtc ?? null,
@@ -3583,15 +3613,33 @@ export default function DashboardView({
                                 isCustom: responsePriority.isCustom,
                                 staleAfterHours: responsePriority.thresholds.staleAfterHours,
                                 ageHours: responsePriority.ageHours,
+                                issues: (responsePriority.thresholds.issues ?? []).map(
+                                  issue => `${issue.where} ${issue.message}`
+                                ),
                               }
                             : null,
+                          priorityAt: responsePriority
+                            ? (nowMs: number) => {
+                                const at = responsePriority.evaluateAt(nowMs);
+                                return {
+                                  results: at.results,
+                                  counts: at.counts,
+                                  isCustom: responsePriority.isCustom,
+                                  staleAfterHours: responsePriority.thresholds.staleAfterHours,
+                                  ageHours: at.ageHours,
+                                  issues: (responsePriority.thresholds.issues ?? []).map(
+                                    issue => `${issue.where} ${issue.message}`
+                                  ),
+                                };
+                              }
+                            : undefined,
                         }
                       : undefined
                   }
                   forecastMeta={{
                     eventName: activeEventRecord?.name,
                     countryName: COUNTRIES[selectedCountry].name,
-                    issuedAt: activeEventRecord?.trackIssuedTime || activeEventRecord?.date,
+                    issuedAt: issueTimeOf(activeEventRecord ?? {}) ?? undefined,
                     runCompletedAt: activeEventRecord?.modelRunFinishedAt,
                   }}
                 />

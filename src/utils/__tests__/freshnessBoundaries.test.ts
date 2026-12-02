@@ -147,13 +147,14 @@ describe('the landing card applies the same policy to the advisory issue time', 
     expect(card(6).state).toBe('current');
   });
 
-  it('falls back to the record date only when there is no issue time', () => {
+  it('never falls back to the record date: with no issue time the card says so', () => {
     const result = landingEventStatus(
       { date: '2026-11-18', eventKind: 'forecast' },
       Date.parse('2026-11-18T00:00:00Z') + 13 * HOUR
     );
-    expect(result.state).toBe('overdue');
-    expect(result.dateLabel).toBe('Latest advisory received');
+    expect(result.state).toBeNull();
+    expect(result.dateLabel).toBe('Advisory issue time unavailable');
+    expect(result.age).toBeNull();
   });
 
   it('gives post-disaster and scenario cards a date label and an age, never a freshness state', () => {
@@ -165,9 +166,12 @@ describe('the landing card applies the same policy to the advisory issue time', 
 
   it('has no age for an unreadable date, and treats an event flagged only isForecast as a forecast', () => {
     expect(landingEventStatus({ date: 'nope', eventKind: 'observed' }, after(0)).age).toBeNull();
-    expect(landingEventStatus({ date: '2026-11-18', isForecast: true }, after(30)).note).toBe(
-      'No newer advisory received'
-    );
+    expect(
+      landingEventStatus(
+        { date: '2026-11-18', trackIssuedTime: ISSUED, isForecast: true },
+        after(30)
+      ).note
+    ).toBe('No newer advisory received');
   });
 
   it('reads years for old events', () => {

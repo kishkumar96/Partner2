@@ -24,20 +24,40 @@ import { isCoreBand, windKindForSpeed } from './windScale';
 
 type Row = Record<string, unknown>;
 
+/**
+ * Why a measure has no value (see docs/EXPOSURE_DATA_SEMANTICS.md):
+ *   missing         the column is absent, or the cell is null or blank
+ *   invalid         NaN, infinite, not a number, or negative (no exposure measure can be negative)
+ *   not-applicable  the source said so explicitly ("n/a")
+ * A known zero is a value (0), not a reason.
+ */
+export type MeasureReason = 'missing' | 'invalid' | 'not-applicable';
+
+/**
+ * One measure per field. `null` means the value is unavailable, never zero: a true zero is `0`. Why it is
+ * unavailable is in the owning area's or band's `quality`.
+ */
 export interface ExposureTotals {
-  population: number;
-  buildings: number;
-  residentialBuildings: number;
-  nonresidentialBuildings: number;
-  buildingValue: number;
-  roadKm: number;
-  roadValue: number;
-  cropValue: number;
-  infrastructureValue: number;
-  evacuationCentres: number;
-  healthFacilities: number;
-  schools: number;
+  population: number | null;
+  buildings: number | null;
+  residentialBuildings: number | null;
+  nonresidentialBuildings: number | null;
+  buildingValue: number | null;
+  roadKm: number | null;
+  roadValue: number | null;
+  cropValue: number | null;
+  infrastructureValue: number | null;
+  evacuationCentres: number | null;
+  healthFacilities: number | null;
+  schools: number | null;
 }
+
+/**
+ * Why each unavailable measure is unavailable, keyed `group.measure` (`exposed.healthFacilities`,
+ * `inFloodplains.population`, ...) or by the scalar's own name (`populationInFloodplains`). A measure that is
+ * known (including a known zero) has no entry.
+ */
+export type ExposureQuality = Record<string, MeasureReason>;
 
 export interface ExposureArea {
   name: string;
@@ -54,10 +74,12 @@ export interface ExposureArea {
   inTrackUncertainty: ExposureTotals;
   /** Everything in the area, exposed or not */
   total: ExposureTotals;
-  totalPopulation: number;
-  totalBuildings: number;
-  populationInFloodplains: number;
-  populationInTrackUncertainty: number;
+  totalPopulation: number | null;
+  totalBuildings: number | null;
+  populationInFloodplains: number | null;
+  populationInTrackUncertainty: number | null;
+  /** Why any measure above is unavailable; empty when every measure was read */
+  quality: ExposureQuality;
 }
 
 export interface ExposedFacility {
@@ -79,6 +101,8 @@ export interface ExposureBand {
   /** Wind speed in knots for danger bands, distance in km for track bands */
   value: number | null;
   totals: ExposureTotals;
+  /** Why any measure in `totals` is unavailable, keyed by measure name */
+  quality: ExposureQuality;
 }
 
 export interface ForecastExposure {
@@ -168,19 +192,56 @@ export function isExposedDanger(danger: string): boolean {
   return danger !== 'Not exposed' && danger !== 'Track Uncertainty';
 }
 
-function num(value: unknown): number {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
-  if (typeof value === 'string' && value.trim() !== '') {
-    const parsed = Number(value.replace(/,/g, ''));
-    return Number.isFinite(parsed) ? parsed : 0;
+/**
+ * One measure from a REF cell, classified (docs/EXPOSURE_DATA_SEMANTICS.md). Nothing is turned into 0: a value
+ * that cannot be read is `null` with the reason, so the reader of the figure can be told.
+ */
+export function readMeasure(value: unknown): {
+  value: number | null;
+  reason: MeasureReason | null;
+} {
+  const unavailable = (reason: MeasureReason) => ({ value: null, reason });
+  if (value === null || value === undefined) return unavailable('missing');
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value >= 0 ? { value, reason: null } : unavailable('invalid');
   }
-  return 0;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed === '') return unavailable('missing');
+    if (/^(n\/a|na|not applicable)$/i.test(trimmed)) return unavailable('not-applicable');
+    const parsed = Number(trimmed.replace(/,/g, ''));
+    return Number.isFinite(parsed) && parsed >= 0
+      ? { value: parsed, reason: null }
+      : unavailable('invalid');
+  }
+  return unavailable('invalid'); // a boolean, an object...
 }
 
+/** Whether a measure has a value (a known zero counts), as a type guard */
+export function isKnown(value: number | null | undefined): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+/** What to print for an unavailable measure: "n/a" when the source said so, otherwise a dash */
+export function unavailableMark(reason: MeasureReason | undefined): string {
+  return reason === 'not-applicable' ? 'n/a' : '—';
+}
+
+/** The words for why a measure is unavailable, for a tooltip */
+export function unavailableWords(reason: MeasureReason | undefined): string {
+  switch (reason) {
+    case 'not-applicable':
+      return 'Not applicable';
+    case 'invalid':
+      return 'Data unavailable: the value in the source is not valid';
+    default:
+      return 'Data unavailable: the source has no value';
+  }
+}
+
+/** A value that may legitimately be absent (a wind speed in a region with no wind): null when unreadable */
 function optionalNum(value: unknown): number | null {
-  if (value === null || value === undefined || value === '') return null;
-  const parsed = num(value);
-  return Number.isFinite(parsed) ? parsed : null;
+  return readMeasure(value).value;
 }
 
 function text(value: unknown): string {
@@ -211,47 +272,70 @@ const MEASURE_STEMS: Record<keyof ExposureTotals, string[]> = {
   schools: ['Schools'],
 };
 
-/** Totals from columns named by a pattern, e.g. `Exposed_{stem}` */
-function totalsFrom(row: Row, ...patterns: Array<(stem: string) => string>): ExposureTotals {
+/**
+ * Totals from columns named by a pattern, e.g. `Exposed_{stem}`. Each measure is classified (see `readMeasure`);
+ * the reason a measure is unavailable is added to `quality` under `${group}.${measure}`.
+ */
+function totalsFrom(
+  row: Row,
+  quality: ExposureQuality,
+  group: string,
+  ...patterns: Array<(stem: string) => string>
+): ExposureTotals {
   const totals = {} as ExposureTotals;
   for (const [measure, stems] of Object.entries(MEASURE_STEMS) as Array<
     [keyof ExposureTotals, string[]]
   >) {
     const names = stems.flatMap(stem => patterns.map(pattern => pattern(stem)));
-    totals[measure] = num(field(row, ...names));
+    const read = readMeasure(field(row, ...names));
+    totals[measure] = read.value;
+    if (read.reason) quality[`${group}.${measure}`] = read.reason;
   }
   return totals;
 }
 
-function exposedTotals(row: Row): ExposureTotals {
-  return totalsFrom(row, stem => `Exposed_${stem}`);
-}
-
-function bandTotals(row: Row): ExposureTotals {
-  return totalsFrom(row, stem => stem);
+/** One scalar (a headline column); its reason goes to `quality` under its own name */
+function scalar(row: Row, quality: ExposureQuality, key: string, column: string): number | null {
+  const read = readMeasure(row[column]);
+  if (read.reason) quality[key] = read.reason;
+  return read.value;
 }
 
 /** One REF exposure row (a province, or an area council from the run's features) as an area */
 export function toArea(row: Row, name: string, codeFallback?: string | null): ExposureArea {
+  const quality: ExposureQuality = {};
   return {
     name,
     code: text(row.Region_ID) || text(row['Region.ID']) || codeFallback || null,
     overallWinds: text(row.Overall_Winds) || null,
     minWindKmph: optionalNum(row.Min_WindSpeed_kmph),
     maxWindKmph: optionalNum(row.Max_WindSpeed_kmph),
-    exposed: exposedTotals(row),
-    inFloodplains: totalsFrom(row, stem => `${stem}_in_Floodplains`),
+    exposed: totalsFrom(row, quality, 'exposed', stem => `Exposed_${stem}`),
+    inFloodplains: totalsFrom(row, quality, 'inFloodplains', stem => `${stem}_in_Floodplains`),
     // "Buildings_In_Track_Uncertainty" is capitalised in REF's output
     inTrackUncertainty: totalsFrom(
       row,
+      quality,
+      'inTrackUncertainty',
       stem => `${stem}_in_Track_Uncertainty`,
       stem => `${stem}_In_Track_Uncertainty`
     ),
-    total: totalsFrom(row, stem => `Total_${stem}`),
-    totalPopulation: num(row.Total_Population),
-    totalBuildings: num(row.Total_Buildings),
-    populationInFloodplains: num(row.Population_in_Floodplains),
-    populationInTrackUncertainty: num(row.Population_in_Track_Uncertainty),
+    total: totalsFrom(row, quality, 'total', stem => `Total_${stem}`),
+    totalPopulation: scalar(row, quality, 'totalPopulation', 'Total_Population'),
+    totalBuildings: scalar(row, quality, 'totalBuildings', 'Total_Buildings'),
+    populationInFloodplains: scalar(
+      row,
+      quality,
+      'populationInFloodplains',
+      'Population_in_Floodplains'
+    ),
+    populationInTrackUncertainty: scalar(
+      row,
+      quality,
+      'populationInTrackUncertainty',
+      'Population_in_Track_Uncertainty'
+    ),
+    quality,
   };
 }
 
@@ -269,11 +353,16 @@ function areaIdsByName(
   return ids;
 }
 
-/** A REF exposure table: exposure columns and no loss columns */
+/**
+ * A REF exposure table: exposure columns and no loss columns. Recognised by ANY `Exposed_*` column, not by one
+ * particular column: a row whose population column is missing is still a REF row with an unavailable measure,
+ * and must not be dropped as "not a REF row" (which would make its area, or the whole national row, disappear
+ * and leave the remaining totals looking complete).
+ */
 export function isForecastExposureRow(row: Row | undefined | null): boolean {
   if (!row || typeof row !== 'object') return false;
   return (
-    row.Exposed_Population !== undefined &&
+    Object.keys(row).some(key => key.startsWith('Exposed_')) &&
     row.Total_Loss === undefined &&
     row.Population_Exposed_To_Any_Hazard === undefined
   );
@@ -351,7 +440,8 @@ export function buildForecastExposure(tables: {
     // The blank-region row holds assets outside every province
     .filter(row => text(row.Region) !== '')
     .map(row => toArea(row, text(row.Region), idByArea.get(text(row.Region).trim().toLowerCase())))
-    .sort((a, b) => b.exposed.population - a.exposed.population);
+    // Most people first; an area whose count is unavailable sorts after every area with a known count
+    .sort((a, b) => (b.exposed.population ?? -1) - (a.exposed.population ?? -1));
 
   const dangerRank = (label: string) => {
     const index = (WIND_DANGER_ORDER as readonly string[]).indexOf(label);
@@ -359,20 +449,28 @@ export function buildForecastExposure(tables: {
   };
   const byWindDanger = tables.byWindSpeed
     .filter(row => text(row.Danger))
-    .map(row => ({
-      label: text(row.Danger),
-      value: optionalNum(row.WindSpeed),
-      totals: bandTotals(row),
-    }))
+    .map(row => {
+      const quality: ExposureQuality = {};
+      return {
+        label: text(row.Danger),
+        value: optionalNum(row.WindSpeed),
+        totals: totalsFrom(row, quality, 'band', stem => stem),
+        quality,
+      };
+    })
     .sort((a, b) => dangerRank(b.label) - dangerRank(a.label));
 
   const byTrackDistance = tables.byTrackDistance
     .filter(row => text(row.Track_distance))
-    .map(row => ({
-      label: normaliseTrackDistance(text(row.Track_distance)),
-      value: optionalNum(row.km),
-      totals: bandTotals(row),
-    }))
+    .map(row => {
+      const quality: ExposureQuality = {};
+      return {
+        label: normaliseTrackDistance(text(row.Track_distance)),
+        value: optionalNum(row.km),
+        totals: totalsFrom(row, quality, 'band', stem => stem),
+        quality,
+      };
+    })
     // Nearest first; the open-ended "200+ km" band has no km and goes last
     .sort((a, b) => (a.value ?? Infinity) - (b.value ?? Infinity))
     .map((band, index, bands) => ({

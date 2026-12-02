@@ -79,7 +79,7 @@ export function filterStormGroups(
       (fromMs === null && toMs === null
         ? true
         : group.runs.some(run => {
-            const issued = Date.parse(run.issuedAt);
+            const issued = run.issuedAt === null ? Number.NaN : Date.parse(run.issuedAt);
             if (Number.isNaN(issued)) return false;
             return (fromMs === null || issued >= fromMs) && (toMs === null || issued <= toMs);
           }));

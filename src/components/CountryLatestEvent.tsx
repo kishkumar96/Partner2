@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useNow } from '@/utils/useNow';
+import { issueTimeMs, stableIdOrder } from '@/utils/forecastRuns';
 import type { EventRecord } from '@/data/eventRecords';
 import { prependBasePath } from '@/utils/basePath';
 import { utcStamp } from '@/utils/forecastInsight';
@@ -27,6 +29,7 @@ function shortDate(date: string): string {
 /** A country's newest event on the landing page, so the list says where there is something to see */
 export default function CountryLatestEvent({ countryCode }: { countryCode: string }) {
   const [state, setState] = useState<'loading' | 'none' | EventRecord>('loading');
+  const now = useNow();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -35,8 +38,15 @@ export default function CountryLatestEvent({ countryCode }: { countryCode: strin
       .then(payload => {
         const events: EventRecord[] = Array.isArray(payload?.events) ? payload.events : [];
         // Newest by advisory issue time where there is one: `date` is a whole day, so two runs can tie
-        const key = (e: EventRecord) => Date.parse(e.trackIssuedTime || e.date || '') || 0;
-        const newest = [...events].sort((a, b) => key(b) - key(a))[0];
+        // A forecast is ordered by its advisory issue time and never by the event's date; one with no usable
+        // issue time ranks last, and ties are settled in a fixed id order, not the order the API returned them
+        const key = (e: EventRecord) =>
+          e.isForecast || e.eventKind === 'forecast'
+            ? (issueTimeMs(e) ?? Number.NEGATIVE_INFINITY)
+            : Date.parse(e.date || '') || Number.NEGATIVE_INFINITY;
+        const newest = [...events].sort((a, b) =>
+          key(a) === key(b) ? stableIdOrder(a.id, b.id) : key(b) > key(a) ? 1 : -1
+        )[0];
         setState(newest ?? 'none');
       })
       .catch(() => {
@@ -48,18 +58,21 @@ export default function CountryLatestEvent({ countryCode }: { countryCode: strin
   if (state === 'loading') return <p className="mt-3 text-xs text-slate-500">Checking events…</p>;
   if (state === 'none') return <p className="mt-3 text-xs text-slate-500">No events yet</p>;
   const kind = state.eventKind ? KIND_LABEL[state.eventKind] : state.isForecast ? 'Forecast' : null;
-  const status = landingEventStatus(state);
+  const status = landingEventStatus(state, now);
+  const unavailable = status.dateLabel === 'Advisory issue time unavailable';
   const issued = status.dateLabel === 'Latest advisory issued' ? state.trackIssuedTime : undefined;
-  const date = issued ? utcStamp(issued) : shortDate(state.date);
+  // With no issue time the card says so and shows no date: the event's date must not stand in for it (TD-013)
+  const date = unavailable ? '' : issued ? utcStamp(issued) : shortDate(state.date);
   return (
     <div className="mt-3 text-xs text-slate-300">
       <p>
         <span className="font-semibold text-slate-100">{state.name}</span>
         {kind ? ` · ${kind}` : ''}
       </p>
-      {date && (
+      {(date || unavailable) && (
         <p className="mt-0.5 text-slate-400">
-          {status.dateLabel} {date}
+          {status.dateLabel}
+          {date ? ` ${date}` : ''}
           {status.age ? ` (${status.age})` : ''}
         </p>
       )}

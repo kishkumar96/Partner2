@@ -488,11 +488,15 @@ export default function ExportButtons({
       const qrCodeSrc = dashboardUrl
         ? await QRCode.toDataURL(dashboardUrl, { width: 256, margin: 1 })
         : undefined;
+      const generatedAt = new Date();
+      const { priorityAt, ...briefContext } = forecastBrief;
       setBriefPreview({
         model: buildForecastBrief({
-          ...forecastBrief,
+          ...briefContext,
+          // Evaluated now, at the moment of export (TD-015), not as of the last time the screen ticked
+          ...(priorityAt ? { priority: priorityAt(generatedAt.getTime()) } : {}),
           exposure: forecastExposure,
-          generatedAt: new Date(),
+          generatedAt,
           dashboardUrl,
         }),
         mapImageUrl,
