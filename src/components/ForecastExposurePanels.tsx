@@ -105,7 +105,7 @@ export function ForecastFreshness({ event }: { event: EventRecord | null }) {
         Source:{' '}
         {event.dataSource === 'rapid_exposure_forecast' ? 'Rapid Exposure Forecast' : 'Partner API'}
       </p>
-      {issued && <p>Track issued: {formatUtcDateTime(issued)}</p>}
+      {issued && <p>Advisory issued: {formatUtcDateTime(issued)}</p>}
       {event.modelRunFinishedAt && (
         <p>Run completed: {formatUtcDateTime(event.modelRunFinishedAt)}</p>
       )}
@@ -518,7 +518,7 @@ export function ForecastExposureSummary({
                   <Facility icon={GraduationCap} label="Schools" value={totals.schools} />
                   <Facility
                     icon={Building2}
-                    label="Evac. centres"
+                    label="Evacuation centres"
                     value={totals.evacuationCentres}
                   />
                 </div>
@@ -779,7 +779,7 @@ const COLUMNS: Array<{ key: keyof ExposureTotals; label: string; money?: boolean
   { key: 'cropValue', label: 'Crop value', money: true },
   { key: 'healthFacilities', label: 'Health' },
   { key: 'schools', label: 'Schools' },
-  { key: 'evacuationCentres', label: 'Evac. centres' },
+  { key: 'evacuationCentres', label: 'Evacuation centres' },
 ];
 
 export function ForecastExposureTables({

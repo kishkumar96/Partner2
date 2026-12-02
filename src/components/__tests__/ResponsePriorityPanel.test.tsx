@@ -122,7 +122,7 @@ describe('ResponsePriorityPanel', () => {
   it('shows grey and a warning for a stale advisory, keeping the rules’ reading', () => {
     renderPanel(make(72).priority);
     expect(screen.getByTestId('priority-stale')).toHaveTextContent(/older than 24 h/i);
-    expect(screen.getByTestId('priority-count-grey')).toHaveTextContent('GREY 3');
+    expect(screen.getByTestId('priority-count-grey')).toHaveTextContent('3 regions · Unverified');
     expect(screen.getByTestId('priority-count-red')).toHaveTextContent('RED 1');
   });
 

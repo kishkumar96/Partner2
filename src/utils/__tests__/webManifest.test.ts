@@ -13,7 +13,7 @@ function pngSize(file: string): [number, number] {
 
 describe('web app manifest', () => {
   it('names the product as the app does, not a former name', () => {
-    expect(manifest.name).toBe('Tropical Cyclone Rapid Impact Assessment Tool');
+    expect(manifest.name).toBe('Pacific Disaster Impact & Exposure');
     expect(JSON.stringify(manifest)).not.toMatch(/Resilience Atlas/i);
     expect(manifest.short_name.length).toBeLessThanOrEqual(12);
   });

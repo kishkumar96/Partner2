@@ -10,9 +10,6 @@
 
 import { useEffect, useRef, useState, memo, useMemo, type ReactNode, type Ref } from 'react';
 import ForecastLayersSection from '@/components/ForecastLayersSection';
-import ForecastRunSelector from '@/components/ForecastRunSelector';
-import type { ForecastRun } from '@/utils/forecastRuns';
-import { formatUtcDateTime } from '@/utils/formatters';
 import type { ForecastLayerControls } from '@/utils/useForecastLayers';
 import {
   ChevronDown,
@@ -23,10 +20,9 @@ import {
   Satellite,
   Wind,
   Waves,
+  Layers,
   Building2,
   Construction,
-  Layers,
-  Clock,
   CloudRain,
   Play,
   Pause,
@@ -107,10 +103,6 @@ interface MapPanelProps {
   forecastLayers?: ForecastLayerControls | null;
   /** Changes when the map's "Layers" button asks for the forecast section to open */
   forecastLayersFocusKey?: number;
-  /** The storm's advisories (track issue times) to choose between, newest first */
-  forecastRuns?: ForecastRun[];
-  activeForecastRunId?: string | null;
-  onForecastRunSelect?: (runId: string) => void;
   /** The Overlays group (cyclone, wind, inundation, damage) belongs to the post-event assessment only */
   showOverlayRows?: boolean;
   // Regional shading
@@ -241,9 +233,6 @@ const MapPanel = memo(function MapPanel({
   onHazardScenarioChange,
   forecastLayers = null,
   forecastLayersFocusKey = 0,
-  forecastRuns = [],
-  activeForecastRunId = null,
-  onForecastRunSelect,
   showOverlayRows = true,
 }: MapPanelProps) {
   const [expandedSections, setExpandedSections] = useState({
@@ -253,7 +242,6 @@ const MapPanel = memo(function MapPanel({
     overlays: true,
     hazardScenario: true,
     forecastLayers: true,
-    forecastAdvisory: true,
     legendSymbology: false,
     view3D: false,
   });
@@ -455,10 +443,6 @@ const MapPanel = memo(function MapPanel({
             <div className="flex items-center gap-2">
               <MapIcon className="w-4 h-4 text-purple-400" />
               <h2 className="text-sm font-bold text-white tracking-tight">Map Controls</h2>
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold bg-purple-500/15 text-purple-200 rounded border border-purple-500/30">
-                <Layers className="w-2.5 h-2.5" />
-                VIZ
-              </span>
             </div>
             <button
               onClick={() => setShowAdvancedControls(!showAdvancedControls)}
@@ -687,50 +671,6 @@ const MapPanel = memo(function MapPanel({
                     );
                   })}
                 </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Forecast advisory: which track issue time (model run) the dashboard shows.
-            Its own top-level section, above the layers it changes. */}
-        {forecastRuns.length >= 2 && onForecastRunSelect && (
-          <div
-            className="mx-3 mt-2 rounded-xl border border-sky-500/30 bg-slate-900/45 overflow-hidden"
-            data-testid="forecast-advisory-section"
-          >
-            <SectionHeader
-              controls="map-panel-section-forecastAdvisory"
-              icon={<Clock className="w-3.5 h-3.5 text-sky-300 flex-shrink-0" aria-hidden="true" />}
-              title="Forecast advisory"
-              summary={
-                formatUtcDateTime(
-                  forecastRuns.find(run => run.id === activeForecastRunId)?.issuedAt
-                ) || `${forecastRuns.length} advisories`
-              }
-              expanded={expandedSections.forecastAdvisory}
-              onToggle={() => toggleSection('forecastAdvisory')}
-            />
-            {expandedSections.forecastAdvisory && (
-              <div
-                id="map-panel-section-forecastAdvisory"
-                className="space-y-2 border-t border-slate-700/40 bg-slate-900/35 px-4 pb-3 pt-2"
-              >
-                <p className="text-[10px] text-slate-400">
-                  Each advisory is a separate model run. Choosing one changes every figure and the
-                  map.
-                </p>
-                <p className="text-[10px] text-slate-400" data-testid="advisory-list-scope">
-                  An advisory is listed here only when the model found results for this country, so
-                  a country the storm has not reached yet, or has passed, lists fewer advisories
-                  than a neighbour. A gap is not a missing forecast.
-                </p>
-                <ForecastRunSelector
-                  runs={forecastRuns}
-                  activeRunId={activeForecastRunId}
-                  onSelect={onForecastRunSelect}
-                  variant="plain"
-                />
               </div>
             )}
           </div>

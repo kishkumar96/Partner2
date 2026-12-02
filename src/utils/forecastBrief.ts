@@ -251,7 +251,7 @@ export function buildForecastBrief(input: ForecastBriefInput): ForecastBriefMode
   return {
     kicker: 'RAPID EXPOSURE FORECAST · OPERATIONAL BRIEF',
     heading: `${shortName(input.eventName)} · ${input.countryName}`,
-    timesLine: `${issued ? `Track issued: ${issued}${localTimeNote(input.issuedAt, input.countryCode, input.countryName)}` : 'Track issue time not recorded'} · Generated: ${generated}`,
+    timesLine: `${issued ? `Advisory issued: ${issued}${localTimeNote(input.issuedAt, input.countryCode, input.countryName)}` : 'Advisory issue time not recorded'} · Generated: ${generated}`,
     freshness: freshnessOf(input),
     mapCaption: `Forecast wind exposure. Map shows: ${input.layerSummary}. Track: ${trackSource}.`,
     disclaimer:

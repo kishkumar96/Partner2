@@ -842,7 +842,7 @@ export default function SummaryPanel({
                 {countryName.endsWith('s') ? `${countryName}’` : `${countryName}’s`} planning
                 scenarios, so there are no loss or exposure figures for it.
                 {eventName
-                  ? ` Switch to Post Disaster Analysis to see the modelled impact of ${eventName}.`
+                  ? ` Switch to Post-disaster Assessment to see the modelled impact of ${eventName}.`
                   : ''}
               </p>
             </div>

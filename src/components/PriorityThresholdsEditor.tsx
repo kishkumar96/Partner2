@@ -29,7 +29,7 @@ const SHORT_LABEL: Record<PriorityMetric, string> = {
   peopleInTrackUncertainty: 'In uncertainty ≥',
   healthFacilities: 'Health sites ≥',
   schools: 'Schools ≥',
-  evacuationCentres: 'Evac. centres ≥',
+  evacuationCentres: 'Evacuation centres ≥',
 };
 
 const WIND_OPTION_LABEL = (band: string) =>

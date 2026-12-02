@@ -120,7 +120,7 @@ describe('the footer', () => {
     text.length * (Number(FONT_PX.exec(font)?.[1] ?? 12) * 0.55);
   const input = {
     headline: 'Cook Islands Forecast Exposure Map',
-    context: 'Exposure, not a damage estimate | Track issued: 18 Nov 2026 12:00 UTC',
+    context: 'Exposure, not a damage estimate | Advisory issued: 18 Nov 2026 12:00 UTC',
     exportedAt: at,
     credits: mapExportCredits({ basemapStyle: BASEMAP_STYLES.positron, eezVisible: true }),
     legendTitle: 'Strongest forecast wind',

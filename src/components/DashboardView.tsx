@@ -1337,7 +1337,7 @@ export default function DashboardView({
         : `${COUNTRIES[selectedCountry].name} Disaster Risk Map`;
       const issuedText = formatUtc(activeEventRecord?.trackIssuedTime || activeEventRecord?.date);
       const contextText = forecastFraming
-        ? `${FORECAST_SIGNAL} | Track issued: ${issuedText ?? 'unknown'}`
+        ? `${FORECAST_SIGNAL} | Advisory issued: ${issuedText ?? 'unknown'}`
         : `${mapStyle.toUpperCase()} view | Hazards: ${selectedHazardNames} | Opacity: ${layerOpacity}%`;
 
       // The footer is laid out to the image's own width, so no line runs off the edge, and it grows to
@@ -3837,9 +3837,6 @@ export default function DashboardView({
           </div>
           <div className="flex min-h-0 flex-1 flex-col">
             <MapPanel
-              forecastRuns={!isPlanningMode && activeEventRecord?.isForecast ? forecastRuns : []}
-              activeForecastRunId={activeEventRecord?.id ?? null}
-              onForecastRunSelect={setModeEventId}
               forecastLayers={!isPlanningMode ? forecastLayerControls : null}
               forecastLayersFocusKey={forecastLayersFocusKey}
               mapStyle={mapStyle}
