@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { EventRecord } from '@/data/eventRecords';
 import { prependBasePath } from '@/utils/basePath';
+import { landingEventStatus } from '@/utils/landingEventStatus';
 
 const KIND_LABEL: Record<string, string> = {
   forecast: 'Forecast',
@@ -44,11 +45,21 @@ export default function CountryLatestEvent({ countryCode }: { countryCode: strin
   if (state === 'loading') return <p className="mt-3 text-xs text-slate-500">Checking events…</p>;
   if (state === 'none') return <p className="mt-3 text-xs text-slate-500">No events yet</p>;
   const kind = state.eventKind ? KIND_LABEL[state.eventKind] : state.isForecast ? 'Forecast' : null;
+  const status = landingEventStatus(state);
+  const date = shortDate(state.date);
   return (
-    <p className="mt-3 text-xs text-slate-300">
-      <span className="font-semibold text-slate-100">Latest:</span> {state.name}
-      {kind ? ` · ${kind}` : ''}
-      {shortDate(state.date) ? ` · ${shortDate(state.date)}` : ''}
-    </p>
+    <div className="mt-3 text-xs text-slate-300">
+      <p>
+        <span className="font-semibold text-slate-100">{state.name}</span>
+        {kind ? ` · ${kind}` : ''}
+      </p>
+      {date && (
+        <p className="mt-0.5 text-slate-400">
+          {status.dateLabel} {date}
+          {status.age ? ` (${status.age})` : ''}
+        </p>
+      )}
+      {status.note && <p className="mt-0.5 font-medium text-amber-300">{status.note}</p>}
+    </div>
   );
 }
