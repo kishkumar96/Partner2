@@ -14,7 +14,12 @@ from django.http import Http404
 from django.test import SimpleTestCase, override_settings
 
 from hazard_tiles import store
-from hazard_tiles.management.commands.publish_hazard_catalog import compare_decoded, compare_stores, convert_to_v2
+from hazard_tiles.management.commands.publish_hazard_catalog import (
+    compare_chunk_bytes,
+    compare_decoded,
+    compare_stores,
+    convert_to_v2,
+)
 
 
 def make_v3_store(path: str) -> None:
@@ -198,6 +203,127 @@ class PublishCommandTests(SimpleTestCase):
             self.publish("memory://pub-c.zarr", work, "--replace")
         self.assertFalse(self._memory.exists("/pub-c.zarr/stale-file"))
         self.assertTrue(self._memory.exists("/pub-c.zarr/.zmetadata"))
+
+
+class PublishGroupTests(SimpleTestCase):
+    """`--group` completes named groups of a published store without touching anything else."""
+
+    DEST = "memory://pub-g.zarr"
+    ROOT = "/pub-g.zarr"
+
+    def setUp(self):
+        self._memory = fsspec.filesystem("memory")
+        self.addCleanup(lambda: self._memory.exists(self.ROOT) and self._memory.rm(self.ROOT, recursive=True))
+        self._env = mock.patch.dict(os.environ, {}, clear=True)
+        self._env.start()
+        self.addCleanup(self._env.stop)
+        self.work = tempfile.TemporaryDirectory()
+        self.addCleanup(self.work.cleanup)
+        make_v3_store(self.work.name)
+
+    def publish(self, *extra, destination=None):
+        out = StringIO()
+        call_command("publish_hazard_catalog", destination or self.DEST, "--source", self.work.name, *extra, stdout=out)
+        return out.getvalue()
+
+    def keys(self, group):
+        return sorted(k for k in self._memory.find(self.ROOT) if f"{self.ROOT}/{group}/" in k)
+
+    def chunk_keys(self, group):
+        return [k for k in self.keys(group) if not k.rsplit("/", 1)[-1].startswith(".")]
+
+    def half_upload(self, group):
+        """What the live store looks like now: metadata is there, the data chunks never arrived."""
+        for key in self.chunk_keys(group):
+            self._memory.rm(key)
+
+    def test_uploads_the_missing_chunks_and_nothing_else(self):
+        self.publish()
+        full = self.keys("historical_tcs")
+        self.half_upload("historical_tcs")
+        self.assertEqual(self.chunk_keys("historical_tcs"), [])
+        self._memory.pipe(f"{self.ROOT}/probabilistic/tc/sentinel", b"keep me")
+        text = self.publish("--group", "historical_tcs")
+        self.assertEqual(self.keys("historical_tcs"), full)
+        self.assertEqual(self._memory.cat(f"{self.ROOT}/probabilistic/tc/sentinel"), b"keep me")
+        self.assertIn("for ['historical_tcs']", text)
+        again = store.open_group("historical_tcs", self.DEST)
+        original = store.open_group("historical_tcs", self.work.name)
+        self.assertEqual(list(again["event"].values), list(original["event"].values))
+
+    def test_group_mode_compares_chunks_byte_for_byte(self):
+        converted = os.path.join(self.work.name, "v2-copy")
+        convert_to_v2(self.work.name, converted, {"probabilistic"})
+        self.assertGreater(compare_chunk_bytes(self.work.name, converted, {"probabilistic"}), 0)
+        chunk = next(
+            os.path.join(converted, "probabilistic", "tc", "depth", n)
+            for n in sorted(os.listdir(os.path.join(converted, "probabilistic", "tc", "depth")))
+            if n[0].isdigit()
+        )
+        with open(chunk, "r+b") as handle:
+            handle.write(b"\xff")
+        with self.assertRaisesMessage(CommandError, "differs after conversion"):
+            compare_chunk_bytes(self.work.name, converted, {"probabilistic"})
+
+    def test_a_second_run_finds_everything_in_place_and_uploads_nothing(self):
+        self.publish()
+        text = self.publish("--group", "historical_tcs")
+        self.assertIn("0 to upload", text)
+
+    def test_resumes_after_a_partial_upload(self):
+        self.publish()
+        chunks = self.chunk_keys("probabilistic")
+        self._memory.rm(chunks[0])
+        text = self.publish("--group", "probabilistic")
+        self.assertIn("1 to upload", text)
+        self.assertTrue(self._memory.exists(chunks[0]))
+
+    def test_dry_run_reports_what_it_would_send_and_sends_nothing(self):
+        self.publish()
+        self.half_upload("historical_tcs")
+        text = self.publish("--group", "historical_tcs", "--dry-run")
+        self.assertIn("to upload", text)
+        self.assertIn("nothing uploaded", text)
+        self.assertEqual(self.chunk_keys("historical_tcs"), [])
+
+    def test_never_deletes_so_it_refuses_replace(self):
+        self.publish()
+        with self.assertRaisesMessage(CommandError, "cannot be combined with --replace"):
+            self.publish("--group", "historical_tcs", "--replace")
+
+    def test_refuses_a_group_the_source_does_not_have(self):
+        self.publish()
+        with self.assertRaisesMessage(CommandError, "has no group"):
+            self.publish("--group", "nope")
+
+    def test_refuses_a_destination_that_is_not_a_published_store(self):
+        with self.assertRaisesMessage(CommandError, "not a published store yet"):
+            self.publish("--group", "historical_tcs")
+
+    def test_refuses_to_overwrite_metadata_that_disagrees(self):
+        self.publish()
+        meta = next(k for k in self.keys("historical_tcs") if k.endswith("/event/.zarray"))
+        self._memory.pipe(meta, b"{}")
+        with self.assertRaisesMessage(CommandError, "differ from the source"):
+            self.publish("--group", "historical_tcs")
+        self.assertEqual(self._memory.cat(meta), b"{}")
+
+    def test_refuses_when_the_published_root_metadata_does_not_list_the_group(self):
+        self.publish()
+        root_meta = f"{self.ROOT}/.zmetadata"
+        listed = json.loads(self._memory.cat(root_meta))
+        listed["metadata"] = {k: v for k, v in listed["metadata"].items() if not k.startswith("historical_tcs/")}
+        self._memory.pipe(root_meta, json.dumps(listed).encode())
+        with self.assertRaisesMessage(CommandError, "does not list"):
+            self.publish("--group", "historical_tcs")
+
+    def test_leaves_the_root_metadata_exactly_as_it_was(self):
+        self.publish()
+        before = {k: self._memory.cat(k) for k in (f"{self.ROOT}/.zmetadata", f"{self.ROOT}/.zgroup")}
+        self.half_upload("historical_tcs")
+        self.publish("--group", "historical_tcs")
+        for key, content in before.items():
+            self.assertEqual(self._memory.cat(key), content)
 
 
 class ZarrPassThroughTests(SimpleTestCase):
