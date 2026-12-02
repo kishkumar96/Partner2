@@ -510,16 +510,18 @@ describe('prepareEventRows', () => {
 
     it('reads a run’s track as soon as the run is read, without waiting for the other runs', async () => {
       const finished: string[] = [];
-      const slowRun = (url: string) =>
-        new Promise<Record<string, unknown> | null>(resolve => {
-          // Run 2 is slow. If tracks waited for every run, track/101 would start after run/2 ends.
-          const delay = url === 'run/2/' ? 20 : 0;
-          setTimeout(() => {
-            finished.push(url);
-            const id = Number(url.split('/')[1]);
-            resolve(url.startsWith('run/') ? run(id, 100 + id) : { id, cyclone_name: `t${id}` });
-          }, delay);
-        });
+      // Run 2 is slow, but "slow" is counted in event-loop turns, not milliseconds: a promise chain finishes
+      // the same turns however busy the machine is, whereas a 20 ms timer raced the other reads and failed
+      // under CPU load (TD-011). If tracks waited for every run, track/101 would start after run/2 ends.
+      const turns = async (n: number) => {
+        for (let i = 0; i < n; i++) await Promise.resolve();
+      };
+      const slowRun = async (url: string): Promise<Record<string, unknown> | null> => {
+        if (url === 'run/2/') await turns(500);
+        finished.push(url);
+        const id = Number(url.split('/')[1]);
+        return url.startsWith('run/') ? run(id, 100 + id) : { id, cyclone_name: `t${id}` };
+      };
       const started: string[] = [];
       const readInOrder = jest.fn(async (url: string) => {
         started.push(url);
