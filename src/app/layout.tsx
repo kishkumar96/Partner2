@@ -4,8 +4,7 @@ import ErrorBoundary from '@/components/ErrorBoundary';
 import { getConfiguredBasePath, prependBasePath } from '@/utils/basePath';
 
 // Environment variables
-const APP_NAME =
-  process.env.NEXT_PUBLIC_APP_NAME || 'Tropical Cyclone Rapid Impact Assessment Tool';
+const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME || 'Pacific Disaster Impact & Exposure';
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
 const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || '1.0.0';
 const BASE_PATH = getConfiguredBasePath(process.env.NODE_ENV === 'production' ? '/partner2' : '');

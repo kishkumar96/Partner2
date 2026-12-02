@@ -12,7 +12,7 @@ export default function OperatorPage() {
     <main className="min-h-screen bg-slate-950 text-slate-100">
       <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
         <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-          Tropical Cyclone Rapid Impact Assessment · Operators
+          Pacific Disaster Impact &amp; Exposure · Operators
         </p>
         <h1 className="mt-1 text-2xl font-bold tracking-tight">Cyclone track submission</h1>
         <p className="mt-2 max-w-2xl text-sm text-slate-400">

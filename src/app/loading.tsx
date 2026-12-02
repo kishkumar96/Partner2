@@ -19,7 +19,7 @@ export default function Loading() {
         </div>
 
         <p className="mt-6 text-slate-400 font-medium">
-          Loading Tropical Cyclone Rapid Impact Assessment Tool...
+          Loading Pacific Disaster Impact &amp; Exposure...
         </p>
         <p className="mt-2 text-sm text-slate-500">
           Please wait while we prepare the operational workspace

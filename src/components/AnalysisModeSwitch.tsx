@@ -23,7 +23,7 @@ export const ANALYSIS_MODES: Record<
     active: 'bg-amber-500/20 text-amber-200',
   },
   assessment: {
-    label: 'Post Disaster Analysis',
+    label: 'Post-disaster Assessment',
     question: 'Post-event: what damage and loss occurred?',
     status: 'Post-event impact',
     active: 'bg-emerald-500/20 text-emerald-200',
@@ -35,7 +35,7 @@ export const ANALYSIS_MODES: Record<
     active: 'bg-blue-500/20 text-blue-200',
   },
   history: {
-    label: 'History',
+    label: 'Historical Events',
     question: 'Past events: what happened in previous cyclones and swell events?',
     status: 'Historical event',
     active: 'bg-purple-500/20 text-purple-200',

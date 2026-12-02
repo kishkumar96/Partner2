@@ -7,7 +7,7 @@ const text = JSON.stringify(metadata);
 describe('link preview and page metadata', () => {
   it('names the product, and nothing about being real time (a forecast is not live)', () => {
     expect(text).not.toMatch(/real-?time/i);
-    expect(metadata.applicationName).toBe('Tropical Cyclone Rapid Impact Assessment Tool');
+    expect(metadata.applicationName).toBe('Pacific Disaster Impact & Exposure');
   });
 
   it('carries no placeholder handle', () => {
