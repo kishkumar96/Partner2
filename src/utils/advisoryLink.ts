@@ -9,7 +9,7 @@
  */
 
 /** What the id of a run may look like: it is read from the address, so only plain characters are taken */
-const RUN_ID = /^[A-Za-z0-9_-]{1,40}$/;
+const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/; // not a leading "-": "-5" is a negative number, not an id
 
 export function parseAdvisoryPin(value: string | null | undefined): string | undefined {
   const text = (value ?? '').trim();

@@ -100,7 +100,12 @@ import {
 } from '@/utils/realDataLoader';
 import { getFilteredData } from '@/stores/filteredDataStore';
 import { detectStoryBeats } from '@/utils/cycloneStory';
-import { deserializeMapState, serializeMapState, MapURLState } from '@/utils/urlState';
+import {
+  deserializeMapState,
+  inspectMapState,
+  serializeMapState,
+  MapURLState,
+} from '@/utils/urlState';
 import type { EezStatus, MapViewCommand } from '@/utils/pacificEez';
 import HazardLayerStatus from '@/components/HazardLayerStatus';
 import type { HazardLayerIssue } from '@/components/RealDataLayers';
@@ -247,8 +252,14 @@ export default function DashboardView({
   const lastReplacedUrlRef = useRef<string>('');
 
   // Restore URL state synchronously to prevent flash of unfiltered data
-  const urlState = deserializeMapState(searchParams);
+  const urlInspection = inspectMapState(searchParams);
+  const urlState = urlInspection.state;
   const pendingAdvisoryRef = useRef<string | undefined>(urlState.advisory);
+  // The link named an advisory, but what it named was refused (not a valid identifier): said once, below,
+  // so a substitution is never silent (TD-018)
+  const rejectedAdvisoryRef = useRef(
+    urlInspection.issues.some(issue => issue.param === 'advisory')
+  );
   const normalizedUrlHazards = normalizeHazardIds(urlState.hazards || []);
 
   const [filters, setFilters] = useState<FilterState>({
@@ -1689,6 +1700,15 @@ export default function DashboardView({
   // situation report or a printed brief's QR code keeps showing the forecast it was made with (the newest
   // advisory's own id moves on). It waits until the advisories are known; if that run is gone, say so.
   useEffect(() => {
+    if (rejectedAdvisoryRef.current && countryEventRecords.length > 0) {
+      rejectedAdvisoryRef.current = false;
+      setToastMessage(
+        'The advisory in this link is not a valid identifier, so the default advisory is shown instead.'
+      );
+      setToastType('warning');
+      setToastAction(undefined);
+      setShowToast(true);
+    }
     const pin = pendingAdvisoryRef.current;
     if (!pin || !countryEventRecords.some(record => record.isForecast && record.forecastRunId)) {
       return;
@@ -1697,7 +1717,7 @@ export default function DashboardView({
     const target = findPinnedAdvisory(countryEventRecords, pin);
     if (!target) {
       setToastMessage(
-        'The advisory in this link is no longer available, so the latest is shown instead.'
+        'The advisory in this link is not available, so the default advisory is shown instead.'
       );
       setToastType('warning');
       setToastAction(undefined);

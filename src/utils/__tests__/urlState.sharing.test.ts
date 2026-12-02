@@ -107,7 +107,7 @@ describe('a damaged or hostile link', () => {
 
   it('drops empty entries from lists', () => {
     expect(read('hazards=cyclone,,flood,').hazards).toEqual(['cyclone', 'flood']);
-    expect(read('layers=,').layers).toEqual([]);
+    expect(read('layers=,').layers).toBeUndefined(); // nothing usable in it
   });
 
   it('needs both lat and lng for a position', () => {
@@ -116,25 +116,21 @@ describe('a damaged or hostile link', () => {
     expect(read('lat=1&lng=2').center).toEqual({ lat: 1, lng: 2 });
   });
 
-  /**
-   * CHARACTERISATION, flagged for a decision (see WORKING.md): numbers in a link are parsed but not validated,
-   * so a damaged link yields NaN for that field. DashboardView guards the map position before using it
-   * (Number.isFinite checks), but every other consumer has to remember to. Pinned so a change is deliberate.
-   */
-  it('passes NaN through for a number that cannot be read: today’s behaviour, kept visible', () => {
+  it('ignores a number that cannot be read instead of passing NaN on (TD-018; see urlState.validation.test.ts)', () => {
     const state = read('lat=north&lng=2&zoom=big&cyclone=x&hazProduct=tc&hazSlr=wet&hazRp=soon');
-    expect(Number.isNaN(state.center?.lat)).toBe(true);
-    expect(state.center?.lng).toBe(2);
-    expect(Number.isNaN(state.zoom)).toBe(true);
-    expect(Number.isNaN(state.cycloneIndex)).toBe(true);
-    expect(Number.isNaN(state.hazardScenarioSlr)).toBe(true);
-    expect(Number.isNaN(state.hazardScenarioReturnPeriod)).toBe(true);
+    expect(state.center).toBeUndefined(); // lat is unreadable, so no position at all
+    expect(state.zoom).toBeUndefined();
+    expect(state.cycloneIndex).toBeUndefined();
+    expect(state.hazardScenarioSlr).toBeUndefined();
+    expect(state.hazardScenarioReturnPeriod).toBeUndefined();
+    expect(state.hazardScenarioProduct).toBe('tc');
   });
 
-  it('keeps a decimal return period as a whole number of years, and a scenario SLR as a decimal', () => {
-    const state = read('hazProduct=tc&hazRp=100.9&hazSlr=0.25');
+  it('reads a return period as a whole number of years only, and a scenario SLR as a decimal', () => {
+    const state = read('hazProduct=tc&hazRp=100&hazSlr=0.25');
     expect(state.hazardScenarioReturnPeriod).toBe(100);
     expect(state.hazardScenarioSlr).toBe(0.25);
+    expect(read('hazProduct=tc&hazRp=100.9').hazardScenarioReturnPeriod).toBeUndefined();
   });
 });
 
