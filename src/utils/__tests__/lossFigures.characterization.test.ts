@@ -17,53 +17,72 @@ import {
 } from '@/utils/lossFigures';
 import { convertAssetEconomicData, convertSectorEconomicData } from '@/utils/realDataLoader';
 
-describe('formatters (L-18)', () => {
+describe('formatters (L-18, corrected in TD-021A)', () => {
   it('format known values', () => {
     expect(formatSummaryCurrency(1_500_000)).toBe('US$1.5M');
     expect(formatSummaryCurrency(0)).toBe('US$0');
     expect(formatSummaryNumber(12345)).toBe('12,345');
+    expect(formatSummaryNumber(0)).toBe('0');
     expect(formatSummaryPercent(1, 4)).toBe('25%');
+    expect(formatSummaryPercent(0, 4)).toBe('0%'); // a known zero over a known denominator
   });
 
-  it('CURRENT: unavailable values read as zero', () => {
-    for (const missing of [null, undefined, NaN, 'abc', Infinity]) {
-      expect(formatSummaryCurrency(missing as never)).toBe('US$0');
-      expect(formatSummaryNumber(missing as never)).toBe('0');
+  it('unavailable values are a dash, never zero', () => {
+    for (const missing of [null, undefined, '', NaN, 'abc', Infinity]) {
+      expect(formatSummaryCurrency(missing as never)).toBe('—');
+      expect(formatSummaryNumber(missing as never)).toBe('—');
     }
-    expect(formatSummaryPercent(5, 0)).toBe('0%'); // zero denominator
-    expect(formatSummaryPercent(5, undefined)).toBe('0%'); // missing denominator
-    expect(formatSummaryPercent(undefined, 5)).toBe('0%'); // missing numerator
+    expect(formatSummaryPercent(5, 0)).toBe('—'); // undefined: zero denominator
+    expect(formatSummaryPercent(5, undefined)).toBe('—'); // missing denominator
+    expect(formatSummaryPercent(undefined, 5)).toBe('—'); // missing numerator
   });
 });
 
-describe('scenarioTotalsOf (L-17)', () => {
-  it('known values pass through; known zeros stay zeros', () => {
+describe('scenarioTotalsOf (L-17, corrected in TD-021A)', () => {
+  it('known values pass through', () => {
     expect(scenarioTotalsOf({ total_loss: 5, exposed_population: 7 })).toEqual({
       totalLoss: 5,
       affectedPopulation: 7,
-    });
-    expect(scenarioTotalsOf({ total_loss: 0, exposed_population: 0 })).toEqual({
-      totalLoss: 0,
-      affectedPopulation: 0,
+      status: 'available',
+      reasons: [],
     });
   });
 
-  it('CURRENT: null values are indistinguishable from known zeros', () => {
-    const nulls = scenarioTotalsOf({ total_loss: null, exposed_population: null });
-    expect(nulls).toEqual(scenarioTotalsOf({ total_loss: 0, exposed_population: 0 }));
-    expect(scenarioTotalsOf({ total_loss: '', exposed_population: '' })).toEqual(nulls);
+  it('known zeros are a result of zero, not an unavailable result', () => {
+    const zeros = scenarioTotalsOf({ total_loss: 0, exposed_population: 0 });
+    expect(zeros).toMatchObject({ totalLoss: 0, affectedPopulation: 0, status: 'available' });
   });
 
-  it('CURRENT: one unavailable value becomes 0 beside a known one', () => {
-    expect(scenarioTotalsOf({ total_loss: 1500000 })).toEqual({
+  it('null, blank, invalid and absent values are unavailable, and never look like the zeros', () => {
+    const zeros = scenarioTotalsOf({ total_loss: 0, exposed_population: 0 });
+    for (const row of [
+      { total_loss: null, exposed_population: null },
+      { total_loss: '', exposed_population: '' },
+      { total_loss: 'abc', exposed_population: NaN },
+      {},
+    ]) {
+      const totals = scenarioTotalsOf(row);
+      expect(totals).toMatchObject({
+        totalLoss: null,
+        affectedPopulation: null,
+        status: 'unavailable',
+      });
+      expect(totals).not.toEqual(zeros);
+      expect(totals?.reasons).toHaveLength(2);
+    }
+  });
+
+  it('one unavailable value stays unavailable beside a known one', () => {
+    expect(scenarioTotalsOf({ total_loss: 1500000 })).toMatchObject({
       totalLoss: 1500000,
-      affectedPopulation: 0,
+      affectedPopulation: null,
+      status: 'partial',
     });
   });
 
-  it('absent keys and no row give no totals (the safe cases)', () => {
-    expect(scenarioTotalsOf({})).toBeNull();
+  it('no row gives no scenario totals, so the event totals are used', () => {
     expect(scenarioTotalsOf(null)).toBeNull();
+    expect(scenarioTotalsOf(undefined)).toBeNull();
   });
 });
 

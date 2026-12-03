@@ -48,9 +48,18 @@ const WIND_BAND_MEASURE: Record<string, string> = {
 };
 const SECTOR_LOSS = /^(?:Total_)?Loss_(.+)_Sector$/;
 
-const num = (value: unknown): number => {
-  const parsed = typeof value === 'number' ? value : Number(value);
-  return Number.isFinite(parsed) ? parsed : 0;
+/**
+ * A figure carried into the old column names. A usable number (or numeric text) becomes a number; anything
+ * else (null, blank, "n/a", NaN, junk) is carried UNCHANGED, so a missing or invalid figure is still missing
+ * or invalid downstream and is not turned into a 0 here (TD-021A). The readers (lossValue.readLoss,
+ * forecastExposure.readMeasure) decide what it is.
+ */
+const num = (value: unknown): unknown => {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : value;
+  if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) {
+    return Number(value);
+  }
+  return value;
 };
 
 export function isEventLossRow(row: unknown): row is Row {
@@ -108,13 +117,16 @@ function sectorsOf(row: Row): string[] {
   return sectors;
 }
 
+/** A column the row lacks is unavailable (null); it is not 0 (TD-021A) */
+const column = (row: Row, key: string): unknown => (key in row ? num(row[key]) : null);
+
 function sectorRow(row: Row, sector: string, prefix: string): Row {
   return {
     Sector: sector,
-    Total_Loss: num(row[`${prefix}Loss_${sector}_Sector`]),
-    Total_Exposed_Value: num(row[`${prefix}Exposed_Value_${sector}_Sector`]),
-    Number_Exposed_Buildings: num(row[`${prefix}Exposed_Building_Count_${sector}_Sector`]),
-    Number_Damaged_Buildings: num(row[`${prefix}Damaged_Building_Count_${sector}_Sector`]),
+    Total_Loss: column(row, `${prefix}Loss_${sector}_Sector`),
+    Total_Exposed_Value: column(row, `${prefix}Exposed_Value_${sector}_Sector`),
+    Number_Exposed_Buildings: column(row, `${prefix}Exposed_Building_Count_${sector}_Sector`),
+    Number_Damaged_Buildings: column(row, `${prefix}Damaged_Building_Count_${sector}_Sector`),
   };
 }
 
@@ -167,8 +179,8 @@ export function sectorFeaturesFromAreas(
   return mapProperties(collection, props => {
     const out: Row = { ID: props.ID, Region: props.Area ?? props.Region };
     for (const sector of sectorsOf(props)) {
-      out[`Sector.${sector}.Loss`] = num(props[`Loss_${sector}_Sector`]);
-      out[`Sector.${sector}.Exposed_Value`] = num(props[`Exposed_Value_${sector}_Sector`]);
+      out[`Sector.${sector}.Loss`] = column(props, `Loss_${sector}_Sector`);
+      out[`Sector.${sector}.Exposed_Value`] = column(props, `Exposed_Value_${sector}_Sector`);
     }
     return out;
   });

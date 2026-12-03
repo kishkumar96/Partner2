@@ -36,8 +36,9 @@ const NUMBER_TIERS: Magnitude[] = [
 ];
 
 export function formatCurrency(value: number | undefined | null): string {
-  if (value == null || isNaN(value)) {
-    return '$0';
+  // An unavailable amount is a dash, never "$0" (TD-021A); a known 0 still reads "$0"
+  if (value == null || !Number.isFinite(value)) {
+    return '—';
   }
   const compact = compactMagnitude(value, CURRENCY_TIERS);
   if (compact !== null) return `$${compact}`;
@@ -59,8 +60,9 @@ export function formatMeasure(value: number | undefined | null): string {
 }
 
 export function formatNumber(value: number | undefined | null): string {
-  if (value == null || isNaN(value)) {
-    return '0';
+  // An unavailable figure is a dash, never a 0 (TD-021A); a known 0 still reads "0"
+  if (value == null || !Number.isFinite(value)) {
+    return '—';
   }
   const compact = compactMagnitude(value, NUMBER_TIERS);
   if (compact !== null) return compact;

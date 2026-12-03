@@ -28,16 +28,16 @@ const fc = (...props: Record<string, unknown>[]) =>
     features: props.map(properties => ({ type: 'Feature', geometry: point, properties })),
   }) as unknown as GeoJSON.FeatureCollection;
 
-describe('TD-021 display helpers', () => {
-  it('CURRENT: a missing money value is shown as $0, the same as a known zero', () => {
-    expect(formatCurrency(null)).toBe('$0');
-    expect(formatCurrency(undefined)).toBe('$0');
-    expect(formatCurrency(NaN)).toBe('$0');
+describe('TD-021 display helpers (corrected in TD-021A)', () => {
+  it('a missing money value is a dash, and a known zero is $0', () => {
+    for (const missing of [null, undefined, NaN, Infinity])
+      expect(formatCurrency(missing as never)).toBe('—');
     expect(formatCurrency(0)).toBe('$0');
   });
 
-  it('CURRENT: a missing count is shown as 0 as well', () => {
-    expect(formatNumber(null as unknown as number)).toBe(formatNumber(0));
+  it('a missing count is a dash, and a known zero is 0', () => {
+    expect(formatNumber(null as unknown as number)).toBe('—');
+    expect(formatNumber(0)).toBe('0');
   });
 });
 
@@ -167,21 +167,21 @@ describe('TD-021 area totals', () => {
   });
 });
 
-describe('TD-021 PDIE event-loss reading', () => {
-  it('CURRENT: a missing or blank loss column is read as 0, and a column that is absent entirely is absent', () => {
+describe('TD-021 PDIE event-loss reading (corrected in TD-021A; see pdieOutputs.test.ts)', () => {
+  it('a missing or blank loss is carried as missing, and an absent column stays absent', () => {
     const out = legacyImpactRow({ ID: 'a', Area: 'A', Loss_All_Sectors: '', Wind_Loss: null });
-    expect(out.Total_Loss).toBe(0);
-    expect(out.Total_Wind_Loss).toBe(0);
+    expect(out.Total_Loss).toBe('');
+    expect(out.Total_Wind_Loss).toBeNull();
     expect('Total_Coastal_Loss' in out).toBe(false);
   });
 
-  it('CURRENT: a sector with missing loss gets a row with Total_Loss 0', () => {
+  it('a sector with missing loss has no loss figure', () => {
     const rows = sectorRowsFromNational({
       Total_Loss_All_Sectors: 10,
       Total_Loss_Health_Sector: null,
       Total_Loss_Education_Sector: 4,
     });
-    expect(rows.find(r => r.Sector === 'Health')?.Total_Loss).toBe(0);
+    expect(rows.find(r => r.Sector === 'Health')?.Total_Loss).toBeNull();
   });
 });
 

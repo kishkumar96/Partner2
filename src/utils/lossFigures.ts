@@ -6,6 +6,8 @@
  * next source). They are pinned by the "CURRENT:" tests in `__tests__/lossFigures.characterization.test.ts`
  * and are changed deliberately in TD-021A to F, not here. docs/LOSS_DAMAGE_AUDIT.md lists each finding.
  */
+import { isKnown, lossReason, readLossColumn } from '@/utils/lossValue';
+
 type Row = Record<string, unknown>;
 
 /** SummaryPanel's own percentage (not formatters.formatPercent): up to 4 decimals for tiny values, no % sign */
@@ -32,9 +34,11 @@ export function formatPercent(value: number): string {
 // ---- SummaryPanel formatters (L-18) ---------------------------------------------------------------
 
 export function formatSummaryNumber(value: number | string | undefined | null): string {
+  // Unavailable is a dash, never 0 (TD-021A); a known 0 reads "0"
+  if (value === null || value === undefined || value === '') return '—';
   const numericValue = Number(value);
   if (!Number.isFinite(numericValue)) {
-    return '0';
+    return '—';
   }
 
   // For whole numbers (counts, integers), don't show decimal places
@@ -52,8 +56,9 @@ export function formatSummaryNumber(value: number | string | undefined | null): 
  * the model does not have, and the cards did not say which dollar.
  */
 export function formatSummaryCurrency(value: number | string | undefined | null): string {
+  if (value === null || value === undefined || value === '') return '—';
   const amount = Number(value);
-  if (!Number.isFinite(amount)) return 'US$0';
+  if (!Number.isFinite(amount)) return '—';
   const size = Math.abs(amount);
   const [divisor, suffix, digits] =
     size >= 1e9
@@ -77,11 +82,16 @@ export function formatSummaryPercent(
   const denominatorValue = Number(denominator);
 
   if (
+    numerator === null ||
+    numerator === undefined ||
+    denominator === null ||
+    denominator === undefined ||
     !Number.isFinite(numeratorValue) ||
     !Number.isFinite(denominatorValue) ||
     denominatorValue === 0
   ) {
-    return '0%';
+    // Unavailable or undefined (zero denominator): a dash, not 0% (TD-021A)
+    return '—';
   }
 
   return `${formatPercent((numeratorValue / denominatorValue) * 100)}%`;
@@ -89,18 +99,36 @@ export function formatSummaryPercent(
 
 // ---- SummaryPanel headline totals (L-17) ----------------------------------------------------------
 
-/** National totals for the selected hazard scenario, from a risk_scenario row (L-17) */
-export function scenarioTotalsOf(
-  summary: object | null | undefined
-): { totalLoss: number; affectedPopulation: number } | null {
+export interface ScenarioTotals {
+  /** null when the scenario row has no usable total loss (never 0 for unavailable) */
+  totalLoss: number | null;
+  /** null when the scenario row has no usable exposed population */
+  affectedPopulation: number | null;
+  /** 'available': both known (zeros included); 'partial': one known; 'unavailable': neither */
+  status: 'available' | 'partial' | 'unavailable';
+  /** Why a value is unavailable, e.g. "total loss: missing: no value (null)" */
+  reasons: string[];
+}
+
+/**
+ * National totals for the selected hazard scenario, from a risk_scenario row. A row with known zeros is
+ * a result of zero; a row whose values are null, blank, invalid or absent has no result: the two are
+ * never alike (TD-021A). No row at all gives null, so the caller shows the event's own totals.
+ */
+export function scenarioTotalsOf(summary: object | null | undefined): ScenarioTotals | null {
   if (!summary) return null;
-  const scenarioRiskSummary = summary as Row;
-  const totalLoss = Number(scenarioRiskSummary.total_loss);
-  const affectedPopulation = Number(scenarioRiskSummary.exposed_population);
-  if (!Number.isFinite(totalLoss) && !Number.isFinite(affectedPopulation)) return null;
+  const row = summary as Row;
+  const loss = readLossColumn(row, 'total_loss');
+  const people = readLossColumn(row, 'exposed_population');
+  const reasons = [
+    ...(isKnown(loss) ? [] : [`total loss: ${lossReason(loss)}`]),
+    ...(isKnown(people) ? [] : [`exposed population: ${lossReason(people)}`]),
+  ];
   return {
-    totalLoss: Number.isFinite(totalLoss) ? totalLoss : 0,
-    affectedPopulation: Number.isFinite(affectedPopulation) ? affectedPopulation : 0,
+    totalLoss: isKnown(loss) ? loss.value : null,
+    affectedPopulation: isKnown(people) ? people.value : null,
+    status: reasons.length === 0 ? 'available' : reasons.length === 2 ? 'unavailable' : 'partial',
+    reasons,
   };
 }
 

@@ -31,9 +31,10 @@ describe('formatCurrency', () => {
     expect(formatCurrency(value)).toBe(expected);
   });
 
-  it('reads a missing or non-numeric amount as $0, not blank', () => {
+  it('shows a missing or non-numeric amount as a dash, never $0 (TD-021A)', () => {
     for (const bad of [null, undefined, Number.NaN])
-      expect(formatCurrency(bad as number)).toBe('$0');
+      expect(formatCurrency(bad as number)).toBe('—');
+    expect(formatCurrency(0)).toBe('$0');
   });
 
   it('promotes to the next magnitude when rounding crosses the boundary (TD-019)', () => {
@@ -99,8 +100,11 @@ describe('formatNumber', () => {
     expect(formatNumber(value)).toBe(expected);
   });
 
-  it('reads a missing value as 0', () => {
-    for (const bad of [null, undefined, Number.NaN]) expect(formatNumber(bad as number)).toBe('0');
+  it('shows an unavailable value as a dash, never as 0 (TD-021A); a known 0 stays 0', () => {
+    for (const bad of [null, undefined, Number.NaN, Infinity]) {
+      expect(formatNumber(bad as number)).toBe('—');
+    }
+    expect(formatNumber(0)).toBe('0');
   });
 });
 

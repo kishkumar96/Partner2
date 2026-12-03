@@ -4,6 +4,7 @@ import { Download, Info } from 'lucide-react';
 import { describeHazardScenario, HazardScenarioSelection } from '@/data/realThreddsLayers';
 import type { HazardScenarioBreakdownRow } from '@/utils/realDataLoader';
 import { formatCurrency, formatNumber, formatPercent } from '@/utils/formatters';
+import { scenarioTotalsOf } from '@/utils/lossFigures';
 
 const SECTOR_PREFIXES: Record<string, string> = {
   Build: 'Buildings',
@@ -173,9 +174,10 @@ export function ScenarioBaselineNotice({
   subject,
   reason,
 }: ScenarioBaselineNoticeProps) {
-  const totalLoss = Number(scenarioRiskSummary?.total_loss);
-  const exposedPopulation = Number(scenarioRiskSummary?.exposed_population);
-  const hasTotals = scenarioRiskSummary !== null && Number.isFinite(totalLoss);
+  // Known zeros are a result of zero; null, blank or absent values are no result (TD-021A)
+  const totals = scenarioTotalsOf(scenarioRiskSummary);
+  const totalLoss = totals?.totalLoss ?? null;
+  const exposedPopulation = totals?.affectedPopulation ?? null;
 
   return (
     <div
@@ -188,13 +190,21 @@ export function ScenarioBaselineNotice({
           <strong>Baseline analysis:</strong>{' '}
           {`These ${subject} don’t change with the hazard scenario selected on the map. ${reason}`}
         </div>
-        {hasTotals && (
+        {totals && (
           <div className="mt-1 text-amber-200/90">
             Selected scenario ({describeHazardScenario(scenario).join(' · ')}), national:{' '}
-            <strong>{formatCurrency(totalLoss)}</strong> loss
-            {Number.isFinite(exposedPopulation) && (
+            {totalLoss === null ? (
+              <strong>results unavailable for this scenario</strong>
+            ) : (
               <>
-                , <strong>{formatNumber(exposedPopulation)}</strong> people exposed
+                <strong>{formatCurrency(totalLoss)}</strong> loss
+                {exposedPopulation === null ? (
+                  <>, people exposed unavailable</>
+                ) : (
+                  <>
+                    , <strong>{formatNumber(exposedPopulation)}</strong> people exposed
+                  </>
+                )}
               </>
             )}
             .

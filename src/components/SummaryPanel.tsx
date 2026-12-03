@@ -894,11 +894,15 @@ export default function SummaryPanel({
               <HeroMetric
                 label="Total Economic Damage"
                 value={formatSummaryCurrency(
-                  scenarioTotals?.totalLoss ?? csvTotals?.totalLoss ?? stats.totalEconomicDamage
+                  scenarioTotals
+                    ? scenarioTotals.totalLoss
+                    : (csvTotals?.totalLoss ?? stats.totalEconomicDamage)
                 )}
                 subtitle={
                   scenarioTotals
-                    ? 'For the selected hazard scenario'
+                    ? scenarioTotals.totalLoss === null
+                      ? 'Results unavailable for this scenario'
+                      : 'For the selected hazard scenario'
                     : csvTotals
                       ? `${scopePrefix}Across ${csvTotals.districtCount} ${csvTotals.districtCount !== 1 ? areaLabelPlural.toLowerCase() : areaLabelSingular.toLowerCase()}`
                       : `Across ${filteredAreaCount} ${filteredAreaCount !== 1 ? areaLabelPlural.toLowerCase() : areaLabelSingular.toLowerCase()}`
@@ -911,13 +915,15 @@ export default function SummaryPanel({
               <HeroMetric
                 label="Affected Population"
                 value={formatSummaryNumber(
-                  scenarioTotals?.affectedPopulation ??
-                    csvTotals?.affectedPopulation ??
-                    stats.totalAffectedPopulation
+                  scenarioTotals
+                    ? scenarioTotals.affectedPopulation
+                    : (csvTotals?.affectedPopulation ?? stats.totalAffectedPopulation)
                 )}
                 subtitle={
                   scenarioTotals
-                    ? 'For the selected hazard scenario'
+                    ? scenarioTotals.affectedPopulation === null
+                      ? 'Results unavailable for this scenario'
+                      : 'For the selected hazard scenario'
                     : csvTotals && csvTotals.totalPopulation > 0
                       ? `${scopePopulationPrefix}${formatSummaryPercent(csvTotals.affectedPopulation, csvTotals.totalPopulation)} of total population`
                       : `${filteredEvents.length} ${filteredEvents.length !== 1 ? areaLabelPlural.toLowerCase() : areaLabelSingular.toLowerCase()} affected`

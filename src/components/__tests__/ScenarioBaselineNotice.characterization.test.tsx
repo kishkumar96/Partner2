@@ -18,21 +18,38 @@ const show = (row: Record<string, unknown> | null) =>
     />
   );
 
-describe('ScenarioBaselineNotice with incomplete scenario rows (TD-021)', () => {
+describe('ScenarioBaselineNotice with incomplete scenario rows (TD-021A)', () => {
   it('a known loss is shown', () => {
     show({ total_loss: 1_500_000, exposed_population: 20 });
     expect(screen.getByRole('note').textContent).toMatch(/\$1\.5M/);
   });
 
-  it('CURRENT: a null total_loss is shown as "$0 loss" and a null exposed_population as "0 people exposed"', () => {
-    show({ total_loss: null, exposed_population: null });
+  it('known zeros read as results of zero', () => {
+    show({ total_loss: 0, exposed_population: 0 });
     const text = screen.getByRole('note').textContent ?? '';
     expect(text).toMatch(/\$0\s*loss/);
     expect(text).toMatch(/0\s*people exposed/);
+    expect(text).not.toMatch(/unavailable/);
   });
 
-  it('an absent total_loss shows no scenario line at all (the safe case)', () => {
-    show({ exposed_population: 20 });
-    expect(screen.getByRole('note').textContent).not.toMatch(/loss/i);
+  it('null values read as unavailable, never as $0 or 0 people (TD-021A)', () => {
+    show({ total_loss: null, exposed_population: null });
+    const text = screen.getByRole('note').textContent ?? '';
+    expect(text).toMatch(/results unavailable for this scenario/);
+    expect(text).not.toMatch(/\$0/);
+    expect(text).not.toMatch(/people exposed/);
+  });
+
+  it('a known loss beside an unavailable population says the population is unavailable', () => {
+    show({ total_loss: 1_500_000 });
+    const text = screen.getByRole('note').textContent ?? '';
+    expect(text).toMatch(/\$1\.5M/);
+    expect(text).toMatch(/people exposed unavailable/);
+    expect(text).not.toMatch(/0\s*people exposed/);
+  });
+
+  it('a scenario row with no values at all is unavailable too', () => {
+    show({});
+    expect(screen.getByRole('note').textContent).toMatch(/results unavailable for this scenario/);
   });
 });
