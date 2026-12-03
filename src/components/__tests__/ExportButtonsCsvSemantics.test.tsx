@@ -99,4 +99,30 @@ describe('loss CSV export (TD-021F)', () => {
       /metadata,"?Loss figures for the national summary come from the partner API/
     );
   });
+
+  it('every data row has the same number of columns as the header', async () => {
+    saveAs.mockClear();
+    const withExposure = {
+      ...props,
+      exposureData: [
+        {
+          id: 'x',
+          hazardId: 'cyclone',
+          sectorId: 'health',
+          population: 5,
+          assets: 6,
+          infrastructure: 7,
+        },
+      ],
+    };
+    render(
+      <ExportButtons {...(withExposure as unknown as ComponentProps<typeof ExportButtons>)} />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /csv/i }));
+    await waitFor(() => expect(saveAs).toHaveBeenCalled());
+    const lines = (await readBlob(saveAs.mock.calls[0][0] as Blob)).split('\n');
+    const columns = lines[0].split(',').length;
+    expect(lines.length).toBeGreaterThan(4);
+    for (const line of lines) expect(line.split(',')).toHaveLength(columns);
+  });
 });

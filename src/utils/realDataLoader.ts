@@ -36,6 +36,7 @@ import { MULTI_HAZARD_ID } from '@/utils/hazardLossScope';
 import { noteComponentsAboveTotal } from '@/utils/lossTotals';
 import { knownTotal } from '@/utils/lossFigures';
 import { readLoss } from '@/utils/lossValue';
+import { lossSeverity, overallSeverity, windSeverity } from '@/utils/severity';
 import { coordinateProblem } from '@/utils/geojsonCoordinates';
 import { legacyAssetFeatures, withLegacyImpactNames } from '@/utils/pdieOutputs';
 import { buildForecastExposure } from '@/utils/forecastExposure';
@@ -633,15 +634,7 @@ export function convertRegionalImpactsToRegionalImpacts(
       const centroid = calculateCentroid(feature.geometry);
       const regionId = props['Region.ID'] || props.Region_ID || props.Region || `region-${index}`;
 
-      const maxWindGusts = Number(props.Max_Wind_Gusts) || 0;
-      const severity: 'low' | 'medium' | 'high' | 'critical' =
-        maxWindGusts > 200
-          ? 'critical'
-          : maxWindGusts > 150
-            ? 'high'
-            : maxWindGusts > 100
-              ? 'medium'
-              : 'low';
+      const severity = windSeverity(props.Max_Wind_Gusts);
 
       return {
         id: `${eventId}-${regionId}`,
@@ -654,6 +647,7 @@ export function convertRegionalImpactsToRegionalImpacts(
           lng: centroid.lng,
         },
         severity,
+        severityBasis: 'wind',
         affectedPopulation: knownOrNull(props.Population_Exposed_To_Any_Hazard),
         economicDamage: knownOrNull(props.Total_Loss),
       } as RegionalImpact;
@@ -781,14 +775,8 @@ export function convertRegionalImpactsToEvents(
           lat: centroid.lat,
           lng: centroid.lng,
         },
-        severity:
-          props.Max_Wind_Gusts > 200
-            ? 'critical'
-            : props.Max_Wind_Gusts > 150
-              ? 'high'
-              : props.Max_Wind_Gusts > 100
-                ? 'medium'
-                : 'low',
+        severity: windSeverity(props.Max_Wind_Gusts),
+        severityBasis: 'wind',
         affectedPopulation: knownOrNull(props.Population_Exposed_To_Any_Hazard),
         economicDamage: knownOrNull(props.Total_Loss),
         totalAffectedPopulation: knownOrNull(props.Population_Exposed_To_Any_Hazard),
@@ -849,16 +837,9 @@ export function convertRegionalImpactsBySectorToEvents(
       const lossKnown = knownOrNull(props[sectorLossKey]);
       const exposedKnown = knownOrNull(props[sectorExposedKey]);
       const damagedKnown = knownOrNull(props[sectorDamagedKey]);
-      const loss = lossKnown ?? 0;
 
       // Only create event if there's actual damage or exposure
       if ((lossKnown ?? 0) > 0 || (exposedKnown ?? 0) > 0 || (damagedKnown ?? 0) > 0) {
-        // Calculate severity based on loss amount
-        let severity: 'low' | 'medium' | 'high' | 'critical' = 'low';
-        if (loss > 1000000) severity = 'critical';
-        else if (loss > 100000) severity = 'high';
-        else if (loss > 10000) severity = 'medium';
-
         events.push({
           id: `${regionId}-${sector.toLowerCase()}`,
           parentEventId: parentEvent?.id ?? cycloneConfig.eventId,
@@ -874,7 +855,8 @@ export function convertRegionalImpactsBySectorToEvents(
             lat: centroid.lat,
             lng: centroid.lng,
           },
-          severity,
+          severity: lossSeverity(lossKnown),
+          severityBasis: 'loss',
           // The sector map carries no population. It is not estimated from building counts (the old
           // 4 people per exposed building was an unapproved assumption, not model output): unavailable.
           affectedPopulation: null,
@@ -3112,17 +3094,7 @@ export async function loadAllRealData(
   const totalEconomicDamage = knownTotal(regionalImpactsData.map(ri => ri.economicDamage));
   const affectedRegions = regionalImpactsData.length;
 
-  // Determine overall severity from regional impacts
-  const criticalCount = regionalImpactsData.filter(ri => ri.severity === 'critical').length;
-  const highCount = regionalImpactsData.filter(ri => ri.severity === 'high').length;
-  const overallSeverity: 'low' | 'medium' | 'high' | 'critical' =
-    criticalCount > 0
-      ? 'critical'
-      : highCount > affectedRegions / 2
-        ? 'high'
-        : highCount > 0
-          ? 'medium'
-          : 'low';
+  const eventSeverity = overallSeverity(regionalImpactsData.map(ri => ri.severity));
 
   // Create the single primary cyclone event
   const primaryEvent: Event = {
@@ -3135,7 +3107,8 @@ export async function loadAllRealData(
     totalAffectedPopulation,
     totalEconomicDamage,
     affectedRegions,
-    severity: overallSeverity,
+    severity: eventSeverity,
+    severityBasis: 'wind',
     location: activeEventRecord.location,
     regionalImpacts: regionalImpactsData,
   };
@@ -3155,16 +3128,8 @@ export async function loadAllRealData(
       );
       const evtTotalPop = knownTotal(evtRegionalImpacts.map(ri => ri.affectedPopulation));
       const evtTotalEcon = knownTotal(evtRegionalImpacts.map(ri => ri.economicDamage));
-      const evtCritCount = evtRegionalImpacts.filter(ri => ri.severity === 'critical').length;
-      const evtHighCount = evtRegionalImpacts.filter(ri => ri.severity === 'high').length;
-      const evtSeverity: 'low' | 'medium' | 'high' | 'critical' =
-        evtCritCount > 0
-          ? 'critical'
-          : evtHighCount > evtRegionalImpacts.length / 2
-            ? 'high'
-            : evtHighCount > 0
-              ? 'medium'
-              : 'low';
+      const evtSeverity = overallSeverity(evtRegionalImpacts.map(ri => ri.severity));
+
       return {
         id: eventRecord.id,
         name: eventRecord.name,
@@ -3176,6 +3141,7 @@ export async function loadAllRealData(
         totalEconomicDamage: evtTotalEcon,
         affectedRegions: evtRegionalImpacts.length,
         severity: evtSeverity,
+        severityBasis: 'wind',
         location: eventRecord.location,
         regionalImpacts: evtRegionalImpacts,
       };
@@ -3192,7 +3158,8 @@ export async function loadAllRealData(
       totalAffectedPopulation: null,
       totalEconomicDamage: null,
       affectedRegions: 0,
-      severity: 'low' as const,
+      // No risk tables loaded for this event: not rated
+      severity: 'unknown' as const,
       location: eventRecord.location,
     };
   });
