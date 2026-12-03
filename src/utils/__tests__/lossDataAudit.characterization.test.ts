@@ -13,7 +13,6 @@ import { districtImpactRows } from '@/utils/districtImpactRows';
 import { knownTotal } from '@/utils/lossFigures';
 import { areasHoldingShare } from '@/utils/damageConcentration';
 import { selectScenarioRows } from '@/utils/scenarioLosses';
-import { CSVDataNormalizer } from '@/utils/csvDataNormalizer';
 import { legacyImpactRow, sectorRowsFromNational } from '@/utils/pdieOutputs';
 import {
   convertRegionalImpactsToEvents,
@@ -263,33 +262,6 @@ describe('TD-021 PDIE event-loss reading (corrected in TD-021A; see pdieOutputs.
       Total_Loss_Education_Sector: 4,
     });
     expect(rows.find(r => r.Sector === 'Health')?.Total_Loss).toBeNull();
-  });
-});
-
-describe('TD-021 CSVDataNormalizer (no caller in src today)', () => {
-  const load = async (raw: Parameters<CSVDataNormalizer['loadAll']>[0]) => {
-    const n = new CSVDataNormalizer();
-    await n.loadAll(raw);
-    return n;
-  };
-
-  it('CURRENT: missing national and loss figures load as 0 and the report is still valid', async () => {
-    const n = await load({
-      nationalSummary: [],
-      regionalSummary: [{ Region: 'A', Total_Loss: '' }],
-      impactBySector: [],
-    });
-    expect(n.getAggregatedTotals().totalLoss).toBe(0);
-    expect(n.getQualityReport().isValid).toBe(true);
-  });
-
-  it('CURRENT: an empty national row and non-empty sectors are compared against a loss of 0, so the 1% check cannot compare', async () => {
-    const n = await load({
-      nationalSummary: [],
-      regionalSummary: [{ Region: 'A' }],
-      impactBySector: [{ Sector: 'Health', Total_Loss: 50 }],
-    });
-    expect(n.getQualityReport().stats.sectorSumMatchesNational).toBe(false);
   });
 });
 
