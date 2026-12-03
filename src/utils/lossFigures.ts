@@ -206,6 +206,19 @@ export function knownTotal(values: unknown[]): number | null {
   return sumLoss(values.map(value => readLoss(value))).total;
 }
 
+/** True for a record from the asset-type table; the others come from the sector table */
+export const isAssetRecord = (record: { id?: string }): boolean =>
+  !!record.id?.startsWith('damage-asset-');
+
+/**
+ * The export data holds the same loss twice, once by sector and once by asset type. A total takes one view
+ * only (sector, or asset when there is no sector record); adding both doubles it.
+ */
+export function oneViewOfLoss<T extends { id?: string }>(records: T[]): T[] {
+  const bySector = records.filter(record => !isAssetRecord(record));
+  return bySector.length > 0 ? bySector : records;
+}
+
 // ---- ExportButtons PDF headline (L-22) ------------------------------------------------------------
 
 /** The figure as a number when it is known (zero included), else null (TD-021C) */
@@ -226,7 +239,7 @@ function knownSum(values: unknown[]): number | null {
  */
 export function pdfHeadlineTotals(args: {
   events: Array<{ totalAffectedPopulation?: number | null; totalEconomicDamage?: number | null }>;
-  economicDamageData: Array<{ totalLoss?: number | null }>;
+  economicDamageData: Array<{ id?: string; totalLoss?: number | null }>;
   exposureData: Array<{ buildingCount?: number | null }>;
   sectorRows: readonly object[];
   nationalSummary: object;
@@ -246,7 +259,7 @@ export function pdfHeadlineTotals(args: {
     knownSum(exposureData.map(exposure => exposure.buildingCount)) ??
     knownNumber(ns.Buildings_Exposed_To_Any_Hazard);
   const totalLoss =
-    knownSum(economicDamageData.map(damage => damage.totalLoss)) ??
+    knownSum(oneViewOfLoss(economicDamageData).map(damage => damage.totalLoss)) ??
     knownSum(events.map(event => event.totalEconomicDamage)) ??
     knownNumber(ns.Total_Loss);
   return { totalAffectedPop, damagedBuildings, exposedBuildings, totalLoss };

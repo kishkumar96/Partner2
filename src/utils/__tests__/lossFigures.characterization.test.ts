@@ -12,6 +12,7 @@ import {
   formatSummaryNumber,
   formatSummaryPercent,
   knownTotal,
+  oneViewOfLoss,
   pdfFigure,
   pdfHeadlineTotals,
   situationNarrative,
@@ -403,5 +404,30 @@ describe('csvCells and knownTotal (TD-021F)', () => {
     expect(knownTotal([1, '2', null, '', 'abc'])).toBe(3);
     expect(knownTotal([null, ''])).toBeNull();
     expect(knownTotal([0])).toBe(0);
+  });
+});
+
+describe('one view of the loss (found in the browser review: the export held it twice)', () => {
+  const records = [
+    { id: 'damage-sector-0', totalLoss: 18_100_838 },
+    { id: 'damage-sector-1', totalLoss: 213_636_015 },
+    { id: 'damage-asset-0', totalLoss: 226_151_094 },
+    { id: 'damage-asset-1', totalLoss: 5_585_759 },
+  ];
+
+  it('the headline adds the sector records only, not sector plus asset', () => {
+    const totals = pdfHeadlineTotals({
+      events: [],
+      economicDamageData: records,
+      exposureData: [],
+      sectorRows: [],
+      nationalSummary: {},
+    });
+    expect(totals.totalLoss).toBe(231_736_853);
+  });
+
+  it('uses the asset records when there is no sector record', () => {
+    expect(oneViewOfLoss(records.slice(2))).toHaveLength(2);
+    expect(oneViewOfLoss(records).map(r => r.id)).toEqual(['damage-sector-0', 'damage-sector-1']);
   });
 });

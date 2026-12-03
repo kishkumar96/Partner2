@@ -113,6 +113,8 @@ interface PDFTemplateProps {
   fullCountryName: string;
   cycloneEventName: string;
   mapImageUrl?: string;
+  /** Where the loss tables came from */
+  sourceNote?: string;
   keyFigures: Array<{
     label: string;
     value: string;
@@ -139,6 +141,7 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
       reportDate,
       fullCountryName,
       cycloneEventName,
+      sourceNote,
       mapImageUrl,
       keyFigures,
       impactBySector,
@@ -860,6 +863,8 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
                     }}
                   >
                     {PDF_TEMPLATE_CONFIG.labels.dataSourceNote}
+                    {sourceNote && <br />}
+                    {sourceNote}
                   </p>
 
                   {isLastSectorPage && tableFooterBannerSrc && (

@@ -2,6 +2,7 @@
 
 import {
   csvCells,
+  isAssetRecord,
   lossSourceNote,
   knownNumber,
   knownTotal,
@@ -718,6 +719,7 @@ export default function ExportButtons({
         fullCountryName: cFull,
         cycloneEventName: eventName,
         mapImageUrl,
+        sourceNote: lossSourceNote(lossSources) ?? undefined,
         keyFigures,
         impactBySector,
         nationalSummary,
@@ -1635,7 +1637,7 @@ export default function ExportButtons({
         rows.push(
           csvCells(
             [
-              'economic_damage',
+              isAssetRecord(damage) ? 'economic_damage_by_asset' : 'economic_damage_by_sector',
               '',
               '',
               getHazardName(damage.hazardId),
@@ -1663,8 +1665,22 @@ export default function ExportButtons({
         );
       });
 
-      const sourceNote = lossSourceNote(lossSources);
-      if (sourceNote) rows.push(csvCells(['metadata', sourceNote]));
+      // Notes a reader needs before adding a column up. Padded to the header's width.
+      const notes = [
+        lossSourceNote(lossSources),
+        economicDamageData.length > 0
+          ? 'economic_damage_by_sector and economic_damage_by_asset are two views of the same loss: do not add them together.'
+          : null,
+        events.some(event => event.parentEventId)
+          ? 'event rows for sectors come from the by-area sector map, which may not carry every sector: they are not the national total.'
+          : null,
+      ];
+      for (const note of notes) {
+        if (note) {
+          const cells = ['metadata', note, ...Array(rows[0].length - 3).fill('')];
+          rows.push(csvCells(cells));
+        }
+      }
 
       const csvContent = rows.map(row => row.map(cell => toCsvCell(cell)).join(',')).join('\n');
 
@@ -1954,6 +1970,7 @@ export default function ExportButtons({
             reportDate={previewData.reportDate}
             fullCountryName={previewData.fullCountryName}
             cycloneEventName={previewData.cycloneEventName}
+            sourceNote={previewData.sourceNote}
             mapImageUrl={previewData.mapImageUrl}
             keyFigures={previewData.keyFigures}
             impactBySector={previewData.impactBySector}

@@ -3589,7 +3589,10 @@ export default function DashboardView({
                   countryName={COUNTRIES[selectedCountry].name}
                   fullCountryName={COUNTRIES[selectedCountry].fullName}
                   countryCode={selectedCountry}
-                  cycloneEventName={exportEvents[0]?.name || countryEvents[0]?.name}
+                  cycloneEventName={
+                    exportEvents.find(e => !e.parentEventId)?.name ||
+                    countryEvents.find(e => !e.parentEventId)?.name
+                  }
                   impactBySector={scopedRisk.impactBySector}
                   nationalSummary={scopedRisk.nationalSummary}
                   lossSources={lossSources}
