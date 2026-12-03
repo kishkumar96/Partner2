@@ -29,7 +29,7 @@ import {
   getAggregationLabel as getCountryAggregationLabel,
 } from '@/data/countryConfigs';
 import { formatCurrency, formatNumber } from '@/utils/formatters';
-import { knownTotal } from '@/utils/lossFigures';
+import { knownNumber, knownTotal } from '@/utils/lossFigures';
 import { addKnownPopulation } from '@/utils/filterUtils';
 import { areaMatchesSelection } from '@/utils/adminNormalization';
 import { getFilteredData } from '../stores/filteredDataStore';
@@ -268,8 +268,8 @@ export default function BottomTabs({
           id: row.Region_ID || row.Region,
           name: typeof row.Region === 'string' ? row.Region.trim() : row.Region,
           totalEvents: 1, // Each region is one entry
-          totalAffectedPopulation: Number(row.Population_Exposed_To_Any_Hazard) || 0,
-          totalEconomicDamage: Number(row.Total_Loss) || 0,
+          totalAffectedPopulation: knownNumber(row.Population_Exposed_To_Any_Hazard),
+          totalEconomicDamage: knownNumber(row.Total_Loss),
         }));
 
       if (filters.aggregationLevel === 'national') {
@@ -279,11 +279,8 @@ export default function BottomTabs({
             id: 'national',
             name: geographyUi.nationalLabel,
             totalEvents: 1,
-            totalAffectedPopulation: provinceRows.reduce(
-              (sum, r) => sum + r.totalAffectedPopulation,
-              0
-            ),
-            totalEconomicDamage: provinceRows.reduce((sum, r) => sum + r.totalEconomicDamage, 0),
+            totalAffectedPopulation: knownTotal(provinceRows.map(r => r.totalAffectedPopulation)),
+            totalEconomicDamage: knownTotal(provinceRows.map(r => r.totalEconomicDamage)),
           },
         ];
       }
@@ -299,7 +296,9 @@ export default function BottomTabs({
         return selected.length > 0 ? selected : districtRows;
       }
       // Province: the summary CSV rows, biggest loss first (the CSV's own order is by region id)
-      return [...provinceRows].sort((a, b) => b.totalEconomicDamage - a.totalEconomicDamage);
+      return [...provinceRows].sort(
+        (a, b) => (b.totalEconomicDamage ?? -1) - (a.totalEconomicDamage ?? -1)
+      );
     }
 
     // Event-based aggregation -used when filters are active or CSV is absent.

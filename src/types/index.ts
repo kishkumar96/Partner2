@@ -139,7 +139,7 @@ export interface EconomicDamageData {
 export interface SummaryStats {
   totalEvents: number;
   totalAffectedPopulation: number | null; // null: no population figure known
-  totalEconomicDamage: number;
+  totalEconomicDamage: number | null; // null: no loss figure known
 }
 
 export type AggregationLevel = 'district' | 'province' | 'national';
