@@ -1,0 +1,72 @@
+import fs from 'fs';
+import path from 'path';
+import { createHash } from 'crypto';
+import { cleanup, fireEvent, render } from '@testing-library/react';
+import SummaryPanel from '../SummaryPanel';
+import BottomTabs from '../BottomTabs';
+import { parseCSV } from '@/utils/csvParser';
+
+jest.mock('../EnhancedRegionalTable', () => () => <div>regional-table</div>);
+jest.mock('../ComparativeAnalytics', () => () => <div>analytics</div>);
+jest.mock('../BuildingsTable', () => () => <div>buildings-table</div>);
+jest.mock('../RoadsTable', () => () => <div>roads-table</div>);
+
+it('records seven cases across SummaryPanel and four supported BottomTabs views', () => {
+  const csv = (name: string) => parseCSV(fs.readFileSync(path.join(process.cwd(), name), 'utf8'));
+  const nationalSummary = csv('national-summary (1).csv');
+  const regionalSummary = csv('regional-summary (1).csv');
+  const impactBySector = csv('impact-by-sector (1).csv');
+  const regionalSummaryBySector = csv('regional-summary-by-sector (1).csv');
+  const filters = {
+    selectedHazards: [], selectedSectors: [], selectedEvents: [],
+    dateRange: { start: '', end: '' }, aggregationLevel: 'district',
+  };
+  const shared = {
+    events: [], hazards: [], sectors: [], districts: [], provinces: [], filters,
+    countryCode: 'VU', exposureData: [], economicDamageData: [],
+    nationalSummary, regionalSummary, impactBySector, regionalSummaryBySector,
+  };
+  const cases: Array<[string, Record<string, unknown>]> = [
+    ['national', {}],
+    ['selected-region', { selectedRegion: 'Malampa' }],
+    ['scenario-null', { scenarioRiskSummary: { total_loss: null, exposed_population: null } }],
+    ['scenario-zero', { scenarioRiskSummary: { total_loss: 0, exposed_population: 0 } }],
+    ['scenario-one-value', { scenarioRiskSummary: { total_loss: 1500000 } }],
+    ['empty', { nationalSummary: [], regionalSummary: [], impactBySector: [], regionalSummaryBySector: [] }],
+    ['missing-loss-population', {
+      selectedRegion: 'Malampa',
+      nationalSummary: [{ Total_Loss: null, Total_Population: null }],
+      regionalSummary: [{ Region: 'Malampa', Region_ID: '1', Total_Loss: null, Total_Population: null }],
+    }],
+  ];
+  const results: Record<string, { sha256: string; length: number }> = {};
+  const record = (key: string, html: string) => {
+    results[key] = { sha256: createHash('sha256').update(html).digest('hex'), length: html.length };
+  };
+  for (const [name, overrides] of cases) {
+    const props = { ...shared, ...overrides } as never;
+    const planning = name.startsWith('scenario-');
+    const panel = render(
+      <SummaryPanel
+        {...props}
+        viewMode={planning ? 'planning' : 'event'}
+        hazardScenario={planning ? {
+          product: 'combined', slrScenarioM: 0, returnPeriodYears: 10, eventLabel: null,
+        } : null}
+      />
+    );
+    record(`${name}/summary`, panel.container.innerHTML);
+    cleanup();
+    for (const [tab, label] of [
+      ['impact', /^Impact/], ['exposure', /^Exposure/],
+      ['sector', /Economic Damage.*by Sector/], ['asset', /Economic Damage.*by Asset/],
+    ] as const) {
+      const view = render(<BottomTabs {...props} />);
+      fireEvent.click(view.getByRole('button', { name: label }));
+      record(`${name}/${tab}`, view.container.innerHTML);
+      cleanup();
+    }
+  }
+  expect(Object.keys(results)).toHaveLength(35);
+  fs.writeFileSync(process.env.REVIEW_RENDER_OUTPUT!, JSON.stringify(results, null, 2) + '\n');
+});

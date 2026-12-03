@@ -1,0 +1,17 @@
+  console warning [.WebGL-0xdc400188e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+  console warning [.WebGL-0xdc400188e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+  console warning [.WebGL-0xdc400188e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+  console warning [.WebGL-0xdc400188e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)
+  console warning Expected value to be of type number, but found null instead.
+ROADS (line colour at centre of each line); default step: <1000 #FBBF24, >=3000 #EF4444, missing coalesces to 0
+  zero            #fbbf24
+  small           #fbbf24
+  big             #ef4444
+  missing-absent  #fbbf24
+  missing-null    #fbbf24
+BUILDINGS (circle colour); default step: <10000 #84CC16, >=500000 #DC2626, no coalesce
+  zero            #84cc16
+  big             #ef4444
+  missing-absent  #000000
+  missing-null    #000000
+map errors: []

@@ -1,0 +1,23 @@
+<!doctype html><meta charset=utf-8><link rel=stylesheet href=maplibre-gl.css>
+<style>html,body,#m{margin:0;width:800px;height:500px}</style><div id=m></div>
+<script src=maplibre-gl.js></script>
+<script>
+// Expressions copied from DamagedRoadsLayer (default thresholds) and DamagedBuildingsLayer (default).
+const roadLoss=['coalesce',['get','Total_Loss'],0];
+const roadColor=['step',roadLoss,'#FBBF24',1000,'#FB923C',2000,'#F97316',3000,'#EF4444'];
+const bColor=['step',['get','Wind_Loss'],'#84CC16',10000,'#FBBF24',50000,'#F97316',100000,'#EF4444',500000,'#DC2626'];
+const errors=[];
+const map=new maplibregl.Map({container:'m',style:{version:8,sources:{},layers:[{id:'bg',type:'background',paint:{'background-color':'#ffffff'}}]},center:[0,0],zoom:6,canvasContextAttributes:{preserveDrawingBuffer:true},attributionControl:false});
+map.on('error',e=>errors.push(String(e.error&&e.error.message||e)));
+const roads=(vals)=>({type:'FeatureCollection',features:vals.map(([name,v],i)=>({type:'Feature',properties:Object.assign({name},v===undefined?{}:{Total_Loss:v}),geometry:{type:'LineString',coordinates:[[-3,1.5-i*0.6],[3,1.5-i*0.6]]}}))});
+const blds=(vals)=>({type:'FeatureCollection',features:vals.map(([name,v],i)=>({type:'Feature',properties:Object.assign({name},v===undefined?{}:{Wind_Loss:v}),geometry:{type:'Point',coordinates:[-3+i*1.5,-1.5]}}))});
+map.on('load',()=>{
+ map.addSource('r',{type:'geojson',data:roads([['zero',0],['small',500],['big',5000],['missing-absent',undefined],['missing-null',null]])});
+ map.addLayer({id:'r',type:'line',source:'r',paint:{'line-color':roadColor,'line-width':12}});
+ map.addSource('b',{type:'geojson',data:blds([['zero',0],['big',200000],['missing-absent',undefined],['missing-null',null]])});
+ map.addLayer({id:'b',type:'circle',source:'b',paint:{'circle-color':bColor,'circle-radius':14}});
+ map.once('idle',()=>{window.__done=true});
+});
+window.px=(lng,lat)=>{const p=map.project([lng,lat]);const gl=map.getCanvas().getContext('webgl2')||map.getCanvas().getContext('webgl');const r=map.getPixelRatio?map.getPixelRatio():1;const x=Math.round(p.x*r),y=Math.round((500-p.y)*r);const b=new Uint8Array(4);gl.readPixels(x,y,1,1,gl.RGBA,gl.UNSIGNED_BYTE,b);return '#'+[...b.slice(0,3)].map(v=>v.toString(16).padStart(2,'0')).join('')};
+window.__errors=errors;
+</script>
