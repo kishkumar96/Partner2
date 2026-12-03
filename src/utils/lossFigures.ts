@@ -6,7 +6,15 @@
  * next source). They are pinned by the "CURRENT:" tests in `__tests__/lossFigures.characterization.test.ts`
  * and are changed deliberately in TD-021A to F, not here. docs/LOSS_DAMAGE_AUDIT.md lists each finding.
  */
-import { isKnown, lossReason, readLossColumn } from '@/utils/lossValue';
+import {
+  isKnown,
+  lossReason,
+  ratioLoss,
+  readLoss,
+  readLossColumn,
+  sumLoss,
+  type LossValue,
+} from '@/utils/lossValue';
 
 type Row = Record<string, unknown>;
 
@@ -181,54 +189,35 @@ export function csvTotalsOf(args: {
 // ---- BottomTabs regional damage table and its CSV (L-20) ------------------------------------------
 
 export interface RegionalDamageFigures {
-  /** As the table shows it: a missing population is 1 (L-20) */
-  tablePopulation: number;
-  /** As the table shows it: a missing building count is 1 (L-20) */
-  tableBuildings: number;
-  damagedBuildings: number;
-  totalLoss: number;
-  /** The table's own reading of road km (`Number(x || 0)`, so junk text stays NaN) */
-  tableRoadKm: number;
-  lossPerCapita: number;
-  damagePercent: number;
-  /** The CSV's reading: population and buildings 0 when missing, per-capita and damage % still use 1 */
-  csv: {
-    population: number;
-    totalBuildings: number;
-    damagedBuildings: number;
-    roadKm: number;
-    totalLoss: number;
-    lossPerCapita: number;
-    damagePercent: number;
-  };
+  /** Each figure is as the data has it: null when unavailable, never 0 and never 1 (TD-021C) */
+  population: number | null;
+  totalBuildings: number | null;
+  damagedBuildings: number | null;
+  totalLoss: number | null;
+  roadKm: number | null;
+  /** Loss per person: unavailable when either figure is, undefined when the population is 0 */
+  lossPerCapita: LossValue;
+  /** Damaged buildings as a percentage of all buildings, by the same rules */
+  damagePercent: LossValue;
 }
 
+/** The figures of one region row, with every ratio by the agreed rules (see lossValue.ratioLoss) */
 export function regionalDamageFigures(source: object): RegionalDamageFigures {
   const region = source as Row;
-  const totalPop = Number(region.Total_Population) || 1;
-  const totalBuildings = Number(region.Total_Buildings) || 1;
-  const totalLoss = Number(region.Total_Loss) || 0;
-  const damagedBuildings = Number(region.Damaged_Buildings) || 0;
-  const lossPerCapita = totalLoss / totalPop;
-  const damagePercent = (damagedBuildings / totalBuildings) * 100;
+  const population = readLossColumn(region, 'Total_Population');
+  const buildings = readLossColumn(region, 'Total_Buildings');
+  const damaged = readLossColumn(region, 'Damaged_Buildings');
+  const loss = readLossColumn(region, 'Total_Loss');
+  const road = readLossColumn(region, 'Damaged_Road_km');
+  const ratio = ratioLoss(damaged, buildings);
   return {
-    tablePopulation: totalPop,
-    tableBuildings: totalBuildings,
-    damagedBuildings,
-    totalLoss,
-    tableRoadKm: Number(region.Damaged_Road_km || 0),
-    lossPerCapita,
-    damagePercent,
-    csv: {
-      population: Number(region.Total_Population) || 0,
-      totalBuildings: Number(region.Total_Buildings) || 0,
-      damagedBuildings: Number(region.Damaged_Buildings) || 0,
-      roadKm: Number(region.Damaged_Road_km) || 0,
-      totalLoss: Number(region.Total_Loss) || 0,
-      lossPerCapita: (Number(region.Total_Loss) || 0) / (Number(region.Total_Population) || 1),
-      damagePercent:
-        ((Number(region.Damaged_Buildings) || 0) / (Number(region.Total_Buildings) || 1)) * 100,
-    },
+    population: isKnown(population) ? population.value : null,
+    totalBuildings: isKnown(buildings) ? buildings.value : null,
+    damagedBuildings: isKnown(damaged) ? damaged.value : null,
+    totalLoss: isKnown(loss) ? loss.value : null,
+    roadKm: isKnown(road) ? road.value : null,
+    lossPerCapita: ratioLoss(loss, population),
+    damagePercent: isKnown(ratio) ? { status: 'known', value: ratio.value * 100 } : ratio,
   };
 }
 
@@ -265,63 +254,93 @@ export function aggregateSectorRows(rows: readonly object[]): SectorAggregate[] 
   return Array.from(bySector.values());
 }
 
+/** The sum of the known values, or null when none is known (never 0 for "nothing known") */
+export function knownTotal(values: Array<number | null | undefined>): number | null {
+  return sumLoss(values.map(value => readLoss(value))).total;
+}
+
 // ---- ExportButtons PDF headline (L-22) ------------------------------------------------------------
 
+/** The figure as a number when it is known (zero included), else null (TD-021C) */
+export function knownNumber(raw: unknown): number | null {
+  const value = readLoss(raw);
+  return isKnown(value) ? value.value : null;
+}
+
+/** The sum of the known figures, or null when none is known. A known zero is a figure. */
+function knownSum(values: unknown[]): number | null {
+  return sumLoss(values.map(raw => readLoss(raw))).total;
+}
+
 /**
- * The PDF's headline figures. Each takes the first source that is non-zero (`||`), so a known zero in
- * the first source falls through to the next source (L-22).
+ * The PDF's headline figures. Each takes the FIRST SOURCE THAT HAS A KNOWN VALUE, in the same order as
+ * before; a known zero is a value and does not fall through to the next source (TD-021C, L-22). A figure
+ * no source knows is null (shown as a dash), never 0.
  */
 export function pdfHeadlineTotals(args: {
-  events: Array<{ totalAffectedPopulation?: number | null; totalEconomicDamage?: number }>;
-  economicDamageData: Array<{ totalLoss?: number }>;
-  exposureData: Array<{ buildingCount?: number }>;
+  events: Array<{ totalAffectedPopulation?: number | null; totalEconomicDamage?: number | null }>;
+  economicDamageData: Array<{ totalLoss?: number | null }>;
+  exposureData: Array<{ buildingCount?: number | null }>;
   sectorRows: readonly object[];
   nationalSummary: object;
 }) {
   const { events, economicDamageData, exposureData } = args;
   const sectorRows = args.sectorRows as readonly Row[];
   const ns = args.nationalSummary as Row;
-  const totalAffectedFromEvents = events.reduce(
-    (sum, event) => sum + (event.totalAffectedPopulation || 0),
-    0
-  );
-  const totalLossFromEconomic = economicDamageData.reduce(
-    (sum, damage) => sum + (damage.totalLoss || 0),
-    0
-  );
-  const totalLossFromEvents = events.reduce(
-    (sum, event) => sum + (event.totalEconomicDamage || 0),
-    0
-  );
-  const exposedBuildingsFromExposure = exposureData.reduce(
-    (sum, exposure) => sum + (exposure.buildingCount || 0),
-    0
-  );
-  const exposedBuildingsFromSectorRows = sectorRows.reduce(
-    (sum, row) => sum + (Number(row.Number_Exposed_Buildings) || 0),
-    0
-  );
-  const damagedBuildingsFromSectorRows = sectorRows.reduce(
-    (sum, row) => sum + (Number(row.Number_Damaged_Buildings) || 0),
-    0
-  );
 
   const totalAffectedPop =
-    totalAffectedFromEvents || Number(ns.Population_Exposed_To_Any_Hazard) || 0;
-  const damagedBuildings = damagedBuildingsFromSectorRows || Number(ns.Damaged_Buildings) || 0;
+    knownSum(events.map(event => event.totalAffectedPopulation)) ??
+    knownNumber(ns.Population_Exposed_To_Any_Hazard);
+  const damagedBuildings =
+    knownSum(sectorRows.map(row => row.Number_Damaged_Buildings)) ??
+    knownNumber(ns.Damaged_Buildings);
   const exposedBuildings =
-    exposedBuildingsFromSectorRows ||
-    exposedBuildingsFromExposure ||
-    Number(ns.Buildings_Exposed_To_Any_Hazard) ||
-    0;
-  const totalLoss = totalLossFromEconomic || totalLossFromEvents || Number(ns.Total_Loss) || 0;
-  return {
-    totalAffectedFromEvents,
-    totalLossFromEconomic,
-    totalLossFromEvents,
-    totalAffectedPop,
-    damagedBuildings,
-    exposedBuildings,
-    totalLoss,
-  };
+    knownSum(sectorRows.map(row => row.Number_Exposed_Buildings)) ??
+    knownSum(exposureData.map(exposure => exposure.buildingCount)) ??
+    knownNumber(ns.Buildings_Exposed_To_Any_Hazard);
+  const totalLoss =
+    knownSum(economicDamageData.map(damage => damage.totalLoss)) ??
+    knownSum(events.map(event => event.totalEconomicDamage)) ??
+    knownNumber(ns.Total_Loss);
+  return { totalAffectedPop, damagedBuildings, exposedBuildings, totalLoss };
+}
+
+/** A figure for the PDF: a dash when unavailable, the formatted number (zero included) when known */
+export function pdfFigure(value: number | null, format: (value: number) => string): string {
+  return value === null ? '—' : format(value);
+}
+
+/**
+ * The situation overview. It states only what the figures support: a damage claim needs a known loss or
+ * damaged-building count above zero, and an unknown figure is left out, not written as 0 (TD-021C).
+ */
+export function situationNarrative(args: {
+  eventName: string;
+  country: string;
+  totalAffectedPop: number | null;
+  damagedBuildings: number | null;
+  exposedBuildings: number | null;
+  totalLoss: number | null;
+  formatInteger: (value: number) => string;
+  formatUsd: (value: number) => string;
+}): string {
+  const { totalAffectedPop, damagedBuildings, exposedBuildings, totalLoss } = args;
+  const damaging = (totalLoss ?? 0) > 0 || (damagedBuildings ?? 0) > 0;
+  return (
+    (damaging
+      ? `${args.eventName} impacted ${args.country}, with modelled damage across the areas assessed. `
+      : `This report summarises the modelled impacts of ${args.eventName} in ${args.country}. `) +
+    (totalAffectedPop !== null && totalAffectedPop > 0
+      ? `Approximately ${args.formatInteger(totalAffectedPop)} people were exposed to hazard impacts. `
+      : '') +
+    (damagedBuildings !== null && damagedBuildings > 0
+      ? `${args.formatInteger(damagedBuildings)} buildings were damaged` +
+        (exposedBuildings !== null
+          ? ` out of ${args.formatInteger(exposedBuildings)} in the exposed area. `
+          : '. ')
+      : '') +
+    (totalLoss !== null && totalLoss > 0
+      ? `Total estimated economic losses amount to ${args.formatUsd(totalLoss)}. `
+      : '')
+  );
 }

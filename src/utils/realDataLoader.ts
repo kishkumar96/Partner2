@@ -34,6 +34,8 @@ import { getConfiguredBasePath, prependBasePath } from '@/utils/basePath';
 import type { HazardScenarioSelection, RealWMSLayer } from '@/data/realThreddsLayers';
 import { MULTI_HAZARD_ID } from '@/utils/hazardLossScope';
 import { withTotalLossFromParts } from '@/utils/lossTotals';
+import { knownTotal } from '@/utils/lossFigures';
+import { readLoss } from '@/utils/lossValue';
 import { legacyAssetFeatures, withLegacyImpactNames } from '@/utils/pdieOutputs';
 import { buildForecastExposure } from '@/utils/forecastExposure';
 import { previousAdvisory } from '@/utils/forecastComparison';
@@ -651,12 +653,47 @@ export function convertRegionalImpactsToRegionalImpacts(
           lng: centroid.lng,
         },
         severity,
-        affectedPopulation: Number(props.Population_Exposed_To_Any_Hazard) || 0,
-        economicDamage: Number(props.Total_Loss) || 0,
+        affectedPopulation: knownOrNull(props.Population_Exposed_To_Any_Hazard),
+        economicDamage: knownOrNull(props.Total_Loss),
       } as RegionalImpact;
     });
 
   return regionalImpacts;
+}
+
+/** Features of a regional-impacts collection that cannot be drawn because they have no geometry */
+export interface UnmappedFeatures {
+  /** All features without geometry */
+  count: number;
+  /** With an area name: probably an area whose shape is missing, or a total row (the file does not say) */
+  named: string[];
+  /** With no area name or id: kept for validation, never added to area sums */
+  unnamed: number;
+  /** The sum of their known losses; null when none is known */
+  knownLoss: number | null;
+}
+
+/**
+ * Statistical records are separate from spatial ones. A feature without geometry cannot be mapped and is not
+ * added to the area totals (it may be a national total row, which would double-count), but it is not dropped
+ * silently: this reports how many there are, whether they are named, and the loss they carry, so the tables
+ * and exports can say "N records could not be mapped" (TD-021C; shown in TD-021E).
+ */
+export function summariseUnmappedFeatures(geojson: unknown): UnmappedFeatures {
+  const features = (geojson as { features?: unknown[] } | null)?.features;
+  const result: UnmappedFeatures = { count: 0, named: [], unnamed: 0, knownLoss: null };
+  const losses: Array<number | null> = [];
+  for (const feature of Array.isArray(features) ? features : []) {
+    const f = feature as { geometry?: unknown; properties?: Record<string, unknown> } | null;
+    if (!f || !f.properties || f.geometry) continue;
+    result.count += 1;
+    const name = String(f.properties['Region.Region'] ?? f.properties.Region ?? '').trim();
+    if (name) result.named.push(name);
+    else result.unnamed += 1;
+    losses.push(knownOrNull(f.properties.Total_Loss));
+  }
+  result.knownLoss = knownTotal(losses);
+  return result;
 }
 
 /**
@@ -751,10 +788,10 @@ export function convertRegionalImpactsToEvents(
               : props.Max_Wind_Gusts > 100
                 ? 'medium'
                 : 'low',
-        affectedPopulation: Number(props.Population_Exposed_To_Any_Hazard) || 0,
-        economicDamage: Number(props.Total_Loss) || 0,
-        totalAffectedPopulation: Number(props.Population_Exposed_To_Any_Hazard) || 0,
-        totalEconomicDamage: Number(props.Total_Loss) || 0,
+        affectedPopulation: knownOrNull(props.Population_Exposed_To_Any_Hazard),
+        economicDamage: knownOrNull(props.Total_Loss),
+        totalAffectedPopulation: knownOrNull(props.Population_Exposed_To_Any_Hazard),
+        totalEconomicDamage: knownOrNull(props.Total_Loss),
         affectedRegions: 1,
         countryCode,
       } as Event;
@@ -3029,11 +3066,9 @@ export async function loadAllRealData(
     : [];
 
   // Calculate national aggregated statistics from regional impacts
-  const totalAffectedPopulation = regionalImpactsData.reduce(
-    (sum, ri) => sum + ri.affectedPopulation,
-    0
-  );
-  const totalEconomicDamage = regionalImpactsData.reduce((sum, ri) => sum + ri.economicDamage, 0);
+  // Sums of the known figures; null when no region has one (never 0 for "nothing known")
+  const totalAffectedPopulation = knownTotal(regionalImpactsData.map(ri => ri.affectedPopulation));
+  const totalEconomicDamage = knownTotal(regionalImpactsData.map(ri => ri.economicDamage));
   const affectedRegions = regionalImpactsData.length;
 
   // Determine overall severity from regional impacts
@@ -3077,8 +3112,8 @@ export async function loadAllRealData(
         evtRiskData.regionalImpacts,
         eventRecord.id
       );
-      const evtTotalPop = evtRegionalImpacts.reduce((sum, ri) => sum + ri.affectedPopulation, 0);
-      const evtTotalEcon = evtRegionalImpacts.reduce((sum, ri) => sum + ri.economicDamage, 0);
+      const evtTotalPop = knownTotal(evtRegionalImpacts.map(ri => ri.affectedPopulation));
+      const evtTotalEcon = knownTotal(evtRegionalImpacts.map(ri => ri.economicDamage));
       const evtCritCount = evtRegionalImpacts.filter(ri => ri.severity === 'critical').length;
       const evtHighCount = evtRegionalImpacts.filter(ri => ri.severity === 'high').length;
       const evtSeverity: 'low' | 'medium' | 'high' | 'critical' =
@@ -3112,8 +3147,9 @@ export async function loadAllRealData(
       hazardId: eventRecord.hazardId,
       countryCode,
       isForecast: eventRecord.isForecast,
-      totalAffectedPopulation: 0,
-      totalEconomicDamage: 0,
+      // This event's risk tables were not loaded: its figures are unknown, not zero
+      totalAffectedPopulation: null,
+      totalEconomicDamage: null,
       affectedRegions: 0,
       severity: 'low' as const,
       location: eventRecord.location,
@@ -3148,7 +3184,7 @@ export async function loadAllRealData(
   if (process.env.NODE_ENV !== 'production') {
     console.log(`Loaded ${events.length} event(s) from real data`);
     console.log(
-      `   - ${activeEventRecord.name} (${countryCode}): ${affectedRegions} regions, ${totalAffectedPopulation.toLocaleString()} people affected`
+      `   - ${activeEventRecord.name} (${countryCode}): ${affectedRegions} regions, ${totalAffectedPopulation?.toLocaleString() ?? 'unavailable'} people affected`
     );
     console.log(
       `Loaded ${regionalImpactsData.length} regional impacts for ${activeEventRecord.name}`
@@ -3505,6 +3541,25 @@ function convertToExposureData(
   });
 }
 
+/** A number when the source value is known (zero included), else null: never 0 for unavailable (TD-021C) */
+const knownOrNull = (raw: unknown): number | null => {
+  const value = readLoss(raw);
+  return value.status === 'known' ? value.value : null;
+};
+
+/** Flood loss is the sum of the coastal and fluvial columns; unavailable unless both are known */
+const floodLossOf = (row: Record<string, unknown>): number | null => {
+  const coastal = knownOrNull(row.Total_Coastal_Loss);
+  const fluvial = knownOrNull(row.Total_Fluvial_Loss);
+  return coastal === null || fluvial === null ? null : coastal + fluvial;
+};
+
+/** The event's year from its date, or null when the date has none (there is no default year) */
+const yearOfDate = (date: string | undefined): number | null => {
+  const year = Number.parseInt((date ?? '').slice(0, 4), 10);
+  return Number.isFinite(year) ? year : null;
+};
+
 /**
  * Convert impact by sector CSV to EconomicDamageData format (sector-level)
  */
@@ -3531,19 +3586,19 @@ export function convertSectorEconomicData(
     }
   }
 
-  const eventYear = Number.parseInt(eventRecord.date.slice(0, 4), 10);
-  const normalizedYear = Number.isFinite(eventYear) ? eventYear : 2023;
+  const normalizedYear = yearOfDate(eventRecord.date);
 
   const converted = impactBySector.map((row, index) => ({
     id: `damage-sector-${index}`,
     hazardId: MULTI_HAZARD_ID,
     sectorId: row.Sector || 'Unknown',
     region: row.Region || 'National',
-    directLoss: Number(row.Total_Wind_Loss) || 0,
-    indirectLoss: Number(row.Total_Fluvial_Loss) + Number(row.Total_Coastal_Loss) || 0,
-    totalLoss: Number(row.Total_Loss) || 0,
-    buildingCount:
-      Number(row.Number_Damaged_Buildings) || Number(row.Number_Exposed_Buildings) || 0,
+    // Wind loss; flood loss (coastal + fluvial). Not "direct" and "indirect": the source does not say so.
+    directLoss: knownOrNull(row.Total_Wind_Loss),
+    indirectLoss: floodLossOf(row),
+    totalLoss: knownOrNull(row.Total_Loss),
+    // Damaged buildings only. Exposed buildings are a different measure and are never substituted.
+    buildingCount: knownOrNull(row.Number_Damaged_Buildings),
     year: normalizedYear,
     eventId: eventRecord.id,
     eventDate: eventRecord.date,
@@ -3583,18 +3638,18 @@ export function convertAssetEconomicData(
     }
   }
 
-  const eventYear = Number.parseInt(eventRecord.date.slice(0, 4), 10);
-  const normalizedYear = Number.isFinite(eventYear) ? eventYear : 2023;
+  const normalizedYear = yearOfDate(eventRecord.date);
 
   const converted = impactByAsset.map((row, index) => ({
     id: `damage-asset-${index}`,
     hazardId: MULTI_HAZARD_ID,
     assetType: row.Asset || 'Unknown',
     sectorId: mapAssetToSector(row.Asset || 'Unknown'), // Correct sector mapping
-    assetCount: Number(row.Number_Damaged) || Number(row.Number_Exposed) || 0,
-    directLoss: Number(row.Total_Wind_Loss) || 0,
-    indirectLoss: Number(row.Total_Fluvial_Loss) + Number(row.Total_Coastal_Loss) || 0,
-    totalLoss: Number(row.Total_Loss) || 0,
+    // Damaged assets only; the exposed count is a different measure and is never substituted
+    assetCount: knownOrNull(row.Number_Damaged),
+    directLoss: knownOrNull(row.Total_Wind_Loss),
+    indirectLoss: floodLossOf(row),
+    totalLoss: knownOrNull(row.Total_Loss),
     year: normalizedYear,
     eventId: eventRecord.id,
     eventDate: eventRecord.date,

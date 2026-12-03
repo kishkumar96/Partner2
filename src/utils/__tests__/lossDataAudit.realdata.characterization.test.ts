@@ -47,7 +47,7 @@ describeIfPresent('TD-021 sample run (Vanuatu)', () => {
     );
     const areas = districtImpactRows(geo('regional-impacts (1).geojson'));
     expect(
-      Math.abs(areas.reduce((s, r) => s + r.totalEconomicDamage, 0) - nationalLoss)
+      Math.abs(areas.reduce((s, r) => s + (r.totalEconomicDamage ?? 0), 0) - nationalLoss)
     ).toBeLessThan(2);
   });
 

@@ -27,7 +27,8 @@ import {
   getAggregationLabel as getCountryAggregationLabel,
 } from '@/data/countryConfigs';
 import { formatCurrency, formatNumber } from '@/utils/formatters';
-import { aggregateSectorRows, regionalDamageFigures } from '@/utils/lossFigures';
+import { aggregateSectorRows, knownTotal, regionalDamageFigures } from '@/utils/lossFigures';
+import { formatLoss, isKnown, lossReason } from '@/utils/lossValue';
 import { addKnownPopulation } from '@/utils/filterUtils';
 import { areaMatchesSelection } from '@/utils/adminNormalization';
 import { getFilteredData } from '../stores/filteredDataStore';
@@ -94,6 +95,9 @@ interface BottomTabsProps {
   /** The run's regional-impacts features (district / area-council level) */
   regionalImpacts?: GeoJSON.FeatureCollection | null;
 }
+
+const percentText = (value: number) =>
+  `${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 })}%`;
 
 type TabType =
   | 'exposure'
@@ -340,7 +344,8 @@ export default function BottomTabs({
     const effectiveLevel =
       filters.aggregationLevel === 'district' ? 'province' : filters.aggregationLevel;
     return aggregateEventsByLevel(filteredEvents, effectiveLevel, districts, provinces, false).sort(
-      (a, b) => b.totalEconomicDamage - a.totalEconomicDamage
+      // Unknown losses sort as the smallest; they are shown as dashes, not as $0
+      (a, b) => (b.totalEconomicDamage ?? 0) - (a.totalEconomicDamage ?? 0)
     );
   }, [
     hasActiveDataFilters,
@@ -361,7 +366,7 @@ export default function BottomTabs({
       (sum, d) => addKnownPopulation(sum, d.totalAffectedPopulation),
       null
     );
-    const totalLoss = impactData.reduce((sum, d) => sum + d.totalEconomicDamage, 0);
+    const totalLoss = knownTotal(impactData.map(d => d.totalEconomicDamage));
     const totalEvents = impactData.reduce((sum, d) => sum + d.totalEvents, 0);
     return { totalPopulation, totalLoss, totalEvents, regionCount: impactData.length };
   }, [impactData]);
@@ -422,23 +427,24 @@ export default function BottomTabs({
   }, [filteredExposureData, filters.aggregationLevel]);
 
   // Economic totals and percentages
-  const sectorEconomicTotals = useMemo(() => {
-    const total = filteredSectorEconomicData.reduce((sum, d) => sum + (d.totalLoss || 0), 0);
-    return {
-      directLoss: filteredSectorEconomicData.reduce((sum, d) => sum + (d.directLoss || 0), 0),
-      totalLoss: total,
-      buildings: filteredSectorEconomicData.reduce((sum, d) => sum + (d.buildingCount || 0), 0),
-    };
-  }, [filteredSectorEconomicData]);
+  // Sums of the known figures: null when none is known, never 0 for "nothing known" (TD-021C)
+  const sectorEconomicTotals = useMemo(
+    () => ({
+      directLoss: knownTotal(filteredSectorEconomicData.map(d => d.directLoss)),
+      totalLoss: knownTotal(filteredSectorEconomicData.map(d => d.totalLoss)),
+      buildings: knownTotal(filteredSectorEconomicData.map(d => d.buildingCount)),
+    }),
+    [filteredSectorEconomicData]
+  );
 
-  const assetEconomicTotals = useMemo(() => {
-    const total = filteredAssetEconomicData.reduce((sum, d) => sum + (d.totalLoss || 0), 0);
-    return {
-      directLoss: filteredAssetEconomicData.reduce((sum, d) => sum + (d.directLoss || 0), 0),
-      totalLoss: total,
-      assetCount: filteredAssetEconomicData.reduce((sum, d) => sum + (d.assetCount || 0), 0),
-    };
-  }, [filteredAssetEconomicData]);
+  const assetEconomicTotals = useMemo(
+    () => ({
+      directLoss: knownTotal(filteredAssetEconomicData.map(d => d.directLoss)),
+      totalLoss: knownTotal(filteredAssetEconomicData.map(d => d.totalLoss)),
+      assetCount: knownTotal(filteredAssetEconomicData.map(d => d.assetCount)),
+    }),
+    [filteredAssetEconomicData]
+  );
 
   // Filtered data for Details tab (respecting filters)
   const filteredImpactByAssetType = useMemo(() => {
@@ -905,7 +911,7 @@ export default function BottomTabs({
                       Sector: getSectorName(damage.sectorId),
                       'Wind Loss': damage.directLoss,
                       'Total Loss': damage.totalLoss,
-                      Buildings: damage.buildingCount || 0,
+                      'Damaged Buildings': damage.buildingCount ?? '',
                     }));
                     exportToCSV(
                       dataToExport,
@@ -939,7 +945,7 @@ export default function BottomTabs({
                         Total Damage
                       </th>
                       <th className="px-4 py-2 text-right text-xs font-medium text-slate-400 uppercase tracking-wider">
-                        Buildings
+                        Damaged buildings
                       </th>
                     </tr>
                   </thead>
@@ -959,7 +965,7 @@ export default function BottomTabs({
                           {formatCurrency(damage.totalLoss)}
                         </td>
                         <td className="px-4 py-3 text-sm text-slate-200 text-right">
-                          {formatNumber(damage.buildingCount || 0)}
+                          {formatNumber(damage.buildingCount)}
                         </td>
                       </tr>
                     ))}
@@ -1032,7 +1038,7 @@ export default function BottomTabs({
                     const dataToExport = filteredAssetEconomicData.map(damage => ({
                       'Asset Type': damage.assetType || 'Unknown',
                       Sector: getSectorName(damage.sectorId),
-                      Count: damage.assetCount || 0,
+                      'Damaged Count': damage.assetCount ?? '',
                       'Wind Loss': damage.directLoss,
                       'Total Loss': damage.totalLoss,
                     }));
@@ -1058,7 +1064,7 @@ export default function BottomTabs({
                         Sector
                       </th>
                       <th className="px-4 py-2 text-right text-xs font-medium text-slate-400 uppercase tracking-wider">
-                        Count
+                        Damaged count
                       </th>
                       <th className="px-4 py-2 text-right text-xs font-medium text-slate-400 uppercase tracking-wider">
                         Wind Damage
@@ -1078,7 +1084,7 @@ export default function BottomTabs({
                           {getSectorName(damage.sectorId)}
                         </td>
                         <td className="px-4 py-3 text-sm text-slate-100 text-right">
-                          {formatNumber(damage.assetCount || 0)}
+                          {formatNumber(damage.assetCount)}
                         </td>
                         <td className="px-4 py-3 text-sm text-slate-100 text-right">
                           {formatCurrency(damage.directLoss)}
@@ -1357,20 +1363,24 @@ export default function BottomTabs({
                   const dataToExport = filteredRegionalSummary
                     .filter((r: any) => r.Region && r.Region.trim() !== '')
                     .map((r: any) => {
-                      const csv = regionalDamageFigures(r).csv;
+                      const f = regionalDamageFigures(r);
+                      const blank = (v: number | null) => v ?? '';
+                      // A blank cell is unavailable; a zero is a known zero (TD-021C)
                       return {
                         Region: r.Region,
-                        Population: csv.population,
-                        'Total Buildings': csv.totalBuildings,
-                        'Damaged Buildings': csv.damagedBuildings,
-                        'Road km': csv.roadKm,
-                        'Total Loss': csv.totalLoss,
-                        'Loss per Capita': csv.lossPerCapita,
-                        'Damage %':
-                          csv.damagePercent.toLocaleString('en-US', {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 6,
-                          }) + '%',
+                        Population: blank(f.population),
+                        'Total Buildings': blank(f.totalBuildings),
+                        'Damaged Buildings': blank(f.damagedBuildings),
+                        'Road km': blank(f.roadKm),
+                        'Total Loss': blank(f.totalLoss),
+                        'Loss per Capita': isKnown(f.lossPerCapita) ? f.lossPerCapita.value : '',
+                        'Damage %': formatLoss(f.damagePercent, percentText),
+                        'Unavailable reason': [
+                          lossReason(f.lossPerCapita),
+                          lossReason(f.damagePercent),
+                        ]
+                          .filter(Boolean)
+                          .join('; '),
                       };
                     });
                   exportToCSV(dataToExport, 'regional-damage', Object.keys(dataToExport[0] || {}));
@@ -1455,16 +1465,8 @@ export default function BottomTabs({
                         )
                         .map((region: any, idx: number) => {
                           const figures = regionalDamageFigures(region);
-                          const totalPop = figures.tablePopulation;
-                          const totalBuildings = figures.tableBuildings;
-                          const totalLoss = figures.totalLoss;
-                          const damagedBuildings = figures.damagedBuildings;
-                          const lossPerCapita = figures.lossPerCapita;
                           const damagePercent = figures.damagePercent;
-                          const damagePercentDisplay = damagePercent.toLocaleString('en-US', {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 6,
-                          });
+                          const percentValue = isKnown(damagePercent) ? damagePercent.value : null;
 
                           return (
                             <tr
@@ -1475,40 +1477,42 @@ export default function BottomTabs({
                                 {region.Region || 'Unknown'}
                               </td>
                               <td className="px-3 py-2 text-sm text-slate-200 text-right tabular-nums">
-                                {formatNumber(totalPop)}
+                                {formatNumber(figures.population)}
                               </td>
                               <td className="px-3 py-2 text-sm text-slate-200 text-right tabular-nums">
-                                {formatNumber(totalBuildings)}
+                                {formatNumber(figures.totalBuildings)}
                               </td>
                               <td className="px-3 py-2 text-sm text-right tabular-nums">
                                 <span className="font-semibold text-red-600 dark:text-red-400">
-                                  {formatNumber(damagedBuildings)}
+                                  {formatNumber(figures.damagedBuildings)}
                                 </span>
                               </td>
                               <td className="px-3 py-2 text-sm text-slate-200 text-right tabular-nums">
-                                {figures.tableRoadKm}
+                                {formatNumber(figures.roadKm)}
                               </td>
                               <td className="px-3 py-2 text-sm text-right tabular-nums">
                                 <span className="font-semibold text-red-600 dark:text-red-400">
-                                  {formatCurrency(totalLoss)}
+                                  {formatCurrency(figures.totalLoss)}
                                 </span>
                               </td>
                               <td className="px-3 py-2 text-sm text-slate-200 text-right tabular-nums bg-blue-500/10">
-                                ${lossPerCapita}
+                                {formatLoss(figures.lossPerCapita, formatCurrency)}
                               </td>
                               <td className="px-3 py-2 text-sm text-right tabular-nums bg-blue-500/10">
                                 <span
                                   className={`font-semibold ${
-                                    damagePercent > 75
-                                      ? 'text-red-600 dark:text-red-400'
-                                      : damagePercent > 50
-                                        ? 'text-orange-600 dark:text-orange-400'
-                                        : damagePercent > 25
-                                          ? 'text-yellow-600 dark:text-yellow-400'
-                                          : 'text-green-600 dark:text-green-400'
+                                    percentValue === null
+                                      ? 'text-slate-400'
+                                      : percentValue > 75
+                                        ? 'text-red-600 dark:text-red-400'
+                                        : percentValue > 50
+                                          ? 'text-orange-600 dark:text-orange-400'
+                                          : percentValue > 25
+                                            ? 'text-yellow-600 dark:text-yellow-400'
+                                            : 'text-green-600 dark:text-green-400'
                                   }`}
                                 >
-                                  {damagePercentDisplay}%
+                                  {formatLoss(damagePercent, percentText)}
                                 </span>
                               </td>
                             </tr>

@@ -96,7 +96,7 @@ export function formatPercent(value: number | undefined | null, digits = 1): str
  * fraction under one still reads "<1" rather than "0".
  */
 export function formatCount(value: number | undefined | null): string {
-  if (value == null || !Number.isFinite(value)) return '0';
+  if (value == null || !Number.isFinite(value)) return '—'; // unavailable is a dash, never 0 (TD-021C)
   const rounded = Math.round(value);
   if (value > 0 && rounded === 0) return '<1';
   return rounded.toLocaleString('en-US');
@@ -107,7 +107,7 @@ export function formatCount(value: number | undefined | null): string {
  * length keeps its size, whole numbers above; "<0.1" for a trace.
  */
 export function formatQuantity(value: number | undefined | null): string {
-  if (value == null || !Number.isFinite(value)) return '0';
+  if (value == null || !Number.isFinite(value)) return '—'; // unavailable is a dash, never 0 (TD-021C)
   const abs = Math.abs(value);
   if (abs >= 10) return Math.round(value).toLocaleString('en-US');
   const rounded = Math.round(value * 10) / 10;
@@ -117,7 +117,8 @@ export function formatQuantity(value: number | undefined | null): string {
 
 /** Millions of dollars to one decimal, with "<$0.1M" for a real but tiny amount. */
 export function formatMillionsUsd(valueInMillions: number | undefined | null): string {
-  if (valueInMillions == null || !Number.isFinite(valueInMillions) || valueInMillions <= 0) {
+  if (valueInMillions == null || !Number.isFinite(valueInMillions)) return '—'; // unavailable (TD-021C)
+  if (valueInMillions <= 0) {
     return '$0M';
   }
   return valueInMillions < 0.05 ? '<$0.1M' : `$${valueInMillions.toFixed(1)}M`;

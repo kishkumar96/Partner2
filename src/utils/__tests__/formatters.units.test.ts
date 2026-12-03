@@ -127,9 +127,10 @@ describe('formatCount: people, buildings, facilities', () => {
     expect(formatCount(0.0001)).toBe('<1');
   });
 
-  it('reads a missing or non-finite count as 0', () => {
+  it('shows a missing or non-finite count as a dash, and a known zero as 0 (TD-021C)', () => {
     for (const bad of [null, undefined, Number.NaN, Infinity])
-      expect(formatCount(bad as number)).toBe('0');
+      expect(formatCount(bad as number)).toBe('—');
+    expect(formatCount(0)).toBe('0');
   });
 });
 
@@ -175,9 +176,10 @@ describe('formatQuantity: kilometres, areas', () => {
     expect(formatQuantity(value)).toBe(expected);
   });
 
-  it('reads a missing value as 0', () => {
+  it('shows a missing value as a dash, and a known zero as 0 (TD-021C)', () => {
     for (const bad of [null, undefined, Number.NaN])
-      expect(formatQuantity(bad as number)).toBe('0');
+      expect(formatQuantity(bad as number)).toBe('—');
+    expect(formatQuantity(0)).toBe('0');
   });
 });
 
@@ -192,9 +194,10 @@ describe('formatMillionsUsd', () => {
     expect(formatMillionsUsd(value)).toBe(expected);
   });
 
-  it('shows $0M for zero, negative and missing amounts', () => {
-    for (const bad of [0, -3, null, undefined, Number.NaN])
-      expect(formatMillionsUsd(bad as number)).toBe('$0M');
+  it('shows $0M for zero and negative amounts, and a dash for a missing one (TD-021C)', () => {
+    for (const known of [0, -3]) expect(formatMillionsUsd(known)).toBe('$0M');
+    for (const bad of [null, undefined, Number.NaN])
+      expect(formatMillionsUsd(bad as number)).toBe('—');
   });
 });
 

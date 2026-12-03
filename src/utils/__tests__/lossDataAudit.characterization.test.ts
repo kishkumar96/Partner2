@@ -10,6 +10,7 @@
 import { formatCurrency, formatNumber } from '@/utils/formatters';
 import { withTotalLossFromParts } from '@/utils/lossTotals';
 import { districtImpactRows } from '@/utils/districtImpactRows';
+import { knownTotal } from '@/utils/lossFigures';
 import { areasHoldingShare } from '@/utils/damageConcentration';
 import { selectScenarioRows } from '@/utils/scenarioLosses';
 import { CSVDataNormalizer } from '@/utils/csvDataNormalizer';
@@ -18,6 +19,7 @@ import {
   convertRegionalImpactsToEvents,
   convertRegionalImpactsToRegionalImpacts,
   convertRegionalImpactsBySectorToEvents,
+  summariseUnmappedFeatures,
 } from '@/utils/realDataLoader';
 import { addKnownPopulation, aggregateEventsByLevel } from '@/utils/filterUtils';
 
@@ -41,38 +43,74 @@ describe('TD-021 display helpers (corrected in TD-021A)', () => {
   });
 });
 
-describe('TD-021 regional impact conversion (map to events and table rows)', () => {
-  it('CURRENT: a missing, blank or junk Total_Loss becomes 0 damage', () => {
+describe('TD-021 regional impact conversion (map to events and table rows; corrected in TD-021C)', () => {
+  it('a missing, blank or junk Total_Loss is unavailable (null), and a known zero stays 0', () => {
     for (const bad of [undefined, null, '', 'n/a', NaN]) {
       const [row] = convertRegionalImpactsToRegionalImpacts(
         fc({ 'Region.Region': 'A', 'Region.ID': 'a', Total_Loss: bad }),
         'e1'
       );
-      expect(row.economicDamage).toBe(0);
+      expect(row.economicDamage).toBeNull();
     }
+    const [zero] = convertRegionalImpactsToRegionalImpacts(
+      fc({ 'Region.Region': 'A', 'Region.ID': 'a', Total_Loss: 0 }),
+      'e1'
+    );
+    expect(zero.economicDamage).toBe(0);
   });
 
-  it('CURRENT: a missing population becomes 0 affected people', () => {
+  it('a missing population is unavailable (null), not 0 affected people', () => {
     const [row] = convertRegionalImpactsToRegionalImpacts(
       fc({ 'Region.Region': 'A', 'Region.ID': 'a', Total_Loss: 5 }),
       'e1'
     );
-    expect(row.affectedPopulation).toBe(0);
+    expect(row.affectedPopulation).toBeNull();
   });
 
-  it('CURRENT: a feature with no geometry is dropped without a count (events path warns only in the console)', () => {
+  it('the events path carries the same: null, not 0', () => {
+    const [event] = convertRegionalImpactsToEvents(
+      fc({ 'Region.Region': 'A', 'Region.ID': 'a', Total_Loss: '' }),
+      'VU'
+    );
+    expect(event.totalEconomicDamage).toBeNull();
+    expect(event.totalAffectedPopulation).toBeNull();
+  });
+
+  it('a feature with no geometry is not added to the area rows or totals, but is reported, not dropped silently', () => {
     const collection = {
       type: 'FeatureCollection',
       features: [
         { type: 'Feature', geometry: null, properties: { Region: 'National', Total_Loss: 900 } },
+        { type: 'Feature', geometry: null, properties: { Total_Loss: 5 } },
         { type: 'Feature', geometry: point, properties: { Region: 'A', Total_Loss: 100 } },
       ],
     };
     const rows = convertRegionalImpactsToRegionalImpacts(collection, 'e1');
     expect(rows).toHaveLength(1);
-    expect(rows.reduce((s, r) => s + r.economicDamage, 0)).toBe(100); // 900 not in the sum, nothing says so
+    expect(knownTotal(rows.map(r => r.economicDamage))).toBe(100); // a named null-geometry row may be a total: not added
     jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     expect(convertRegionalImpactsToEvents(collection, 'VU')).toHaveLength(1);
+    expect(summariseUnmappedFeatures(collection)).toEqual({
+      count: 2,
+      named: ['National'],
+      unnamed: 1,
+      knownLoss: 905,
+    });
+  });
+
+  it('summariseUnmappedFeatures: nothing unmapped gives zero, and unknown losses are not counted as 0', () => {
+    expect(summariseUnmappedFeatures(fc({ type: 'Point', coordinates: [0, 0] }))).toEqual({
+      count: 0,
+      named: [],
+      unnamed: 0,
+      knownLoss: null,
+    });
+    expect(
+      summariseUnmappedFeatures({
+        features: [{ geometry: null, properties: { Region: 'X', Total_Loss: '' } }],
+      })
+    ).toMatchObject({ count: 1, knownLoss: null });
+    expect(summariseUnmappedFeatures(null).count).toBe(0);
   });
 
   it('CURRENT: a missing region name is replaced by "Region N" and a missing id by an index', () => {
@@ -102,7 +140,7 @@ describe('TD-021 sector conversion', () => {
       'VU'
     );
     expect(event.totalAffectedPopulation).toBeNull(); // not 20 (4 per building), and not 0
-    expect(event.affectedPopulation).toBeNull();
+    expect((event as unknown as { affectedPopulation: unknown }).affectedPopulation).toBeNull();
     expect(event.totalEconomicDamage).toBe(10); // the loss and the building count are untouched
   });
 
@@ -131,15 +169,19 @@ describe('TD-021 area totals', () => {
     expect(feature.properties?.Total_Loss).toBe(15);
   });
 
-  it('CURRENT: when Total_Loss and every part are missing the area keeps its missing value, and the table reads it as 0', () => {
+  it('when Total_Loss and every part are missing the area keeps its missing value, and the table shows it as unavailable (TD-021C)', () => {
     const out = withTotalLossFromParts(fc({ 'Region.Region': 'A', Total_Loss: null }));
-    expect(districtImpactRows(out)[0].totalEconomicDamage).toBe(0);
+    expect(districtImpactRows(out)[0].totalEconomicDamage).toBeNull();
   });
 
-  it('CURRENT: a district row with no Population_Exposed field shows 0 affected people', () => {
-    expect(districtImpactRows(fc({ Region: 'A', Total_Loss: 3 }))[0].totalAffectedPopulation).toBe(
-      0
-    );
+  it('a district row with no Population_Exposed field has no population figure (TD-021C)', () => {
+    expect(
+      districtImpactRows(fc({ Region: 'A', Total_Loss: 3 }))[0].totalAffectedPopulation
+    ).toBeNull();
+    expect(
+      districtImpactRows(fc({ Region: 'A', Population_Exposed_To_Any_Hazard: 0 }))[0]
+        .totalAffectedPopulation
+    ).toBe(0);
   });
 
   it('CURRENT: an area without a name is dropped from the district table with no note', () => {

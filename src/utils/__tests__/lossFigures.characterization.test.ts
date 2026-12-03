@@ -11,7 +11,9 @@ import {
   formatSummaryCurrency,
   formatSummaryNumber,
   formatSummaryPercent,
+  pdfFigure,
   pdfHeadlineTotals,
+  situationNarrative,
   regionalDamageFigures,
   scenarioTotalsOf,
 } from '@/utils/lossFigures';
@@ -150,8 +152,8 @@ describe('csvTotalsOf (L-2, L-19)', () => {
   });
 });
 
-describe('regionalDamageFigures (L-20; note: the tab that shows it is unreachable, see the audit)', () => {
-  it('known values', () => {
+describe('regionalDamageFigures (L-20, corrected in TD-021C; its tab is unreachable, see the audit)', () => {
+  it('known values give the ratios', () => {
     const f = regionalDamageFigures({
       Total_Population: 1000,
       Total_Buildings: 200,
@@ -159,36 +161,55 @@ describe('regionalDamageFigures (L-20; note: the tab that shows it is unreachabl
       Total_Loss: 2_000_000,
       Damaged_Road_km: 3,
     });
-    expect(f.lossPerCapita).toBe(2000);
-    expect(f.damagePercent).toBe(25);
-    expect(f.csv.lossPerCapita).toBe(2000);
+    expect(f.lossPerCapita).toEqual({ status: 'known', value: 2000 });
+    expect(f.damagePercent).toEqual({ status: 'known', value: 25 });
+    expect(f.roadKm).toBe(3);
   });
 
-  it('CURRENT: a missing population is shown as 1 and loss per capita equals the whole loss', () => {
-    const f = regionalDamageFigures({
-      Total_Population: '',
-      Total_Buildings: 200,
-      Damaged_Buildings: 50,
-      Total_Loss: 2_500_000,
+  it('a known zero loss over a known population is a known zero', () => {
+    expect(regionalDamageFigures({ Total_Population: 1000, Total_Loss: 0 }).lossPerCapita).toEqual({
+      status: 'known',
+      value: 0,
     });
-    expect(f.tablePopulation).toBe(1);
-    expect(f.lossPerCapita).toBe(2_500_000);
-    expect(f.csv.population).toBe(0); // the CSV shows 0 for the same cell, and still divides by 1
-    expect(f.csv.lossPerCapita).toBe(2_500_000);
   });
 
-  it('CURRENT: missing buildings give damage % = damaged x 100; a zero-population region is treated as missing', () => {
+  it('a missing population gives no loss per capita (never the whole loss) and no population of 1', () => {
+    for (const population of [undefined, '', null]) {
+      const f = regionalDamageFigures({
+        Total_Population: population,
+        Total_Buildings: 200,
+        Damaged_Buildings: 50,
+        Total_Loss: 2_500_000,
+      });
+      expect(f.population).toBeNull();
+      expect(f.lossPerCapita.status).toBe('missing');
+      expect(f.totalLoss).toBe(2_500_000);
+    }
+  });
+
+  it('a zero population makes the ratio undefined, not the loss', () => {
+    const f = regionalDamageFigures({ Total_Population: 0, Total_Loss: 8 });
+    expect(f.lossPerCapita).toMatchObject({ status: 'invalid' });
+  });
+
+  it('missing buildings give no damage percentage (not damaged x 100); a zero building count is undefined', () => {
     expect(
-      regionalDamageFigures({ Total_Buildings: '', Damaged_Buildings: 7, Total_Loss: 1 })
-        .damagePercent
-    ).toBe(700);
-    expect(regionalDamageFigures({ Total_Population: 0, Total_Loss: 8 }).lossPerCapita).toBe(8);
+      regionalDamageFigures({ Total_Buildings: '', Damaged_Buildings: 7 }).damagePercent.status
+    ).toBe('missing');
+    expect(
+      regionalDamageFigures({ Total_Buildings: 0, Damaged_Buildings: 7 }).damagePercent.status
+    ).toBe('invalid');
   });
 
-  it('CURRENT: road km: the table keeps junk text as NaN, the CSV turns it into 0', () => {
-    const f = regionalDamageFigures({ Damaged_Road_km: 'abc' });
-    expect(Number.isNaN(f.tableRoadKm)).toBe(true);
-    expect(f.csv.roadKm).toBe(0);
+  it('a missing loss over a known population is unavailable', () => {
+    expect(
+      regionalDamageFigures({ Total_Population: 100, Total_Loss: '' }).lossPerCapita.status
+    ).toBe('missing');
+  });
+
+  it('junk road km is unavailable (not NaN, not 0)', () => {
+    expect(regionalDamageFigures({ Damaged_Road_km: 'abc' }).roadKm).toBeNull();
+    expect(regionalDamageFigures({ Damaged_Road_km: 0 }).roadKm).toBe(0);
   });
 });
 
@@ -220,7 +241,7 @@ describe('aggregateSectorRows (L-21)', () => {
   });
 });
 
-describe('pdfHeadlineTotals (L-22)', () => {
+describe('pdfHeadlineTotals (L-22, corrected in TD-021C)', () => {
   const base = {
     events: [],
     economicDamageData: [],
@@ -229,7 +250,7 @@ describe('pdfHeadlineTotals (L-22)', () => {
     nationalSummary: {},
   };
 
-  it('takes the first source with a value', () => {
+  it('takes the first source with a known value', () => {
     expect(
       pdfHeadlineTotals({
         ...base,
@@ -240,43 +261,105 @@ describe('pdfHeadlineTotals (L-22)', () => {
     ).toBe(5);
   });
 
-  it('CURRENT: a known zero in the first source falls through to the next source', () => {
+  it('a known zero in the first source stays zero and does not fall through to another source', () => {
     const t = pdfHeadlineTotals({
       ...base,
-      economicDamageData: [{ totalLoss: 0 }], // the authoritative source says 0
+      economicDamageData: [{ totalLoss: 0 }],
       events: [{ totalEconomicDamage: 9 }],
       nationalSummary: { Total_Loss: 11 },
     });
-    expect(t.totalLoss).toBe(9);
+    expect(t.totalLoss).toBe(0);
+  });
+
+  it('an unavailable first source does fall through to the next source that knows', () => {
     expect(
       pdfHeadlineTotals({
         ...base,
-        economicDamageData: [{ totalLoss: 0 }],
-        events: [{ totalEconomicDamage: 0 }],
+        economicDamageData: [{ totalLoss: null }],
+        events: [{ totalEconomicDamage: 9 }],
+        nationalSummary: { Total_Loss: 11 },
+      }).totalLoss
+    ).toBe(9);
+    expect(
+      pdfHeadlineTotals({
+        ...base,
+        economicDamageData: [{ totalLoss: null }],
         nationalSummary: { Total_Loss: 11 },
       }).totalLoss
     ).toBe(11);
   });
 
-  it('CURRENT: zero damaged buildings in the sector rows falls through to the national figure', () => {
+  it('known zero damaged buildings in the sector rows stays zero (it is not the national figure)', () => {
     expect(
       pdfHeadlineTotals({
         ...base,
         sectorRows: [{ Number_Damaged_Buildings: 0 }],
         nationalSummary: { Damaged_Buildings: 40 },
       }).damagedBuildings
+    ).toBe(0);
+  });
+
+  it('a blank sector figure is unavailable and falls to the national figure', () => {
+    expect(
+      pdfHeadlineTotals({
+        ...base,
+        sectorRows: [{ Number_Damaged_Buildings: '' }],
+        nationalSummary: { Damaged_Buildings: 40 },
+      }).damagedBuildings
     ).toBe(40);
   });
 
-  it('CURRENT: nothing anywhere is $0 and 0 people', () => {
+  it('nothing known anywhere is null for every figure, not 0', () => {
     const t = pdfHeadlineTotals(base);
-    expect([t.totalLoss, t.totalAffectedPop, t.damagedBuildings, t.exposedBuildings]).toEqual([
-      0, 0, 0, 0,
-    ]);
+    expect(t).toEqual({
+      totalLoss: null,
+      totalAffectedPop: null,
+      damagedBuildings: null,
+      exposedBuildings: null,
+    });
   });
 });
 
-describe('convertSectorEconomicData / convertAssetEconomicData (L-21, L-24, L-25)', () => {
+describe('PDF figures and narrative (TD-021C)', () => {
+  const fmt = (n: number) => n.toLocaleString('en-US');
+
+  it('pdfFigure: a dash when unavailable, the number (zero included) when known', () => {
+    expect(pdfFigure(null, fmt)).toBe('—');
+    expect(pdfFigure(0, fmt)).toBe('0');
+    expect(pdfFigure(1234, fmt)).toBe('1,234');
+  });
+
+  const narrative = (over: object) =>
+    situationNarrative({
+      eventName: 'TC Test',
+      country: 'Vanuatu',
+      totalAffectedPop: null,
+      damagedBuildings: null,
+      exposedBuildings: null,
+      totalLoss: null,
+      formatInteger: fmt,
+      formatUsd: n => `$${fmt(n)}`,
+      ...over,
+    });
+
+  it('claims damage only when a known loss or damaged count above zero supports it', () => {
+    expect(narrative({})).not.toMatch(/damage/);
+    expect(narrative({ totalLoss: 0, damagedBuildings: 0 })).not.toMatch(/damage across/);
+    expect(narrative({ totalLoss: 250000 })).toMatch(/modelled damage across the areas assessed/);
+    expect(narrative({ totalLoss: 250000 })).toMatch(/\$250,000/);
+  });
+
+  it('leaves out an unavailable figure instead of writing 0, and names the exposed count only when known', () => {
+    expect(narrative({ damagedBuildings: 12 })).toMatch(/12 buildings were damaged\. /);
+    expect(narrative({ damagedBuildings: 12, exposedBuildings: 500 })).toMatch(
+      /12 buildings were damaged out of 500 in the exposed area/
+    );
+    expect(narrative({ totalAffectedPop: null })).not.toMatch(/people were exposed/);
+    expect(narrative({ totalAffectedPop: 3000 })).toMatch(/3,000 people were exposed/);
+  });
+});
+
+describe('convertSectorEconomicData / convertAssetEconomicData (L-21, L-24, L-25; corrected in TD-021C)', () => {
   const record = { id: 'e1', date: '2024-02-03', countryCode: 'VU' as const };
   const noise = jest.spyOn(console, 'log').mockImplementation(() => undefined);
   afterAll(() => noise.mockRestore());
@@ -306,37 +389,65 @@ describe('convertSectorEconomicData / convertAssetEconomicData (L-21, L-24, L-25
     });
   });
 
-  it('CURRENT: zero damaged buildings shows the exposed count in the same field', () => {
+  it('zero damaged buildings stays zero; the exposed count is never substituted', () => {
     const [row] = convertSectorEconomicData(
       [{ Sector: 'Health', Number_Damaged_Buildings: 0, Number_Exposed_Buildings: 500 }],
       record
     );
-    expect(row.buildingCount).toBe(500);
+    expect(row.buildingCount).toBe(0);
     const [asset] = convertAssetEconomicData(
       [{ Asset: 'House', Number_Damaged: 0, Number_Exposed: 500 }],
       record
     );
-    expect(asset.assetCount).toBe(500);
+    expect(asset.assetCount).toBe(0);
   });
 
-  it('CURRENT: a missing sector is "Unknown"; missing losses are 0; flood loss is labelled indirect', () => {
+  it('a missing damaged count is unavailable (null), not the exposed count', () => {
     const [row] = convertSectorEconomicData(
-      [{ Total_Fluvial_Loss: 2, Total_Coastal_Loss: 3 }],
+      [{ Sector: 'Health', Number_Damaged_Buildings: '', Number_Exposed_Buildings: 500 }],
       record
     );
+    expect(row.buildingCount).toBeNull();
+    const [asset] = convertAssetEconomicData([{ Asset: 'House', Number_Exposed: 500 }], record);
+    expect(asset.assetCount).toBeNull();
+  });
+
+  it('missing losses are unavailable (null), not 0, and a known zero stays 0', () => {
+    const [missing] = convertSectorEconomicData(
+      [{ Sector: 'Health', Total_Loss: '', Total_Wind_Loss: null }],
+      record
+    );
+    expect(missing.totalLoss).toBeNull();
+    expect(missing.directLoss).toBeNull();
+    const [zero] = convertSectorEconomicData([{ Sector: 'Health', Total_Loss: 0 }], record);
+    expect(zero.totalLoss).toBe(0);
+  });
+
+  it('flood loss is unavailable unless both the coastal and fluvial parts are known', () => {
+    const rows = convertSectorEconomicData(
+      [
+        { Sector: 'A', Total_Fluvial_Loss: 2 },
+        { Sector: 'B', Total_Fluvial_Loss: 2, Total_Coastal_Loss: 3 },
+        { Sector: 'C', Total_Fluvial_Loss: 0, Total_Coastal_Loss: 0 },
+      ],
+      record
+    );
+    expect(rows.map(row => row.indirectLoss)).toEqual([null, 5, 0]);
+  });
+
+  it('a missing sector is still "Unknown" here (sector handling is TD-021D)', () => {
+    const [row] = convertSectorEconomicData([{ Total_Loss: 1 }], record);
     expect(row.sectorId).toBe('Unknown');
-    expect(row.totalLoss).toBe(0);
-    expect(row.indirectLoss).toBe(5);
   });
 
-  it('CURRENT: an unusable event date falls back to the hard-coded year 2023', () => {
-    const [row] = convertSectorEconomicData([{ Sector: 'Health' }], { ...record, date: 'unknown' });
-    expect(row.year).toBe(2023);
-  });
-
-  it('CURRENT: a missing flood component makes indirect loss 0 even when the other is known', () => {
-    const [row] = convertSectorEconomicData([{ Sector: 'Health', Total_Fluvial_Loss: 2 }], record);
-    expect(row.indirectLoss).toBe(0); // 2 + NaN is NaN, then || 0
+  it('an unusable event date gives no year (there is no default year)', () => {
+    const [row] = convertSectorEconomicData([{ Sector: 'Health' }], {
+      ...record,
+      date: 'unknown',
+    });
+    expect(row.year).toBeNull();
+    const [asset] = convertAssetEconomicData([{ Asset: 'House' }], { ...record, date: '' });
+    expect(asset.year).toBeNull();
   });
 
   it('a non-array gives no rows', () => {

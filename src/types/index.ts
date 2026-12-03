@@ -40,8 +40,9 @@ export interface RegionalImpact {
     lng: number;
   };
   severity: 'low' | 'medium' | 'high' | 'critical';
-  affectedPopulation: number;
-  economicDamage: number;
+  /** null when the data has no figure (never 0 for unavailable) */
+  affectedPopulation: number | null;
+  economicDamage: number | null;
   // Sector-specific impacts within this region
   sectorImpacts?: {
     sectorId: string;
@@ -69,7 +70,7 @@ export interface Event {
   // Aggregated national-level statistics
   /** null when the data has no population figure for this event (never an estimate, never 0) */
   totalAffectedPopulation: number | null;
-  totalEconomicDamage: number;
+  totalEconomicDamage: number | null; // null: no loss figure known
   affectedRegions: number; // Count of regions/districts impacted
   severity: 'low' | 'medium' | 'high' | 'critical';
 
@@ -119,10 +120,13 @@ export interface EconomicDamageData {
   sectorId: string;
   eventId?: string;
   eventDate?: string;
-  directLoss: number;
-  indirectLoss: number;
-  totalLoss: number;
-  year: number;
+  /** Wind loss; null when the data does not have it */
+  directLoss: number | null;
+  /** Flood loss (coastal + fluvial); null unless both are known */
+  indirectLoss: number | null;
+  totalLoss: number | null;
+  /** The event's year; null when its date has none */
+  year: number | null;
 }
 
 export interface SummaryStats {
@@ -237,5 +241,5 @@ export interface AggregatedEventData {
   name: string;
   totalEvents: number;
   totalAffectedPopulation: number | null; // null: no population figure known
-  totalEconomicDamage: number;
+  totalEconomicDamage: number | null; // null: no loss figure known
 }

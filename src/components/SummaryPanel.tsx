@@ -70,6 +70,7 @@ import {
   formatSummaryCurrency,
   formatSummaryNumber,
   formatSummaryPercent,
+  knownNumber,
   scenarioTotalsOf,
 } from '@/utils/lossFigures';
 import { getFilteredData } from '../stores/filteredDataStore';
@@ -1338,10 +1339,15 @@ export default function SummaryPanel({
                               Households Affected
                             </p>
                             <p className="text-2xl font-bold text-blue-400 mt-1 tabular-nums">
-                              {formatSummaryNumber(nationalSummary[0]?.Exposed_Households || 0)}
+                              {formatSummaryNumber(
+                                knownNumber(nationalSummary[0]?.Exposed_Households)
+                              )}
                             </p>
                             <p className="text-xs text-slate-400 mt-1">
-                              of {formatSummaryNumber(nationalSummary[0]?.Total_Households || 0)}{' '}
+                              of{' '}
+                              {formatSummaryNumber(
+                                knownNumber(nationalSummary[0]?.Total_Households)
+                              )}{' '}
                               total
                               <span className="text-blue-400 font-semibold ml-1">
                                 (
@@ -1366,11 +1372,15 @@ export default function SummaryPanel({
                               Roads Damaged
                             </p>
                             <p className="text-2xl font-bold text-orange-400 mt-1 tabular-nums">
-                              {formatSummaryNumber(nationalSummary[0]?.Damaged_Road_km || 0)} km
+                              {formatSummaryNumber(
+                                knownNumber(nationalSummary[0]?.Damaged_Road_km)
+                              )}{' '}
+                              km
                             </p>
                             <p className="text-xs text-slate-400 mt-1">
-                              of {formatSummaryNumber(nationalSummary[0]?.Total_Road_km || 0)} km
-                              total
+                              of{' '}
+                              {formatSummaryNumber(knownNumber(nationalSummary[0]?.Total_Road_km))}{' '}
+                              km total
                               <span className="text-orange-400 font-semibold ml-1">
                                 (
                                 {formatSummaryPercent(
@@ -1399,7 +1409,10 @@ export default function SummaryPanel({
                                 : formatSummaryCurrency(nationalSummary[0].Crop_Loss)}
                             </p>
                             <p className="text-xs text-slate-400 mt-1">
-                              of {formatSummaryCurrency(nationalSummary[0]?.Total_Crop_Value || 0)}{' '}
+                              of{' '}
+                              {formatSummaryCurrency(
+                                knownNumber(nationalSummary[0]?.Total_Crop_Value)
+                              )}{' '}
                               value
                               <span className="text-green-400 font-semibold ml-1">
                                 (
@@ -1424,7 +1437,8 @@ export default function SummaryPanel({
                               Peak Wind Gust
                             </p>
                             <p className="text-2xl font-bold text-cyan-400 mt-1 tabular-nums">
-                              {formatSummaryNumber(nationalSummary[0]?.Max_Wind_Gusts || 0)} km/h
+                              {formatSummaryNumber(knownNumber(nationalSummary[0]?.Max_Wind_Gusts))}{' '}
+                              km/h
                             </p>
                             <p className="text-xs text-slate-400 mt-1">Maximum modelled gusts</p>
                           </div>

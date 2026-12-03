@@ -19,7 +19,8 @@ export interface AggregatedEventData {
   totalEvents: number;
   /** null when no event in the group has a population figure */
   totalAffectedPopulation: number | null;
-  totalEconomicDamage: number;
+  /** null when no event in the group has a loss figure */
+  totalEconomicDamage: number | null;
 }
 
 function getEventAggregationKey(
@@ -88,7 +89,10 @@ function aggregateEventsFromEventData(
         existing.totalAffectedPopulation,
         event.totalAffectedPopulation
       );
-      existing.totalEconomicDamage += event.totalEconomicDamage || 0;
+      existing.totalEconomicDamage = addKnownPopulation(
+        existing.totalEconomicDamage,
+        event.totalEconomicDamage
+      );
       return;
     }
 
@@ -97,7 +101,7 @@ function aggregateEventsFromEventData(
       name: getFallbackAggregationName(event, aggregationLevel, key),
       totalEvents: 1,
       totalAffectedPopulation: addKnownPopulation(null, event.totalAffectedPopulation),
-      totalEconomicDamage: event.totalEconomicDamage || 0,
+      totalEconomicDamage: addKnownPopulation(null, event.totalEconomicDamage),
     });
   });
 
@@ -280,7 +284,8 @@ export function filterEconomicDamageData(
       const { start, end } = normalizeFilterDateRange(filters.dateRange);
       const startYear = start ? new Date(start).getFullYear() : 0;
       const endYear = end ? new Date(end).getFullYear() : 9999;
-      if (dataYear < startYear || dataYear > endYear) return false;
+      // An unknown year cannot be placed outside the range, so the row is kept (there is no default year)
+      if (dataYear !== null && (dataYear < startYear || dataYear > endYear)) return false;
     }
 
     return true;
@@ -300,13 +305,13 @@ function computeAggregatedMetrics(events: Event[]): Omit<AggregatedEventData, 'i
         acc.totalAffectedPopulation,
         e.totalAffectedPopulation
       );
-      acc.totalEconomicDamage += e.totalEconomicDamage || 0;
+      acc.totalEconomicDamage = addKnownPopulation(acc.totalEconomicDamage, e.totalEconomicDamage);
       return acc;
     },
     {
       totalEvents: 0,
       totalAffectedPopulation: null as number | null,
-      totalEconomicDamage: 0,
+      totalEconomicDamage: null as number | null,
     }
   );
 }
