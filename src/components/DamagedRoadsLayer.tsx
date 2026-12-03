@@ -1,5 +1,7 @@
 'use client';
 
+import { formatLoss, readLossColumn } from '@/utils/lossValue';
+import { knownLossValue, whenLossKnown } from '@/utils/lossPaint';
 import { useEffect } from 'react';
 import maplibregl, { Map as MapLibreMap, MapMouseEvent } from 'maplibre-gl';
 import { LegendThreshold } from '@/data/realThreddsLayers';
@@ -54,7 +56,10 @@ export default function DamagedRoadsLayer({
       damageStrong.textContent = 'Total Damage:';
       damageP.appendChild(damageStrong);
       damageP.appendChild(
-        document.createTextNode(' $' + Number(props.Total_Loss || 0).toLocaleString())
+        document.createTextNode(
+          ' ' +
+            formatLoss(readLossColumn(props as never, 'Total_Loss'), n => '$' + n.toLocaleString())
+        )
       );
       popupContent.appendChild(damageP);
 
@@ -120,22 +125,24 @@ export default function DamagedRoadsLayer({
         });
 
         // Use coalesce to handle null/undefined values
-        const lossProperty: maplibregl.ExpressionSpecification = [
-          'coalesce',
-          ['get', 'Total_Loss'],
-          0,
-        ];
-        colorExpression = ['step', lossProperty, baseColor, ...colorStops];
-        widthExpression = ['step', lossProperty, 4, ...widthStops];
-        outlineWidthExpression = ['step', lossProperty, 6, ...outlineStops];
+        // A missing loss is its own colour at the thinnest width, not the lowest class (TD-021E)
+        const lossProperty = knownLossValue('Total_Loss');
+        colorExpression = whenLossKnown('Total_Loss', [
+          'step',
+          lossProperty,
+          baseColor,
+          ...colorStops,
+        ]);
+        widthExpression = whenLossKnown('Total_Loss', ['step', lossProperty, 4, ...widthStops], 4);
+        outlineWidthExpression = whenLossKnown(
+          'Total_Loss',
+          ['step', lossProperty, 6, ...outlineStops],
+          6
+        );
       } else {
         // Default thresholds: $1K, $2K, $3K (aligned with legend)
-        const lossProperty: maplibregl.ExpressionSpecification = [
-          'coalesce',
-          ['get', 'Total_Loss'],
-          0,
-        ];
-        colorExpression = [
+        const lossProperty = knownLossValue('Total_Loss');
+        colorExpression = whenLossKnown('Total_Loss', [
           'step',
           lossProperty,
           ROAD_DAMAGE_COLORS.light,
@@ -145,9 +152,17 @@ export default function DamagedRoadsLayer({
           ROAD_DAMAGE_COLORS.heavy,
           3000,
           ROAD_DAMAGE_COLORS.severe,
-        ];
-        widthExpression = ['step', lossProperty, 4, 1000, 5.5, 2000, 7, 3000, 8.5];
-        outlineWidthExpression = ['step', lossProperty, 6, 1000, 7.5, 2000, 9, 3000, 10.5];
+        ]);
+        widthExpression = whenLossKnown(
+          'Total_Loss',
+          ['step', lossProperty, 4, 1000, 5.5, 2000, 7, 3000, 8.5],
+          4
+        );
+        outlineWidthExpression = whenLossKnown(
+          'Total_Loss',
+          ['step', lossProperty, 6, 1000, 7.5, 2000, 9, 3000, 10.5],
+          6
+        );
       }
 
       // Add outline layer for visibility

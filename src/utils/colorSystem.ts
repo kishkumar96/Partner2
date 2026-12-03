@@ -1,3 +1,4 @@
+import { knownLossValue, whenLossKnown } from '@/utils/lossPaint';
 import { CountryCode } from '@/types/thredds';
 
 /**
@@ -110,12 +111,13 @@ export function getLossSequentialColors(countryCode?: CountryCode | null) {
 
 export function createLossColorExpression(countryCode?: CountryCode | null): any {
   const scale = getLossSequentialColors(countryCode);
-  return [
+  // A missing loss is its own neutral colour, not the lowest class (TD-021E)
+  return whenLossKnown('Total_Loss', [
     'interpolate',
     ['linear'],
-    ['to-number', ['get', 'Total_Loss'], 0],
+    knownLossValue('Total_Loss'),
     ...scale.flatMap(({ threshold, color }) => [threshold, color]),
-  ];
+  ]);
 }
 
 /**
@@ -123,12 +125,12 @@ export function createLossColorExpression(countryCode?: CountryCode | null): any
  * @returns MapLibre style expression
  */
 export function createWindColorExpression(): any {
-  return [
+  return whenLossKnown('Max_Wind_Gusts', [
     'interpolate',
     ['linear'],
-    ['to-number', ['get', 'Max_Wind_Gusts'], 0],
+    knownLossValue('Max_Wind_Gusts'),
     ...WIND_SEQUENTIAL_COLORS.flatMap(({ threshold, color }) => [threshold, color]),
-  ];
+  ]);
 }
 
 /**

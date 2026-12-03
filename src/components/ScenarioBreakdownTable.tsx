@@ -4,6 +4,8 @@ import { Download, Info } from 'lucide-react';
 import { describeHazardScenario, HazardScenarioSelection } from '@/data/realThreddsLayers';
 import type { HazardScenarioBreakdownRow } from '@/utils/realDataLoader';
 import { formatCurrency, formatNumber, formatPercent } from '@/utils/formatters';
+import { scenarioTotalsOf } from '@/utils/lossFigures';
+import { reconcileBreakdown } from '@/utils/sectorLoss';
 
 const SECTOR_PREFIXES: Record<string, string> = {
   Build: 'Buildings',
@@ -18,8 +20,8 @@ export function formatScenarioSectorName(name: string): string {
   return group && rest.length > 0 ? `${group} · ${rest.join('-')}` : name;
 }
 
-function sharePercent(value: number, total: number): string {
-  return total > 0 ? formatPercent((value / total) * 100) : '—';
+function sharePercent(value: number | null, total: number | null): string {
+  return value !== null && total !== null && total > 0 ? formatPercent((value / total) * 100) : '—';
 }
 
 const th = 'px-4 py-2 text-xs font-medium text-slate-400 uppercase tracking-wider';
@@ -29,6 +31,11 @@ interface ScenarioBreakdownTableProps {
   dimension: 'sector' | 'asset_type';
   rows: HazardScenarioBreakdownRow[];
   scenario: HazardScenarioSelection;
+  /**
+   * The scenario's own total loss (from the same scenario row these breakdown rows belong to). The shares
+   * are of this total when it is known; the table says how much of it the rows account for (TD-021D).
+   */
+  scenarioTotalLoss?: unknown;
   onExport: (rows: Record<string, unknown>[], filename: string, headers: string[]) => void;
 }
 
@@ -41,23 +48,36 @@ export default function ScenarioBreakdownTable({
   dimension,
   rows,
   scenario,
+  scenarioTotalLoss,
   onExport,
 }: ScenarioBreakdownTableProps) {
   const isSector = dimension === 'sector';
-  const totalLoss = rows.reduce((sum, row) => sum + row.totalLoss, 0);
+  // Same scenario row, so the same event, scenario and scope; the rows are never made to add to 100%
+  const reconciliation = reconcileBreakdown({
+    total: scenarioTotalLoss,
+    parts: rows.map(row => row.totalLoss),
+    comparable: true,
+  });
+  const listedTotal = reconciliation.breakdownTotal;
+  // Shares are of the scenario total when it is known and the rows do not exceed it; else of the listed rows
+  const shareBase =
+    reconciliation.status === 'partial' || reconciliation.status === 'complete'
+      ? reconciliation.total
+      : listedTotal;
+  const sharesAreOfScenario = shareBase !== null && shareBase === reconciliation.total;
   const label = isSector ? 'Sector' : 'Asset Type';
 
   const exportRows = () => {
     const data = rows.map(row =>
       isSector
-        ? { Sector: formatScenarioSectorName(row.name), Loss: row.totalLoss }
+        ? { Sector: formatScenarioSectorName(row.name), Loss: row.totalLoss ?? '' }
         : {
             'Asset Type': row.name || 'Unspecified',
             Sector: formatScenarioSectorName(row.sector),
             'Exposed Count': row.exposedCount ?? '',
             'Exposed Value': row.exposedValue ?? '',
             'Average Inundation Depth (m)': row.averageInundationDepth ?? '',
-            Loss: row.totalLoss,
+            Loss: row.totalLoss ?? '',
           }
     );
     onExport(
@@ -97,7 +117,9 @@ export default function ScenarioBreakdownTable({
               {!isSector && <th className={`${th} text-right`}>Exposed Value</th>}
               {!isSector && <th className={`${th} text-right`}>Avg. Depth</th>}
               <th className={`${th} text-right`}>Loss</th>
-              <th className={`${th} text-right`}>Share</th>
+              <th className={`${th} text-right`}>
+                {sharesAreOfScenario ? 'Share of scenario total' : 'Share of listed'}
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-700/60">
@@ -130,7 +152,7 @@ export default function ScenarioBreakdownTable({
                   {formatCurrency(row.totalLoss)}
                 </td>
                 <td className={`${td} text-slate-300 text-right`}>
-                  {sharePercent(row.totalLoss, totalLoss)}
+                  {sharePercent(row.totalLoss, shareBase)}
                 </td>
               </tr>
             ))}
@@ -138,18 +160,62 @@ export default function ScenarioBreakdownTable({
           <tfoot className="bg-slate-900/40 border-t-2 border-slate-700">
             <tr>
               <td className={`${td} font-bold text-slate-100`} colSpan={isSector ? 1 : 5}>
-                TOTAL
+                {reconciliation.status === 'partial' || reconciliation.status === 'exceeds'
+                  ? 'LISTED IN THIS BREAKDOWN'
+                  : 'TOTAL'}
               </td>
               <td className={`${td} font-bold text-slate-100 text-right`}>
-                {formatCurrency(totalLoss)}
+                {formatCurrency(listedTotal)}
               </td>
               <td className={`${td} font-bold text-slate-100 text-right`}>
-                {totalLoss > 0 ? '100%' : '—'}
+                {sharePercent(listedTotal, shareBase)}
               </td>
             </tr>
+            {reconciliation.status === 'partial' && (
+              <>
+                <tr data-testid="scenario-unreconciled">
+                  <td className={`${td} text-amber-200`} colSpan={isSector ? 1 : 5}>
+                    Not accounted for in this breakdown
+                  </td>
+                  <td className={`${td} text-amber-200 text-right`}>
+                    {formatCurrency(reconciliation.unreconciled)}
+                  </td>
+                  <td className={`${td} text-amber-200 text-right`}>
+                    {sharePercent(reconciliation.unreconciled, reconciliation.total)}
+                  </td>
+                </tr>
+                <tr>
+                  <td className={`${td} font-bold text-slate-100`} colSpan={isSector ? 1 : 5}>
+                    SCENARIO TOTAL
+                  </td>
+                  <td className={`${td} font-bold text-slate-100 text-right`}>
+                    {formatCurrency(reconciliation.total)}
+                  </td>
+                  <td className={`${td} font-bold text-slate-100 text-right`}>100%</td>
+                </tr>
+              </>
+            )}
           </tfoot>
         </table>
       </div>
+      {reconciliation.status === 'partial' && (
+        <p role="note" className="px-4 text-xs text-amber-200/90">
+          This breakdown accounts for {formatPercent((reconciliation.shareOfTotal ?? 0) * 100)} of
+          the scenario&apos;s total loss. The rest is not in the breakdown; it is not shown as a
+          sector.
+        </p>
+      )}
+      {reconciliation.status === 'exceeds' && (
+        <p role="note" className="px-4 text-xs text-amber-200/90">
+          The rows add to more than the scenario&apos;s total loss, so the two cannot be reconciled.
+          Shares are of the listed rows only.
+        </p>
+      )}
+      {reconciliation.status === 'national_unavailable' && (
+        <p role="note" className="px-4 text-xs text-amber-200/90">
+          The scenario&apos;s total loss is unavailable, so shares are of the listed rows only.
+        </p>
+      )}
     </div>
   );
 }
@@ -173,9 +239,10 @@ export function ScenarioBaselineNotice({
   subject,
   reason,
 }: ScenarioBaselineNoticeProps) {
-  const totalLoss = Number(scenarioRiskSummary?.total_loss);
-  const exposedPopulation = Number(scenarioRiskSummary?.exposed_population);
-  const hasTotals = scenarioRiskSummary !== null && Number.isFinite(totalLoss);
+  // Known zeros are a result of zero; null, blank or absent values are no result (TD-021A)
+  const totals = scenarioTotalsOf(scenarioRiskSummary);
+  const totalLoss = totals?.totalLoss ?? null;
+  const exposedPopulation = totals?.affectedPopulation ?? null;
 
   return (
     <div
@@ -188,13 +255,21 @@ export function ScenarioBaselineNotice({
           <strong>Baseline analysis:</strong>{' '}
           {`These ${subject} don’t change with the hazard scenario selected on the map. ${reason}`}
         </div>
-        {hasTotals && (
+        {totals && (
           <div className="mt-1 text-amber-200/90">
             Selected scenario ({describeHazardScenario(scenario).join(' · ')}), national:{' '}
-            <strong>{formatCurrency(totalLoss)}</strong> loss
-            {Number.isFinite(exposedPopulation) && (
+            {totalLoss === null ? (
+              <strong>results unavailable for this scenario</strong>
+            ) : (
               <>
-                , <strong>{formatNumber(exposedPopulation)}</strong> people exposed
+                <strong>{formatCurrency(totalLoss)}</strong> loss
+                {exposedPopulation === null ? (
+                  <>, people exposed unavailable</>
+                ) : (
+                  <>
+                    , <strong>{formatNumber(exposedPopulation)}</strong> people exposed
+                  </>
+                )}
               </>
             )}
             .

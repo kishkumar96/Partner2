@@ -1,5 +1,13 @@
 'use client';
 
+import {
+  csvCells,
+  knownNumber,
+  knownTotal,
+  pdfFigure,
+  pdfHeadlineTotals,
+  situationNarrative as situationText,
+} from '@/utils/lossFigures';
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { createPortal } from 'react-dom';
 import { menuPlacement } from '@/utils/menuPlacement';
@@ -639,50 +647,50 @@ export default function ExportButtons({
 
       // Prepare key figures
       const ns: Record<string, string> = nationalSummary?.[0] ?? {};
-      const totalAffectedPop = Number(ns.Population_Exposed_To_Any_Hazard) || 0;
-      const exposedBuildings = Number(ns.Buildings_Exposed_To_Any_Hazard) || 0;
-      const damagedBuildings = Number(ns.Damaged_Buildings) || 0;
-      const totalLoss = Number(ns.Total_Loss) || 0;
+      const totalAffectedPop = knownNumber(ns.Population_Exposed_To_Any_Hazard);
+      const exposedBuildings = knownNumber(ns.Buildings_Exposed_To_Any_Hazard);
+      const damagedBuildings = knownNumber(ns.Damaged_Buildings);
+      const totalLoss = knownNumber(ns.Total_Loss);
 
       const keyFigures = [
         {
           label: 'People Affected',
-          value: totalAffectedPop > 0 ? integerFormatter.format(totalAffectedPop) : 'N/A',
+          value: pdfFigure(totalAffectedPop, integerFormatter.format),
         },
         {
           label: 'Buildings Damaged',
-          value: damagedBuildings > 0 ? integerFormatter.format(damagedBuildings) : 'N/A',
+          value: pdfFigure(damagedBuildings, integerFormatter.format),
         },
         {
           label: 'Buildings Exposed',
-          value: exposedBuildings > 0 ? integerFormatter.format(exposedBuildings) : 'N/A',
+          value: pdfFigure(exposedBuildings, integerFormatter.format),
         },
         {
           label: 'Total Economic Damage',
-          value: totalLoss > 0 ? formatCompactUsd(totalLoss) : 'N/A',
+          value: pdfFigure(totalLoss, formatCompactUsd),
         },
         {
           label: 'Evacuation Centres',
-          value: integerFormatter.format(Number(ns.Total_Evacuation_Centres) || 0),
+          value: pdfFigure(knownNumber(ns.Total_Evacuation_Centres), integerFormatter.format),
         },
         {
           label: 'Max Wind (km/h)',
-          value: `${Number(ns.Max_Wind_Gusts) || 0}`,
+          value: pdfFigure(knownNumber(ns.Max_Wind_Gusts), String),
         },
       ];
 
       // Generate situation narrative
       const situationNarrative =
-        `${eventName} impacted ${cFull}, resulting in widespread damage across multiple sectors. ` +
-        (totalAffectedPop > 0
-          ? `Approximately ${integerFormatter.format(totalAffectedPop)} people were exposed to hazard impacts. `
-          : '') +
-        (damagedBuildings > 0
-          ? `${integerFormatter.format(damagedBuildings)} buildings were damaged out of ${integerFormatter.format(exposedBuildings)} in the exposed area. `
-          : '') +
-        (totalLoss > 0
-          ? `Total estimated economic losses amount to ${formatCompactUsd(totalLoss)}. `
-          : '') +
+        situationText({
+          eventName,
+          country: cFull,
+          totalAffectedPop,
+          damagedBuildings,
+          exposedBuildings,
+          totalLoss,
+          formatInteger: integerFormatter.format,
+          formatUsd: formatCompactUsd,
+        }) +
         `This Situation Report was generated from the Pacific Disaster Impact & Exposure (PDIE) ` +
         `Dashboard using satellite-derived and modelled hazard and exposure data provided by SPC.`;
 
@@ -919,45 +927,12 @@ export default function ExportButtons({
       const sectorRows =
         impactBySector && impactBySector.length > 0 ? impactBySector : derivedSectorRows;
 
-      const totalAffectedFromEvents = events.reduce(
-        (sum, event) => sum + (event.totalAffectedPopulation || 0),
-        0
+      const { totalAffectedPop, damagedBuildings, exposedBuildings, totalLoss } = pdfHeadlineTotals(
+        { events, economicDamageData, exposureData, sectorRows, nationalSummary: ns }
       );
-      const totalLossFromEconomic = economicDamageData.reduce(
-        (sum, damage) => sum + (damage.totalLoss || 0),
-        0
-      );
-      const totalLossFromEvents = events.reduce(
-        (sum, event) => sum + (event.totalEconomicDamage || 0),
-        0
-      );
-      const exposedBuildingsFromExposure = exposureData.reduce(
-        (sum, exposure) => sum + (exposure.buildingCount || 0),
-        0
-      );
-      const exposedBuildingsFromSectorRows = sectorRows.reduce(
-        (sum, row: Record<string, string | number>) =>
-          sum + (Number(row.Number_Exposed_Buildings) || 0),
-        0
-      );
-      const damagedBuildingsFromSectorRows = sectorRows.reduce(
-        (sum, row: Record<string, string | number>) =>
-          sum + (Number(row.Number_Damaged_Buildings) || 0),
-        0
-      );
-
-      const totalAffectedPop =
-        totalAffectedFromEvents || Number(ns.Population_Exposed_To_Any_Hazard) || 0;
-      const damagedBuildings = damagedBuildingsFromSectorRows || Number(ns.Damaged_Buildings) || 0;
-      const exposedBuildings =
-        exposedBuildingsFromSectorRows ||
-        exposedBuildingsFromExposure ||
-        Number(ns.Buildings_Exposed_To_Any_Hazard) ||
-        0;
-      const totalLoss = totalLossFromEconomic || totalLossFromEvents || Number(ns.Total_Loss) || 0;
-      const evacuationCentres = Number(ns.Total_Evacuation_Centres) || 0;
-      const schoolsExposed = Number(ns.Exposed_Schools) || 0;
-      const maxWindKmph = Number(ns.Max_Wind_Gusts) || 0;
+      const evacuationCentres = knownNumber(ns.Total_Evacuation_Centres);
+      const schoolsExposed = knownNumber(ns.Exposed_Schools);
+      const maxWindKmph = knownNumber(ns.Max_Wind_Gusts);
 
       // Footer removed for PDF export.
       const drawFooter = (_page: number, _total: number) => {};
@@ -1176,32 +1151,31 @@ export default function ExportButtons({
       const figures: Array<{ label: string; value: string }> = [
         {
           label: 'People Affected',
-          value: totalAffectedPop > 0 ? formatInteger(totalAffectedPop) : 'N/A',
+          value: pdfFigure(totalAffectedPop, formatInteger),
         },
         {
           label: 'Buildings Damaged',
-          value: damagedBuildings > 0 ? formatInteger(damagedBuildings) : 'N/A',
+          value: pdfFigure(damagedBuildings, formatInteger),
         },
         {
           label: 'Buildings Exposed',
-          value: exposedBuildings > 0 ? formatInteger(exposedBuildings) : 'N/A',
+          value: pdfFigure(exposedBuildings, formatInteger),
         },
         {
           label: 'Total Economic Damage',
-          value: totalLoss > 0 ? formatCompactUsd(totalLoss) : 'N/A',
+          value: pdfFigure(totalLoss, formatCompactUsd),
         },
         {
           label: 'Evacuation Centres',
-          value: evacuationCentres > 0 ? evacuationCentres.toString() : 'N/A',
+          value: pdfFigure(evacuationCentres, String),
         },
         {
-          label: maxWindKmph > 0 ? 'Max Wind (km/h)' : 'Schools Exposed',
+          // The wind speed when the model supplied one above zero, otherwise the schools exposed
+          label: (maxWindKmph ?? 0) > 0 ? 'Max Wind (km/h)' : 'Schools Exposed',
           value:
-            maxWindKmph > 0
-              ? maxWindKmph.toFixed(0)
-              : schoolsExposed > 0
-                ? schoolsExposed.toString()
-                : 'N/A',
+            (maxWindKmph ?? 0) > 0
+              ? pdfFigure(maxWindKmph, v => v.toFixed(0))
+              : pdfFigure(schoolsExposed, String),
         },
       ];
 
@@ -1296,16 +1270,16 @@ export default function ExportButtons({
       y += 9;
 
       const narrative =
-        `${eventName} impacted ${cFull}, resulting in widespread damage across multiple sectors. ` +
-        (totalAffectedPop > 0
-          ? `Approximately ${formatInteger(totalAffectedPop)} people were exposed to hazard impacts. `
-          : '') +
-        (damagedBuildings > 0
-          ? `${formatInteger(damagedBuildings)} buildings were damaged out of ${formatInteger(exposedBuildings)} in the exposed area. `
-          : '') +
-        (totalLoss > 0
-          ? `Total estimated economic losses amount to ${formatUsd(totalLoss)}. `
-          : '') +
+        situationText({
+          eventName,
+          country: cFull,
+          totalAffectedPop,
+          damagedBuildings,
+          exposedBuildings,
+          totalLoss,
+          formatInteger,
+          formatUsd,
+        }) +
         `This Situation Report was generated from the Pacific Disaster Impact & Exposure (PDIE) ` +
         `Dashboard using satellite-derived and modelled hazard and exposure data provided by SPC.`;
 
@@ -1412,11 +1386,13 @@ export default function ExportButtons({
       drawSectorTableTitle();
       drawSectorTableHeader();
 
-      let totalSectorLoss = 0;
+      // Figures are unavailable (a dash) when the row has none; the TOTAL adds the known ones only (TD-021F)
+      const totalSectorLoss = knownTotal(
+        sectorRows.map((row: Record<string, string>) => row.Total_Loss)
+      );
 
       sectorRows.forEach((row: Record<string, string>, idx: number) => {
-        const sLoss = Number(row.Total_Loss) || 0;
-        totalSectorLoss += sLoss;
+        const sLoss = knownNumber(row.Total_Loss);
 
         if (y + ROW_H + 2 > CONTENT_BOTTOM) {
           y = addReportPage();
@@ -1438,11 +1414,11 @@ export default function ExportButtons({
 
         const cells = [
           row.Sector || '—',
-          formatInteger(Number(row.Number_Exposed_Buildings || 0)),
-          formatInteger(Number(row.Number_Damaged_Buildings || 0)),
+          pdfFigure(knownNumber(row.Number_Exposed_Buildings), formatInteger),
+          pdfFigure(knownNumber(row.Number_Damaged_Buildings), formatInteger),
           // Cleared to null when a single hazard is selected (not split by hazard)
-          row.Building_Loss == null ? '—' : formatUsd(Number(row.Building_Loss) || 0),
-          formatUsd(sLoss),
+          pdfFigure(knownNumber(row.Building_Loss), formatUsd),
+          pdfFigure(sLoss, formatUsd),
         ];
         cells.forEach((cell, i) => {
           if (i === 0) {
@@ -1472,7 +1448,7 @@ export default function ExportButtons({
         doc.setFont('helvetica', 'bold');
         doc.setTextColor(...OCHA_DARK);
         doc.text('TOTAL', TCOL_X[0] + CELL_PAD_X, y);
-        doc.text(formatUsd(totalSectorLoss), TCOL_X[4] + CELL_PAD_X, y);
+        doc.text(pdfFigure(totalSectorLoss, formatUsd), TCOL_X[4] + CELL_PAD_X, y);
         y += ROW_H + -2;
       }
 
@@ -1576,79 +1552,101 @@ export default function ExportButtons({
           'longitude',
           'assets_at_risk_usd',
           'infrastructure_units',
-          'direct_loss_usd',
-          'indirect_loss_usd',
+          'wind_loss_usd',
+          'flood_loss_usd',
           'total_loss_usd',
           'year',
+          'data_unavailable',
         ],
       ];
 
       events.forEach(event => {
         rows.push(
-          [
-            'event',
-            event.name,
-            event.date,
-            getHazardName(event.hazardId),
-            '',
-            event.severity,
-            event.totalAffectedPopulation || 0,
-            event.totalEconomicDamage || 0,
-            event.location.lat,
-            event.location.lng,
-            '',
-            '',
-            '',
-            '',
-            '',
-            '',
-          ].map(value => String(value))
+          csvCells(
+            [
+              'event',
+              event.name,
+              event.date,
+              getHazardName(event.hazardId),
+              '',
+              event.severity,
+              event.totalAffectedPopulation,
+              event.totalEconomicDamage,
+              event.location.lat,
+              event.location.lng,
+              '',
+              '',
+              '',
+              '',
+              '',
+              '',
+            ],
+            {
+              affected_population: event.totalAffectedPopulation,
+              economic_damage_usd: event.totalEconomicDamage,
+            }
+          )
         );
       });
 
       exposureData.forEach(exp => {
         rows.push(
-          [
-            'exposure',
-            '',
-            '',
-            getHazardName(exp.hazardId),
-            getSectorName(exp.sectorId),
-            '',
-            exp.population,
-            '',
-            '',
-            '',
-            exp.assets,
-            exp.infrastructure,
-            '',
-            '',
-            '',
-            '',
-          ].map(value => String(value))
+          csvCells(
+            [
+              'exposure',
+              '',
+              '',
+              getHazardName(exp.hazardId),
+              getSectorName(exp.sectorId),
+              '',
+              exp.population,
+              '',
+              '',
+              '',
+              exp.assets,
+              exp.infrastructure,
+              '',
+              '',
+              '',
+              '',
+            ],
+            {
+              affected_population: exp.population,
+              assets_at_risk_usd: exp.assets,
+              infrastructure_units: exp.infrastructure,
+            }
+          )
         );
       });
 
       economicDamageData.forEach(damage => {
         rows.push(
-          [
-            'economic_damage',
-            '',
-            '',
-            getHazardName(damage.hazardId),
-            getSectorName(damage.sectorId),
-            '',
-            '',
-            '',
-            '',
-            '',
-            '',
-            '',
-            damage.directLoss,
-            damage.indirectLoss,
-            damage.totalLoss,
-            damage.year,
-          ].map(value => String(value))
+          csvCells(
+            [
+              'economic_damage',
+              '',
+              '',
+              getHazardName(damage.hazardId),
+              getSectorName(damage.sectorId),
+              '',
+              '',
+              '',
+              '',
+              '',
+              '',
+              '',
+              damage.directLoss,
+              damage.indirectLoss,
+              damage.totalLoss,
+              damage.year,
+            ],
+            {
+              wind_loss_usd: damage.directLoss,
+              flood_loss_usd: damage.indirectLoss,
+              total_loss_usd: damage.totalLoss,
+              year: damage.year,
+            }
+          )
         );
       });
 

@@ -11,16 +11,6 @@ import BottomTabs from '../BottomTabs';
 import { FilterState } from '@/types';
 
 // Stub heavy child components to keep tests fast and focused
-jest.mock('../EnhancedRegionalTable', () => {
-  const MockComponent = () => <div data-testid="regional-table" />;
-  MockComponent.displayName = 'EnhancedRegionalTable';
-  return MockComponent;
-});
-jest.mock('../ComparativeAnalytics', () => {
-  const MockComponent = () => <div data-testid="comparative-analytics" />;
-  MockComponent.displayName = 'ComparativeAnalytics';
-  return MockComponent;
-});
 jest.mock('../BuildingsTable', () => {
   const MockComponent = () => <div data-testid="buildings-table" />;
   MockComponent.displayName = 'BuildingsTable';
@@ -188,10 +178,13 @@ describe('BottomTabs with a hazard scenario selected', () => {
   it('shows the scenario loss by sector instead of the baseline table', () => {
     render(<BottomTabs {...scenarioProps} />);
     openTab('by Sector (2)');
-    expect(screen.queryByRole('note')).not.toBeInTheDocument();
     expect(screen.getByText('Infrastructure · Ports')).toBeInTheDocument();
     expect(screen.getByText('Buildings · Residential')).toBeInTheDocument();
-    expect(screen.getByText('60.0%')).toBeInTheDocument();
+    // This fixture's two rows add to $1,000 against a scenario total of $1.02M: a partial breakdown is
+    // not shown as 100% of the scenario (TD-021D), and the part not in the breakdown is stated
+    expect(screen.getByText('Share of scenario total')).toBeInTheDocument();
+    expect(screen.getByRole('note')).toHaveTextContent(/accounts for 0\.1% of the scenario/);
+    expect(screen.getByTestId('scenario-unreconciled')).toBeInTheDocument();
   });
 
   it('shows the scenario loss by asset type, labelling blank names', () => {

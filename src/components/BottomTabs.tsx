@@ -3,6 +3,7 @@
 import { districtImpactRows } from '@/utils/districtImpactRows';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import ScenarioBreakdownTable, { ScenarioBaselineNotice } from './ScenarioBreakdownTable';
+import SectorClassificationNote from './SectorClassificationNote';
 import dynamic from 'next/dynamic';
 import {
   Event,
@@ -27,6 +28,8 @@ import {
   getAggregationLabel as getCountryAggregationLabel,
 } from '@/data/countryConfigs';
 import { formatCurrency, formatNumber } from '@/utils/formatters';
+import { knownTotal } from '@/utils/lossFigures';
+import { addKnownPopulation } from '@/utils/filterUtils';
 import { areaMatchesSelection } from '@/utils/adminNormalization';
 import { getFilteredData } from '../stores/filteredDataStore';
 import { aggregateEventsByLevel, filterEconomicDamageData } from '@/utils/filterUtils';
@@ -39,14 +42,6 @@ import {
   MapPin,
   Construction,
 } from 'lucide-react';
-
-const EnhancedRegionalTable = dynamic(() => import('./EnhancedRegionalTable'), {
-  loading: () => <div className="text-xs text-slate-400">Loading regional table...</div>,
-});
-
-const ComparativeAnalytics = dynamic(() => import('./ComparativeAnalytics'), {
-  loading: () => <div className="text-xs text-slate-400">Loading analytics...</div>,
-});
 
 const BuildingsTable = dynamic(() => import('./BuildingsTable'), {
   loading: () => <div className="text-xs text-slate-400">Loading buildings...</div>,
@@ -93,16 +88,7 @@ interface BottomTabsProps {
   regionalImpacts?: GeoJSON.FeatureCollection | null;
 }
 
-type TabType =
-  | 'exposure'
-  | 'economic-sector'
-  | 'economic-asset'
-  | 'events'
-  | 'details'
-  | 'damage'
-  | 'analytics'
-  | 'buildings'
-  | 'roads';
+type TabType = 'exposure' | 'economic-sector' | 'economic-asset' | 'events' | 'buildings' | 'roads';
 
 export default function BottomTabs({
   events,
@@ -338,7 +324,8 @@ export default function BottomTabs({
     const effectiveLevel =
       filters.aggregationLevel === 'district' ? 'province' : filters.aggregationLevel;
     return aggregateEventsByLevel(filteredEvents, effectiveLevel, districts, provinces, false).sort(
-      (a, b) => b.totalEconomicDamage - a.totalEconomicDamage
+      // Unknown losses sort as the smallest; they are shown as dashes, not as $0
+      (a, b) => (b.totalEconomicDamage ?? 0) - (a.totalEconomicDamage ?? 0)
     );
   }, [
     hasActiveDataFilters,
@@ -355,8 +342,11 @@ export default function BottomTabs({
 
   // Calculate national totals for summary cards
   const nationalSummary = useMemo(() => {
-    const totalPopulation = impactData.reduce((sum, d) => sum + d.totalAffectedPopulation, 0);
-    const totalLoss = impactData.reduce((sum, d) => sum + d.totalEconomicDamage, 0);
+    const totalPopulation = impactData.reduce<number | null>(
+      (sum, d) => addKnownPopulation(sum, d.totalAffectedPopulation),
+      null
+    );
+    const totalLoss = knownTotal(impactData.map(d => d.totalEconomicDamage));
     const totalEvents = impactData.reduce((sum, d) => sum + d.totalEvents, 0);
     return { totalPopulation, totalLoss, totalEvents, regionCount: impactData.length };
   }, [impactData]);
@@ -417,95 +407,24 @@ export default function BottomTabs({
   }, [filteredExposureData, filters.aggregationLevel]);
 
   // Economic totals and percentages
-  const sectorEconomicTotals = useMemo(() => {
-    const total = filteredSectorEconomicData.reduce((sum, d) => sum + (d.totalLoss || 0), 0);
-    return {
-      directLoss: filteredSectorEconomicData.reduce((sum, d) => sum + (d.directLoss || 0), 0),
-      totalLoss: total,
-      buildings: filteredSectorEconomicData.reduce((sum, d) => sum + (d.buildingCount || 0), 0),
-    };
-  }, [filteredSectorEconomicData]);
+  // Sums of the known figures: null when none is known, never 0 for "nothing known" (TD-021C)
+  const sectorEconomicTotals = useMemo(
+    () => ({
+      directLoss: knownTotal(filteredSectorEconomicData.map(d => d.directLoss)),
+      totalLoss: knownTotal(filteredSectorEconomicData.map(d => d.totalLoss)),
+      buildings: knownTotal(filteredSectorEconomicData.map(d => d.buildingCount)),
+    }),
+    [filteredSectorEconomicData]
+  );
 
-  const assetEconomicTotals = useMemo(() => {
-    const total = filteredAssetEconomicData.reduce((sum, d) => sum + (d.totalLoss || 0), 0);
-    return {
-      directLoss: filteredAssetEconomicData.reduce((sum, d) => sum + (d.directLoss || 0), 0),
-      totalLoss: total,
-      assetCount: filteredAssetEconomicData.reduce((sum, d) => sum + (d.assetCount || 0), 0),
-    };
-  }, [filteredAssetEconomicData]);
-
-  // Filtered data for Details tab (respecting filters)
-  const filteredImpactByAssetType = useMemo(() => {
-    if (!impactByAssetType || impactByAssetType.length === 0) return [];
-    return impactByAssetType; // CSV doesn't contain sector/hazard fields for filtering
-  }, [impactByAssetType]);
-
-  const filteredImpactBySector = useMemo(() => {
-    // Use regional-summary-by-sector data if available (filterable by all dimensions)
-    // Otherwise fall back to national impact-by-sector (only filterable by sector)
-    if (regionalSummaryBySector && regionalSummaryBySector.length > 0) {
-      let filtered = regionalSummaryBySector;
-
-      // Filter by sector
-      if (selectedSectorNames.length > 0) {
-        filtered = filtered.filter((row: any) => {
-          const sectorName = row.Sector || '';
-          return selectedSectorNames.includes(sectorName);
-        });
-      }
-
-      // Filter by region (if a specific region is selected)
-      if (selectedRegion) {
-        filtered = filtered.filter((row: any) => {
-          const regionName = row.Region || '';
-          return regionName === selectedRegion;
-        });
-      }
-
-      // Aggregate by sector (sum across all regions)
-      const bySector = new Map<string, any>();
-      filtered.forEach((row: any) => {
-        const sector = row.Sector || 'Unknown';
-        if (!bySector.has(sector)) {
-          bySector.set(sector, {
-            Sector: sector,
-            Number_Exposed_Buildings: 0,
-            Number_Damaged_Buildings: 0,
-            Building_Loss: 0,
-            Total_Loss: 0,
-          });
-        }
-        const aggregate = bySector.get(sector)!;
-        aggregate.Number_Exposed_Buildings += Number(row.Number_Exposed_Buildings) || 0;
-        aggregate.Number_Damaged_Buildings += Number(row.Number_Damaged_Buildings) || 0;
-        aggregate.Building_Loss += Number(row.Building_Loss) || 0;
-        aggregate.Total_Loss += Number(row.Total_Loss) || 0;
-      });
-
-      return Array.from(bySector.values());
-    }
-
-    // Fallback to national impact-by-sector (only sector filter applies)
-    if (!impactBySector || impactBySector.length === 0) return [];
-    if (selectedSectorNames.length > 0) {
-      return impactBySector.filter((row: any) => {
-        const sectorName = row.Sector || '';
-        return selectedSectorNames.includes(sectorName);
-      });
-    }
-
-    return impactBySector;
-  }, [regionalSummaryBySector, impactBySector, selectedSectorNames, selectedRegion]);
-
-  // Filtered regional summary for Damage tab
-  const filteredRegionalSummary = useMemo(() => {
-    if (!regionalSummary || regionalSummary.length === 0) return [];
-    // Note: regionalSummary.csv is pre-aggregated across all sectors/hazards
-    // It doesn't contain sector/hazard breakdown, so we can't filter by those dimensions
-    // This represents total damage regardless of filter selections
-    return regionalSummary;
-  }, [regionalSummary]);
+  const assetEconomicTotals = useMemo(
+    () => ({
+      directLoss: knownTotal(filteredAssetEconomicData.map(d => d.directLoss)),
+      totalLoss: knownTotal(filteredAssetEconomicData.map(d => d.totalLoss)),
+      assetCount: knownTotal(filteredAssetEconomicData.map(d => d.assetCount)),
+    }),
+    [filteredAssetEconomicData]
+  );
 
   // States which hazard's share the figures show, when the Hazards filter narrows them
   const hazardScopeNote =
@@ -702,7 +621,7 @@ export default function BottomTabs({
                       </th>
                       <th
                         className="px-4 py-2 text-right text-xs font-medium text-slate-400 uppercase tracking-wider"
-                        title="Where the data has no population count, this is estimated as 4 people per exposed building."
+                        title="Population exposed, as supplied by the model. A dash means the data has no population figure; it is not estimated."
                       >
                         Population
                       </th>
@@ -875,6 +794,7 @@ export default function BottomTabs({
             dimension="sector"
             rows={scenarioBreakdown.sectors}
             scenario={hazardScenario}
+            scenarioTotalLoss={scenarioRiskSummary?.total_loss}
             onExport={exportToCSV}
           />
         )}
@@ -901,6 +821,12 @@ export default function BottomTabs({
                   reason="No sector breakdown is available for this scenario."
                 />
               )}
+              <SectorClassificationNote
+                rows={filteredSectorEconomicData.map(d => ({
+                  sector: d.sectorId,
+                  loss: d.totalLoss,
+                }))}
+              />
               <div className="flex items-center justify-between px-4 py-2">
                 <div className="text-sm text-slate-400">
                   Economic Damage aggregated by sector. For asset-specific details, see the
@@ -919,7 +845,7 @@ export default function BottomTabs({
                       Sector: getSectorName(damage.sectorId),
                       'Wind Loss': damage.directLoss,
                       'Total Loss': damage.totalLoss,
-                      Buildings: damage.buildingCount || 0,
+                      'Damaged Buildings': damage.buildingCount ?? '',
                     }));
                     exportToCSV(
                       dataToExport,
@@ -953,7 +879,7 @@ export default function BottomTabs({
                         Total Damage
                       </th>
                       <th className="px-4 py-2 text-right text-xs font-medium text-slate-400 uppercase tracking-wider">
-                        Buildings
+                        Damaged buildings
                       </th>
                     </tr>
                   </thead>
@@ -973,7 +899,7 @@ export default function BottomTabs({
                           {formatCurrency(damage.totalLoss)}
                         </td>
                         <td className="px-4 py-3 text-sm text-slate-200 text-right">
-                          {formatNumber(damage.buildingCount || 0)}
+                          {formatNumber(damage.buildingCount)}
                         </td>
                       </tr>
                     ))}
@@ -1004,6 +930,7 @@ export default function BottomTabs({
             dimension="asset_type"
             rows={scenarioBreakdown.assetTypes}
             scenario={hazardScenario}
+            scenarioTotalLoss={scenarioRiskSummary?.total_loss}
             onExport={exportToCSV}
           />
         )}
@@ -1046,7 +973,7 @@ export default function BottomTabs({
                     const dataToExport = filteredAssetEconomicData.map(damage => ({
                       'Asset Type': damage.assetType || 'Unknown',
                       Sector: getSectorName(damage.sectorId),
-                      Count: damage.assetCount || 0,
+                      'Damaged Count': damage.assetCount ?? '',
                       'Wind Loss': damage.directLoss,
                       'Total Loss': damage.totalLoss,
                     }));
@@ -1072,7 +999,7 @@ export default function BottomTabs({
                         Sector
                       </th>
                       <th className="px-4 py-2 text-right text-xs font-medium text-slate-400 uppercase tracking-wider">
-                        Count
+                        Damaged count
                       </th>
                       <th className="px-4 py-2 text-right text-xs font-medium text-slate-400 uppercase tracking-wider">
                         Wind Damage
@@ -1092,7 +1019,7 @@ export default function BottomTabs({
                           {getSectorName(damage.sectorId)}
                         </td>
                         <td className="px-4 py-3 text-sm text-slate-100 text-right">
-                          {formatNumber(damage.assetCount || 0)}
+                          {formatNumber(damage.assetCount)}
                         </td>
                         <td className="px-4 py-3 text-sm text-slate-100 text-right">
                           {formatCurrency(damage.directLoss)}
@@ -1123,429 +1050,6 @@ export default function BottomTabs({
               </div>
             </div>
           )}
-
-        {activeTab === 'details' && (
-          <div className="space-y-4">
-            {/* Warning when incompatible filters are active */}
-            {hasHazardEventOrDateFilters && (
-              <div className="text-xs px-4 py-2 bg-amber-500/10 border border-amber-500/30 rounded flex items-start gap-2">
-                <AlertCircle
-                  className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5"
-                  aria-hidden="true"
-                />
-                <div className="text-amber-200">
-                  <strong>Limited Filter Support:</strong> This tab shows pre-aggregated CSV data.
-                  {hasEventOrDateFilters && (
-                    <div className="mt-1">
-                      • Event/Date filters are <strong>not applied</strong> (data contains all
-                      events)
-                    </div>
-                  )}
-                  <div className="mt-1.5 text-[10px] text-amber-300/80">
-                    For fully filtered results, use the &quot;Economic by Sector&quot; or
-                    &quot;Economic by Asset&quot; tabs.
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div className="text-xs text-slate-400 px-4 py-2 bg-slate-900/30 rounded border border-slate-700/50">
-              <span className="inline-flex items-center gap-1">
-                <Info className="w-3.5 h-3.5" aria-hidden="true" />
-                <strong>Data Source:</strong>
-              </span>{' '}
-              This tab displays national-level CSV aggregates.{' '}
-              {regionalSummaryBySector && regionalSummaryBySector.length > 0 ? (
-                <>
-                  <strong>Sector and region filters apply.</strong> Other filters (hazard, date,
-                  event) do not affect this data as the CSV lacks that granularity.
-                </>
-              ) : (
-                <>
-                  <strong>Only sector filter applies.</strong> Hazard, date, and event filters do
-                  not affect this data as the CSV lacks that granularity.
-                </>
-              )}
-            </div>
-            {filteredImpactByAssetType && filteredImpactByAssetType.length > 0 && (
-              <div className="overflow-x-auto">
-                <div className="flex items-center justify-between mb-2">
-                  <div className="text-sm font-semibold text-slate-200">Impact by Asset Type</div>
-                  <button
-                    onClick={() => {
-                      const dataToExport = filteredImpactByAssetType.map(row => ({
-                        Asset: row.Asset || 'Unknown',
-                        'Total Loss': Number(row.Total_Loss) || 0,
-                      }));
-                      exportToCSV(dataToExport, 'impact-by-asset', ['Asset', 'Total Loss']);
-                    }}
-                    className="px-3 py-1 text-xs rounded border bg-emerald-500/10 text-emerald-300 border-emerald-500/50 hover:bg-emerald-500/20 transition-colors"
-                    title="Export to CSV"
-                  >
-                    <span className="inline-flex items-center gap-1">
-                      <Download className="w-3 h-3" aria-hidden="true" />
-                      Export
-                    </span>
-                  </button>
-                </div>
-                <table className="min-w-full divide-y divide-slate-700/60">
-                  <thead>
-                    <tr>
-                      <th className="px-4 py-2 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">
-                        Asset
-                      </th>
-                      <th className="px-4 py-2 text-right text-xs font-medium text-slate-400 uppercase tracking-wider">
-                        Loss
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-700/60">
-                    {[...filteredImpactByAssetType]
-                      .sort((a, b) => (Number(b.Total_Loss) || 0) - (Number(a.Total_Loss) || 0))
-                      .map((row, idx) => (
-                        <tr key={row.Asset || `asset-${idx}`} className="hover:bg-white/5">
-                          <td className="px-4 py-3 text-sm text-slate-100">
-                            {row.Asset || 'Unknown'}
-                          </td>
-                          <td className="px-4 py-3 text-sm text-slate-100 text-right font-semibold">
-                            {formatCurrency(Number(row.Total_Loss) || 0)}
-                          </td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {filteredImpactBySector && filteredImpactBySector.length > 0 && (
-              <div className="overflow-x-auto">
-                {/* Title and Export Button */}
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="text-2xl font-bold text-blue-600 uppercase tracking-wide">
-                    Sector Analysis
-                  </h3>
-                  <button
-                    onClick={() => {
-                      const dataToExport = filteredImpactBySector.map(row => ({
-                        Sector: row.Sector || 'Unknown',
-                        'Exposed Buildings': Number(row.Number_Exposed_Buildings) || 0,
-                        'Damaged Buildings': Number(row.Number_Damaged_Buildings) || 0,
-                        'Building Loss': Number(row.Building_Loss) || 0,
-                        'Total Loss': Number(row.Total_Loss) || 0,
-                      }));
-                      exportToCSV(dataToExport, 'impact-by-sector', [
-                        'Sector',
-                        'Exposed Buildings',
-                        'Damaged Buildings',
-                        'Building Loss',
-                        'Total Loss',
-                      ]);
-                    }}
-                    className="px-3 py-1 text-xs rounded border bg-emerald-500/10 text-emerald-300 border-emerald-500/50 hover:bg-emerald-500/20 transition-colors"
-                    title="Export to CSV"
-                  >
-                    <span className="inline-flex items-center gap-1">
-                      <Download className="w-3 h-3" aria-hidden="true" />
-                      Export
-                    </span>
-                  </button>
-                </div>
-
-                {/* Table */}
-                <div className="bg-white rounded-lg overflow-hidden shadow-lg border border-gray-200">
-                  <table className="min-w-full">
-                    <thead>
-                      <tr className="bg-blue-700">
-                        <th className="px-6 py-4 text-left text-sm font-bold text-white uppercase tracking-wider border-r border-blue-600">
-                          Sector
-                        </th>
-                        <th className="px-6 py-4 text-center text-sm font-bold text-white uppercase tracking-wider border-r border-blue-600">
-                          Exposed
-                          <br />
-                          Buildings
-                        </th>
-                        <th className="px-6 py-4 text-center text-sm font-bold text-white uppercase tracking-wider border-r border-blue-600">
-                          Damaged
-                          <br />
-                          Buildings
-                        </th>
-                        <th className="px-6 py-4 text-center text-sm font-bold text-white uppercase tracking-wider border-r border-blue-600">
-                          Building Loss
-                          <br />
-                          (USD)
-                        </th>
-                        <th className="px-6 py-4 text-center text-sm font-bold text-white uppercase tracking-wider">
-                          Total Damage (USD)
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {[...filteredImpactBySector]
-                        .sort((a, b) => (Number(b.Total_Loss) || 0) - (Number(a.Total_Loss) || 0))
-                        .map((row, idx) => (
-                          <tr
-                            key={row.Sector || `sector-${idx}`}
-                            className={`${
-                              idx % 2 === 0 ? 'bg-cyan-50/30' : 'bg-white'
-                            } hover:bg-blue-50/50 transition-colors border-b border-cyan-200`}
-                          >
-                            <td className="px-6 py-4 text-sm text-blue-600 font-semibold border-r border-cyan-200">
-                              {row.Sector || 'Unknown'}
-                            </td>
-                            <td className="px-6 py-4 text-sm text-blue-700 text-center tabular-nums border-r border-cyan-200">
-                              {formatNumber(Number(row.Number_Exposed_Buildings) || 0)}
-                            </td>
-                            <td className="px-6 py-4 text-sm text-blue-700 text-center tabular-nums border-r border-cyan-200">
-                              {formatNumber(Number(row.Number_Damaged_Buildings) || 0)}
-                            </td>
-                            <td className="px-6 py-4 text-sm text-blue-700 text-center tabular-nums border-r border-cyan-200">
-                              {formatCurrency(Number(row.Building_Loss) || 0)}
-                            </td>
-                            <td className="px-6 py-4 text-sm text-blue-700 text-center font-semibold tabular-nums">
-                              {formatCurrency(Number(row.Total_Loss) || 0)}
-                            </td>
-                          </tr>
-                        ))}
-                      {filteredImpactBySector.length > 0 && (
-                        <tr className="bg-cyan-200/60 font-bold border-t-2 border-blue-400">
-                          <td className="px-6 py-4 text-sm text-blue-900 uppercase tracking-wide border-r border-cyan-300">
-                            Total
-                          </td>
-                          <td className="px-6 py-4 text-sm text-blue-900 text-center tabular-nums border-r border-cyan-300">
-                            {formatNumber(
-                              filteredImpactBySector.reduce(
-                                (sum, row) => sum + (Number(row.Number_Exposed_Buildings) || 0),
-                                0
-                              )
-                            )}
-                          </td>
-                          <td className="px-6 py-4 text-sm text-blue-900 text-center tabular-nums border-r border-cyan-300">
-                            {formatNumber(
-                              filteredImpactBySector.reduce(
-                                (sum, row) => sum + (Number(row.Number_Damaged_Buildings) || 0),
-                                0
-                              )
-                            )}
-                          </td>
-                          <td className="px-6 py-4 text-sm text-blue-900 text-center tabular-nums border-r border-cyan-300">
-                            {formatCurrency(
-                              filteredImpactBySector.reduce(
-                                (sum, row) => sum + (Number(row.Building_Loss) || 0),
-                                0
-                              )
-                            )}
-                          </td>
-                          <td className="px-6 py-4 text-sm text-blue-900 text-center font-bold tabular-nums">
-                            {formatCurrency(
-                              filteredImpactBySector.reduce(
-                                (sum, row) => sum + (Number(row.Total_Loss) || 0),
-                                0
-                              )
-                            )}
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {activeTab === 'damage' && (
-          <div className="space-y-6">
-            <div className="flex items-center justify-between">
-              <div className="text-xs text-slate-400 px-4 py-2 bg-slate-900/30 rounded border border-slate-700/50">
-                <span className="inline-flex items-center gap-1">
-                  <Info className="w-3.5 h-3.5" aria-hidden="true" />
-                  <strong>Note:</strong>
-                </span>{' '}
-                This tab shows regional damage totals (buildings, roads, roads) from pre-aggregated
-                CSV data. <strong>Sector, hazard, and date filters do not apply</strong> as the
-                source data doesn&apos;t contain that granularity. Shows total damage across all
-                sectors and hazards for each region.
-              </div>
-              <button
-                onClick={() => {
-                  const dataToExport = filteredRegionalSummary
-                    .filter((r: any) => r.Region && r.Region.trim() !== '')
-                    .map((r: any) => ({
-                      Region: r.Region,
-                      Population: Number(r.Total_Population) || 0,
-                      'Total Buildings': Number(r.Total_Buildings) || 0,
-                      'Damaged Buildings': Number(r.Damaged_Buildings) || 0,
-                      'Road km': Number(r.Damaged_Road_km) || 0,
-                      'Total Loss': Number(r.Total_Loss) || 0,
-                      'Loss per Capita':
-                        (Number(r.Total_Loss) || 0) / (Number(r.Total_Population) || 1),
-                      'Damage %':
-                        (
-                          ((Number(r.Damaged_Buildings) || 0) / (Number(r.Total_Buildings) || 1)) *
-                          100
-                        ).toLocaleString('en-US', {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 6,
-                        }) + '%',
-                    }));
-                  exportToCSV(dataToExport, 'regional-damage', Object.keys(dataToExport[0] || {}));
-                }}
-                className="px-3 py-1 text-xs rounded border bg-emerald-500/10 text-emerald-300 border-emerald-500/50 hover:bg-emerald-500/20 transition-colors"
-                title="Export to CSV"
-              >
-                <span className="inline-flex items-center gap-1">
-                  <Download className="w-3 h-3" aria-hidden="true" />
-                  Export
-                </span>
-              </button>
-            </div>
-            {/* Enhanced Regional Table with Derived Metrics */}
-            {filteredRegionalSummary && filteredRegionalSummary.length > 0 && (
-              <EnhancedRegionalTable
-                data={filteredRegionalSummary
-                  .filter((r: any) => r.Region && r.Region.trim() !== '')
-                  .map((r: any) => ({
-                    id: r.Region_ID || r.Region,
-                    name: r.Region,
-                    economicLoss: Number(r.Total_Loss) || 0,
-                    populationAffected: Number(r.Total_Population) || 0,
-                    assetsExposed: Number(r.Total_Buildings) || 0,
-                    assetsDamaged: Number(r.Damaged_Buildings) || 0,
-                    area: 100, // Placeholder - would need actual area data
-                    totalPopulation: Number(r.Total_Population) || 0,
-                  }))}
-                nationalTotal={filteredRegionalSummary.reduce(
-                  (sum: number, r: any) => sum + (Number(r.Total_Loss) || 0),
-                  0
-                )}
-                showDerivedMetrics={true}
-              />
-            )}
-
-            {/* Regional Summary Table with Normalized Metrics */}
-            {filteredRegionalSummary && filteredRegionalSummary.length > 0 ? (
-              <>
-                <div className="overflow-x-auto">
-                  <div className="text-sm font-semibold text-slate-200 mb-3 flex items-center justify-between">
-                    <span>Regional Damage Assessment</span>
-                    <span className="text-xs font-normal text-slate-400">
-                      {filteredRegionalSummary.length} regions analyzed
-                    </span>
-                  </div>
-                  <table className="min-w-full divide-y divide-slate-700/60 text-xs">
-                    <thead className="bg-slate-900/60">
-                      <tr>
-                        <th className="px-3 py-2 text-left text-xs font-semibold text-slate-200 uppercase tracking-wider sticky left-0 bg-slate-900/60">
-                          Region
-                        </th>
-                        <th className="px-3 py-2 text-right text-xs font-semibold text-slate-200 uppercase tracking-wider">
-                          Population
-                        </th>
-                        <th className="px-3 py-2 text-right text-xs font-semibold text-slate-200 uppercase tracking-wider">
-                          Buildings
-                        </th>
-                        <th className="px-3 py-2 text-right text-xs font-semibold text-slate-200 uppercase tracking-wider">
-                          Damaged
-                        </th>
-                        <th className="px-3 py-2 text-right text-xs font-semibold text-slate-200 uppercase tracking-wider">
-                          Road km
-                        </th>
-                        <th className="px-3 py-2 text-right text-xs font-semibold text-slate-200 uppercase tracking-wider">
-                          Total Loss
-                        </th>
-                        <th className="px-3 py-2 text-right text-xs font-semibold text-slate-200 uppercase tracking-wider bg-blue-500/10">
-                          Loss/Capita
-                        </th>
-                        <th className="px-3 py-2 text-right text-xs font-semibold text-slate-200 uppercase tracking-wider bg-blue-500/10">
-                          Damage %
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="glass-panel divide-y divide-slate-700">
-                      {filteredRegionalSummary
-                        .filter((r: any) => r.Region && r.Region.trim() !== '')
-                        .sort(
-                          (a: any, b: any) =>
-                            (Number(b.Total_Loss) || 0) - (Number(a.Total_Loss) || 0)
-                        )
-                        .map((region: any, idx: number) => {
-                          const totalPop = Number(region.Total_Population) || 1;
-                          const totalBuildings = Number(region.Total_Buildings) || 1;
-                          const totalLoss = Number(region.Total_Loss) || 0;
-                          const damagedBuildings = Number(region.Damaged_Buildings) || 0;
-                          const lossPerCapita = totalLoss / totalPop;
-                          const damagePercent = (damagedBuildings / totalBuildings) * 100;
-                          const damagePercentDisplay = damagePercent.toLocaleString('en-US', {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 6,
-                          });
-
-                          return (
-                            <tr
-                              key={region.Region_ID || `region-${idx}`}
-                              className="hover:bg-white/5/50 transition-colors"
-                            >
-                              <td className="px-3 py-2 text-sm font-medium text-slate-100 sticky left-0 bg-slate-900/95 backdrop-blur-sm">
-                                {region.Region || 'Unknown'}
-                              </td>
-                              <td className="px-3 py-2 text-sm text-slate-200 text-right tabular-nums">
-                                {formatNumber(totalPop)}
-                              </td>
-                              <td className="px-3 py-2 text-sm text-slate-200 text-right tabular-nums">
-                                {formatNumber(totalBuildings)}
-                              </td>
-                              <td className="px-3 py-2 text-sm text-right tabular-nums">
-                                <span className="font-semibold text-red-600 dark:text-red-400">
-                                  {formatNumber(damagedBuildings)}
-                                </span>
-                              </td>
-                              <td className="px-3 py-2 text-sm text-slate-200 text-right tabular-nums">
-                                {Number(region.Damaged_Road_km || 0)}
-                              </td>
-                              <td className="px-3 py-2 text-sm text-right tabular-nums">
-                                <span className="font-semibold text-red-600 dark:text-red-400">
-                                  {formatCurrency(totalLoss)}
-                                </span>
-                              </td>
-                              <td className="px-3 py-2 text-sm text-slate-200 text-right tabular-nums bg-blue-500/10">
-                                ${lossPerCapita}
-                              </td>
-                              <td className="px-3 py-2 text-sm text-right tabular-nums bg-blue-500/10">
-                                <span
-                                  className={`font-semibold ${
-                                    damagePercent > 75
-                                      ? 'text-red-600 dark:text-red-400'
-                                      : damagePercent > 50
-                                        ? 'text-orange-600 dark:text-orange-400'
-                                        : damagePercent > 25
-                                          ? 'text-yellow-600 dark:text-yellow-400'
-                                          : 'text-green-600 dark:text-green-400'
-                                  }`}
-                                >
-                                  {damagePercentDisplay}%
-                                </span>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            ) : (
-              <div className="text-center py-8 text-slate-400">
-                No regional summary data available
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Analytics Tab */}
-        {activeTab === 'analytics' && (
-          <div className="p-4 overflow-y-auto">
-            <ComparativeAnalytics regionalData={regionalSummary} sectorData={impactBySector} />
-          </div>
-        )}
 
         {/* Buildings Tab */}
         {activeTab === 'buildings' && (

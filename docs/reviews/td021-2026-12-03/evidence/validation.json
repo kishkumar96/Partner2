@@ -1,0 +1,93 @@
+{
+  "review_date_timezone": "2026-12-03 Pacific/Fiji",
+  "package_created_at": "2026-12-03T12:43:44.230985+12:00",
+  "base": "6b63007f04e2e4eeb2e8d74bc2caf9bbe2f7b959",
+  "loss_branch_tip": "4a2852c978b578e371367e0cfd02fb05cecbdbe1",
+  "security_branch_tip": "dae65a75e3c037a6bde30f22f1acf32739d88e80",
+  "node": "20.19.6",
+  "npm": "10.8.2",
+  "installed_dependencies": {
+    "next": "16.4.6",
+    "jest": "29.7.0",
+    "typescript": "5.9.3",
+    "react": "19.2.0",
+    "maplibre-gl": "5.24.0",
+    "playwright": "1.63.0"
+  },
+  "dependency_source": "Existing /home/kishank/Partner2/node_modules, linked into clean git archives; npm ci not run",
+  "gate_commit": "4a2852c",
+  "gate_completed_before_temporary_render_test": true,
+  "quality": {
+    "type_check_exit": 0,
+    "lint_exit": 0,
+    "lint_summary": "0 errors, 482 warnings",
+    "format_exit": 0,
+    "jest_coverage_exit": 0
+  },
+  "jest": {
+    "tests_passed": 1892,
+    "tests_skipped": 8,
+    "suites_passed": 169,
+    "suites_skipped": 1
+  },
+  "coverage_percent": {
+    "statements": 47.19,
+    "branches": 45.61,
+    "functions": 50.7,
+    "lines": 47.14
+  },
+  "coverage_floors": {
+    "statements": 44,
+    "branches": 42,
+    "functions": 48,
+    "lines": 44
+  },
+  "renders": {
+    "base": "6b63007",
+    "after": "4a2852c",
+    "compared": 35,
+    "different": [],
+    "independent_recreation": true,
+    "scenario_summaries_use_planning_mode": true
+  },
+  "rc2": {
+    "commit": "2ac5f64",
+    "build_id": "jGKMKa9KCGvKzwarvJEEU",
+    "archive_sha256_checks": {
+      "image": "passed",
+      "source": "passed"
+    },
+    "changed": false
+  },
+  "security": {
+    "containment": "not verified; public checks fail required denial response",
+    "ssh": "documented account rejected available key",
+    "applied_changes": false,
+    "check_only_run": false,
+    "tls_scope": "curl certificate verification only; no browser acceptance"
+  },
+  "not_run": [
+    "npm ci",
+    "build",
+    "hosted CI",
+    "backend tests",
+    "RC2 deployment",
+    "RC2 production acceptance"
+  ],
+  "affected_loss_files": [
+    "WORKING.md",
+    "docs/LOSS_DAMAGE_AUDIT.md",
+    "docs/LOSS_MODEL_AUTHOR_QUESTIONS.md",
+    "src/components/BottomTabs.tsx",
+    "src/components/ExportButtons.tsx",
+    "src/components/SummaryPanel.tsx",
+    "src/components/__tests__/BottomTabsReachability.characterization.test.tsx",
+    "src/components/__tests__/ScenarioBaselineNotice.characterization.test.tsx",
+    "src/utils/__tests__/lossDataAudit.characterization.test.ts",
+    "src/utils/__tests__/lossDataAudit.realdata.characterization.test.ts",
+    "src/utils/__tests__/lossFigures.characterization.test.ts",
+    "src/utils/lossFigures.ts",
+    "src/utils/realDataLoader.ts"
+  ],
+  "affected_security_files": ["WORKING.md", "docs/API_SECURITY_CONTAINMENT.md"]
+}

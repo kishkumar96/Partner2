@@ -1,5 +1,6 @@
 'use client';
 
+import { knownNumber, knownTotal, pdfFigure } from '@/utils/lossFigures';
 import { useEffect, forwardRef } from 'react';
 import { X, Download, RefreshCw } from 'lucide-react';
 import {
@@ -736,7 +737,7 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
                                 borderLeft: '0.35mm solid rgb(98, 211, 241)',
                               }}
                             >
-                              {formatNumber(Number(row.Number_Exposed_Buildings || 0))}
+                              {pdfFigure(knownNumber(row.Number_Exposed_Buildings), formatNumber)}
                             </td>
                             <td
                               style={{
@@ -748,7 +749,7 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
                                 borderLeft: '0.35mm solid rgb(98, 211, 241)',
                               }}
                             >
-                              {formatNumber(Number(row.Number_Damaged_Buildings || 0))}
+                              {pdfFigure(knownNumber(row.Number_Damaged_Buildings), formatNumber)}
                             </td>
                             <td
                               style={{
@@ -760,9 +761,7 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
                                 borderLeft: '0.35mm solid rgb(98, 211, 241)',
                               }}
                             >
-                              {row.Building_Loss == null
-                                ? '—'
-                                : formatCurrency(Number(row.Building_Loss || 0))}
+                              {pdfFigure(knownNumber(row.Building_Loss), formatCurrency)}
                             </td>
                             <td
                               style={{
@@ -774,7 +773,7 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
                                 borderLeft: '0.35mm solid rgb(98, 211, 241)',
                               }}
                             >
-                              {formatCurrency(Number(row.Total_Loss || 0))}
+                              {pdfFigure(knownNumber(row.Total_Loss), formatCurrency)}
                             </td>
                           </tr>
                         ))
@@ -840,11 +839,9 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
                               borderLeft: '0.35mm solid rgb(98, 211, 241)',
                             }}
                           >
-                            {formatCurrency(
-                              sectorRows.reduce(
-                                (sum, row) => sum + (Number(row.Total_Loss) || 0),
-                                0
-                              )
+                            {pdfFigure(
+                              knownTotal(sectorRows.map(row => row.Total_Loss)),
+                              formatCurrency
                             )}
                           </td>
                         </tr>
