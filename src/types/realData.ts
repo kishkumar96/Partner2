@@ -167,10 +167,8 @@ export interface RealDataLoadResult {
   advisoryReleases?: AdvisoryReleases | null;
   regionalImpactsData?: any[]; // RegionalImpact[] - structured impact data per region
   sectorSpecificEvents?: any[]; // Event[] - sector-specific events for filtering
-  /** Where each loss table came from: the repository's files, or the partner API when the file had no known loss */
-  lossSources?: Partial<
-    Record<'regionalSummary' | 'nationalSummary' | 'impactByAsset', 'file' | 'partner_api'>
-  >;
+  /** Where each loss table's rows came from; a table with no rows is not listed */
+  lossSources?: Record<string, 'file' | 'partner_api' | 'partner_api_derived'>;
   dataSourceInfo?: {
     countryCode: string;
     cycloneTrackSource: 'partner_api' | 'local_files';

@@ -311,22 +311,29 @@ export function csvCells(
 }
 
 /**
- * A line naming the loss tables that came from the partner API because the repository file had no known loss
- * ("Loss figures for the national summary come from the partner API; the repository file had none"), or null
- * when every table is the file's. Exports carry it so the source is never a guess (TD-021F).
+ * One line saying where each loss table came from ("Loss table sources: national summary, sector table from
+ * repository files."), or null when there is no information. Exports carry it so the source is never a guess.
  */
 export function lossSourceNote(
-  sources: Record<string, 'file' | 'partner_api'> | undefined | null
+  sources: Record<string, 'file' | 'partner_api' | 'partner_api_derived'> | undefined | null
 ): string | null {
-  const labels: Record<string, string> = {
-    regionalSummary: 'the regional summary',
-    nationalSummary: 'the national summary',
-    impactByAsset: 'the asset table',
+  const tables: Record<string, string> = {
+    regionalSummary: 'regional summary',
+    nationalSummary: 'national summary',
+    impactByAsset: 'asset table',
+    impactBySector: 'sector table',
+    regionalSummaryBySector: 'regional sector table',
   };
-  const fromApi = Object.entries(sources ?? {})
-    .filter(([, source]) => source === 'partner_api')
-    .map(([table]) => labels[table] ?? table);
-  return fromApi.length > 0
-    ? `Loss figures for ${fromApi.join(', ')} come from the partner API; the repository file had no known loss.`
-    : null;
+  const origins = {
+    file: 'from repository files',
+    partner_api: 'from the Partner API',
+    partner_api_derived: "summed from the Partner API's regional rows",
+  };
+  const parts = (Object.keys(origins) as Array<keyof typeof origins>).flatMap(origin => {
+    const names = Object.entries(sources ?? {})
+      .filter(([, source]) => source === origin)
+      .map(([table]) => tables[table] ?? table);
+    return names.length > 0 ? [`${names.join(', ')} ${origins[origin]}`] : [];
+  });
+  return parts.length > 0 ? `Loss table sources: ${parts.join('; ')}.` : null;
 }

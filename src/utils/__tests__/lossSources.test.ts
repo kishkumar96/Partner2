@@ -6,7 +6,9 @@
 import {
   buildNationalSummaryFromRegionalRows,
   extractPartnerImpactByAssetRows,
+  definedSources,
   hasKnownLoss,
+  lossTableOrigin,
 } from '@/utils/realDataLoader';
 
 describe('hasKnownLoss: when the other source may be used', () => {
@@ -86,5 +88,21 @@ describe('extractPartnerImpactByAssetRows: no invented hazard split', () => {
     expect('Total_Wind_Loss' in row).toBe(false);
     expect('Total_Fluvial_Loss' in row).toBe(false);
     expect('Total_Coastal_Loss' in row).toBe(false);
+  });
+});
+
+describe('lossTableOrigin: where the rows actually came from', () => {
+  it('Partner API rows are attributed to the API, even with no fallback', () => {
+    expect(lossTableOrigin([{ Total_Loss: 1 }], [{ Total_Loss: 1 }])).toBe('partner_api');
+  });
+
+  it('rows used when the API had none are the repository file; an empty table has no origin', () => {
+    expect(lossTableOrigin([], [{ Total_Loss: 1 }])).toBe('file');
+    expect(lossTableOrigin([], [])).toBeUndefined();
+    expect(lossTableOrigin([], null)).toBeUndefined();
+  });
+
+  it('undefined origins are dropped so a later pass cannot erase an earlier one', () => {
+    expect(definedSources({ a: 'file', b: undefined })).toEqual({ a: 'file' });
   });
 });

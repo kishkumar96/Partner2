@@ -1657,7 +1657,29 @@ export function hasKnownLoss(rows: unknown): boolean {
 }
 
 /** Where a loss table came from: the repository's files, or the partner API's rows */
-export type LossTableSource = 'file' | 'partner_api';
+export type LossTableSource = 'file' | 'partner_api' | 'partner_api_derived';
+
+/**
+ * Where a table's rows actually came from. The partner API's rows are used whenever it has any; the
+ * repository file is read only when it has none (and the country is not API-only). Undefined for an empty
+ * table: there is nothing to attribute.
+ */
+export function lossTableOrigin(
+  partnerRows: ReadonlyArray<unknown>,
+  used: unknown
+): 'file' | 'partner_api' | undefined {
+  if (partnerRows.length > 0) return 'partner_api';
+  return Array.isArray(used) && used.length > 0 ? 'file' : undefined;
+}
+
+/** Only the tables that have an origin, so a later load pass never erases an earlier one with undefined */
+export function definedSources(
+  sources: Record<string, LossTableSource | undefined>
+): Record<string, LossTableSource> {
+  return Object.fromEntries(
+    Object.entries(sources).filter((entry): entry is [string, LossTableSource] => !!entry[1])
+  );
+}
 
 /**
  * A national row built from the regional rows, with coverage (TD-021A, L-11). A field is the sum of the
@@ -3045,12 +3067,11 @@ export async function loadAllRealData(
   const regionalSummaryFromPartner = partnerData.riskData.regionalSummary;
   const impactByAssetFromPartner = partnerData.riskData.impactByAsset;
 
-  const regionalSummarySource: LossTableSource =
-    regionalSummaryFromPartner.length > 0 && !hasKnownLoss(regionalSummaryData)
-      ? 'partner_api'
-      : 'file';
-  const effectiveRegionalSummary =
-    regionalSummarySource === 'partner_api' ? regionalSummaryFromPartner : regionalSummaryData;
+  const useRegionalSummaryFallback =
+    regionalSummaryFromPartner.length > 0 && !hasKnownLoss(regionalSummaryData);
+  const effectiveRegionalSummary = useRegionalSummaryFallback
+    ? regionalSummaryFromPartner
+    : regionalSummaryData;
   const normalizedRegionalSummary = normalizeRegionalSummaryContract(
     ((effectiveRegionalSummary || []) as Array<Record<string, unknown>>) ?? []
   );
@@ -3062,17 +3083,17 @@ export async function loadAllRealData(
   const nationalSummaryFromPartner = buildNationalSummaryFromRegionalRows(
     regionalSummaryFromPartner
   );
-  const nationalSummarySource: LossTableSource =
-    nationalSummaryFromPartner.length > 0 && !hasKnownLoss(nationalSummary)
-      ? 'partner_api'
-      : 'file';
-  const effectiveNationalSummary =
-    nationalSummarySource === 'partner_api' ? nationalSummaryFromPartner : nationalSummary;
+  const useNationalSummaryFallback =
+    nationalSummaryFromPartner.length > 0 && !hasKnownLoss(nationalSummary);
+  const effectiveNationalSummary = useNationalSummaryFallback
+    ? nationalSummaryFromPartner
+    : nationalSummary;
 
-  const impactByAssetSource: LossTableSource =
-    impactByAssetFromPartner.length > 0 && !hasKnownLoss(impactByAsset) ? 'partner_api' : 'file';
-  const effectiveImpactByAsset =
-    impactByAssetSource === 'partner_api' ? impactByAssetFromPartner : impactByAsset;
+  const useImpactByAssetFallback =
+    impactByAssetFromPartner.length > 0 && !hasKnownLoss(impactByAsset);
+  const effectiveImpactByAsset = useImpactByAssetFallback
+    ? impactByAssetFromPartner
+    : impactByAsset;
 
   const effectiveCycloneTrack = hasTrackGeometry(cycloneTrack)
     ? cycloneTrack
@@ -3276,11 +3297,22 @@ export async function loadAllRealData(
     regionalImpacts: enrichedRegionalImpacts,
     exposureByCluster,
     // Where each loss table came from (TD-021C): the file, or the partner API when the file had no known loss
-    lossSources: {
-      regionalSummary: regionalSummarySource,
-      nationalSummary: nationalSummarySource,
-      impactByAsset: impactByAssetSource,
-    },
+    lossSources: definedSources({
+      regionalSummary: lossTableOrigin(
+        partnerData.riskData.regionalSummary,
+        effectiveRegionalSummary
+      ),
+      // Summed from the partner API's regional rows when the primary national table had no known loss
+      nationalSummary: useNationalSummaryFallback
+        ? 'partner_api_derived'
+        : lossTableOrigin(partnerData.riskData.nationalSummary, nationalSummary),
+      impactByAsset: lossTableOrigin(partnerData.riskData.impactByAsset, effectiveImpactByAsset),
+      impactBySector: lossTableOrigin(partnerData.riskData.impactBySector, impactBySector),
+      regionalSummaryBySector: lossTableOrigin(
+        partnerData.riskData.regionalSummaryBySector,
+        regionalSummaryBySector
+      ),
+    }),
     nationalSummary: (effectiveNationalSummary || []) as any,
     impactByAsset: (effectiveImpactByAsset || []) as any,
     impactBySector: (impactBySector || []) as any,
@@ -3418,16 +3450,16 @@ export async function loadSupplementaryRealData(
   const nationalSummaryFromPartner = buildNationalSummaryFromRegionalRows(
     partnerData.riskData.regionalSummary
   );
-  const nationalSummarySource: LossTableSource =
-    nationalSummaryFromPartner.length > 0 && !hasKnownLoss(nationalSummary)
-      ? 'partner_api'
-      : 'file';
-  const effectiveNationalSummary =
-    nationalSummarySource === 'partner_api' ? nationalSummaryFromPartner : nationalSummary;
-  const impactByAssetSource: LossTableSource =
-    impactByAssetFromPartner.length > 0 && !hasKnownLoss(impactByAsset) ? 'partner_api' : 'file';
-  const effectiveImpactByAsset =
-    impactByAssetSource === 'partner_api' ? impactByAssetFromPartner : impactByAsset;
+  const useNationalSummaryFallback =
+    nationalSummaryFromPartner.length > 0 && !hasKnownLoss(nationalSummary);
+  const effectiveNationalSummary = useNationalSummaryFallback
+    ? nationalSummaryFromPartner
+    : nationalSummary;
+  const useImpactByAssetFallback =
+    impactByAssetFromPartner.length > 0 && !hasKnownLoss(impactByAsset);
+  const effectiveImpactByAsset = useImpactByAssetFallback
+    ? impactByAssetFromPartner
+    : impactByAsset;
   const activeEventRecord = strictPartnerApi
     ? partnerData.eventRecords.length > 0
       ? resolveActiveEventRecord(countryCode, partnerData.eventRecords, selectedEventIds, dateRange)
@@ -3459,10 +3491,17 @@ export async function loadSupplementaryRealData(
 
   return {
     riskDataSource: hasPartnerRiskData(partnerData.riskData) ? 'partner_api' : 'local_files',
-    lossSources: {
-      nationalSummary: nationalSummarySource,
-      impactByAsset: impactByAssetSource,
-    },
+    lossSources: definedSources({
+      nationalSummary: useNationalSummaryFallback
+        ? 'partner_api_derived'
+        : lossTableOrigin(partnerData.riskData.nationalSummary, nationalSummary),
+      impactByAsset: lossTableOrigin(partnerData.riskData.impactByAsset, effectiveImpactByAsset),
+      impactBySector: lossTableOrigin(partnerData.riskData.impactBySector, impactBySector),
+      regionalSummaryBySector: lossTableOrigin(
+        partnerData.riskData.regionalSummaryBySector,
+        regionalSummaryBySector
+      ),
+    }),
     nationalSummary: (effectiveNationalSummary || []) as any,
     impactByAsset: (effectiveImpactByAsset || []) as any,
     impactBySector: (impactBySector || []) as any,

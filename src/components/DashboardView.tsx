@@ -515,7 +515,7 @@ export default function DashboardView({
   const [nationalSummary, setNationalSummary] = useState<any[] | undefined>();
   // Where each loss table came from: the repository's files, or the partner API (TD-021)
   const [lossSources, setLossSources] = useState<
-    Record<string, 'file' | 'partner_api'> | undefined
+    Record<string, 'file' | 'partner_api' | 'partner_api_derived'> | undefined
   >();
   const [damagedBuildings, setDamagedBuildings] = useState<any>(null);
   const [damagedRoads, setDamagedRoads] = useState<any>(null);

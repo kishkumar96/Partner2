@@ -84,7 +84,7 @@ describe('loss CSV export (TD-021F)', () => {
     expect(economic).toMatch(/,0,,,,flood_loss_usd; total_loss_usd; year$/); // wind 0 known; the rest blank
   });
 
-  it('names a loss table that came from the partner API in a metadata row', async () => {
+  it('says where each loss table came from in a metadata row', async () => {
     saveAs.mockClear();
     render(
       <ExportButtons
@@ -96,7 +96,7 @@ describe('loss CSV export (TD-021F)', () => {
     await waitFor(() => expect(saveAs).toHaveBeenCalled());
     const csv = await readBlob(saveAs.mock.calls[0][0] as Blob);
     expect(csv).toMatch(
-      /metadata,"?Loss figures for the national summary come from the partner API/
+      /metadata,"?Loss table sources: asset table from repository files; national summary from the Partner API/
     );
   });
 

@@ -142,7 +142,7 @@ const getContainRect = (
 
 interface ExportButtonsProps {
   /** Where each loss table came from: the repository's files, or the partner API (TD-021) */
-  lossSources?: Record<string, 'file' | 'partner_api'>;
+  lossSources?: Record<string, 'file' | 'partner_api' | 'partner_api_derived'>;
   events: Event[];
   exposureData: ExposureData[];
   economicDamageData: EconomicDamageData[];

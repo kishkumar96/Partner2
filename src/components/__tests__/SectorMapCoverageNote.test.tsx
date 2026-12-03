@@ -35,20 +35,21 @@ describe('SectorMapCoverageNote', () => {
 });
 
 describe('lossSourceNote', () => {
-  it('names the tables that came from the partner API', () => {
+  it('attributes repository and Partner API tables, grouped by origin', () => {
     expect(
       lossSourceNote({
         regionalSummary: 'file',
-        nationalSummary: 'partner_api',
+        nationalSummary: 'partner_api_derived',
         impactByAsset: 'partner_api',
+        impactBySector: 'file',
       })
     ).toBe(
-      'Loss figures for the national summary, the asset table come from the partner API; the repository file had no known loss.'
+      "Loss table sources: regional summary, sector table from repository files; asset table from the Partner API; national summary summed from the Partner API's regional rows."
     );
   });
 
-  it('is null when every table is the file or there is no information', () => {
-    expect(lossSourceNote({ nationalSummary: 'file' })).toBeNull();
+  it('is null when there is no information', () => {
+    expect(lossSourceNote({})).toBeNull();
     expect(lossSourceNote(undefined)).toBeNull();
     expect(lossSourceNote(null)).toBeNull();
   });
