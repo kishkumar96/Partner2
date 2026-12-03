@@ -81,7 +81,7 @@ describeIfPresent('TD-021 sample run (Vanuatu)', () => {
     }
   });
 
-  it('CURRENT: Total_Loss is not Building + Road + Crop in some areas, so withTotalLossFromParts could rebuild a total that omits infrastructure loss', () => {
+  it('CURRENT: Total_Loss is not Building + Road + Crop in some areas, so rebuilding a total from those three parts (the removed fallback) would have understated it', () => {
     const differing = geo('regional-impacts (1).geojson').features.filter(f => {
       const p = (f.properties ?? {}) as Record<string, unknown>;
       return Math.abs(n(p.Total_Loss) - (n(p.Building_Loss) + n(p.Road_Loss) + n(p.Crop_Loss))) > 1;

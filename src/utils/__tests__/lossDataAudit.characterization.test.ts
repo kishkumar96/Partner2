@@ -8,7 +8,7 @@
  * apply to loss data: nothing here changes behaviour.
  */
 import { formatCurrency, formatNumber } from '@/utils/formatters';
-import { withTotalLossFromParts } from '@/utils/lossTotals';
+import { noteComponentsAboveTotal } from '@/utils/lossTotals';
 import { districtImpactRows } from '@/utils/districtImpactRows';
 import { knownTotal } from '@/utils/lossFigures';
 import { areasHoldingShare } from '@/utils/damageConcentration';
@@ -197,15 +197,16 @@ describe('TD-021 sector conversion', () => {
 });
 
 describe('TD-021 area totals', () => {
-  it('CURRENT: Total_Loss is rebuilt from parts only when it is 0 or missing; a missing part counts as 0', () => {
-    const [feature] = withTotalLossFromParts(
+  it('the source Total_Loss is kept as reported, even when its parts add to more (corrected in TD-021C)', () => {
+    const [feature] = noteComponentsAboveTotal(
       fc({ Total_Loss: 0, Building_Loss: 10, Road_Loss: undefined, Crop_Loss: 5 })
     ).features;
-    expect(feature.properties?.Total_Loss).toBe(15);
+    expect(feature.properties?.Total_Loss).toBe(0);
+    expect(feature.properties?.Total_Loss_Note).toMatch(/\(15\)/);
   });
 
   it('when Total_Loss and every part are missing the area keeps its missing value, and the table shows it as unavailable (TD-021C)', () => {
-    const out = withTotalLossFromParts(fc({ 'Region.Region': 'A', Total_Loss: null }));
+    const out = noteComponentsAboveTotal(fc({ 'Region.Region': 'A', Total_Loss: null }));
     expect(districtImpactRows(out)[0].totalEconomicDamage).toBeNull();
   });
 

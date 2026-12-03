@@ -649,7 +649,7 @@ export default function RegionalImpactsLayer({
               <div style="font-size: 12px;">
                 <p style="margin: 4px 0;"><strong>Max Wind Gusts:</strong> ${windSpeed} km/h</p>
                 <p style="margin: 4px 0;"><strong>Avg Wind Gusts:</strong> ${Number(props.Average_Wind_Gusts || 0)} km/h</p>
-                <p style="margin: 4px 0;"><strong>Total Loss:</strong> ${formatLoss(readLossColumn(props, 'Total_Loss'), n => '$' + n.toLocaleString())}</p>
+                <p style="margin: 4px 0;"><strong>Total Loss:</strong> ${formatLoss(readLossColumn(props, 'Total_Loss'), n => '$' + n.toLocaleString())}</p>${props.Total_Loss_Note ? `<p style="margin: 4px 0; font-size: 11px; color: #92400e;">${escapePopupText(props.Total_Loss_Note)}</p>` : ''}
                 <p style="margin: 4px 0;"><strong>Buildings Damaged:</strong> ${Number(props.Damaged_Buildings || 0).toLocaleString()}</p>
                 <p style="margin: 4px 0;"><strong>Population Affected:</strong> ${Number(props.Population_Exposed_To_Any_Hazard || 0).toLocaleString()}</p>
                 ${sectorBreakdown}

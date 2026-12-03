@@ -911,7 +911,7 @@ export default function SummaryPanel({
                       ? 'Results unavailable for this scenario'
                       : 'For the selected hazard scenario'
                     : csvTotals
-                      ? `${scopePrefix}Across ${csvTotals.districtCount} ${csvTotals.districtCount !== 1 ? areaLabelPlural.toLowerCase() : areaLabelSingular.toLowerCase()}`
+                      ? `${scopePrefix}Across ${csvTotals.districtCount} ${csvTotals.districtCount !== 1 ? areaLabelPlural.toLowerCase() : areaLabelSingular.toLowerCase()}${csvTotals.lossCoverage ? ` · partial: ${csvTotals.lossCoverage} have a loss figure` : ''}`
                       : `Across ${filteredAreaCount} ${filteredAreaCount !== 1 ? areaLabelPlural.toLowerCase() : areaLabelSingular.toLowerCase()}`
                 }
                 icon={DollarSign}
@@ -931,7 +931,7 @@ export default function SummaryPanel({
                     ? scenarioTotals.affectedPopulation === null
                       ? 'Results unavailable for this scenario'
                       : 'For the selected hazard scenario'
-                    : csvTotals && csvTotals.totalPopulation > 0
+                    : csvTotals && (csvTotals.totalPopulation ?? 0) > 0
                       ? `${scopePopulationPrefix}${formatSummaryPercent(csvTotals.affectedPopulation, csvTotals.totalPopulation)} of total population`
                       : `${filteredEvents.length} ${filteredEvents.length !== 1 ? areaLabelPlural.toLowerCase() : areaLabelSingular.toLowerCase()} affected`
                 }

@@ -142,10 +142,27 @@ export function scenarioTotalsOf(summary: object | null | undefined): ScenarioTo
 }
 
 export interface CsvTotals {
-  totalLoss: number;
-  totalPopulation: number;
-  affectedPopulation: number;
+  /** Each is the sum of the known figures, or null when the data has none (never 0 for unavailable) */
+  totalLoss: number | null;
+  totalPopulation: number | null;
+  affectedPopulation: number | null;
   districtCount: number;
+  /** Set when the loss is a sum of some areas only: "5 of 6" (labelled partial, never complete) */
+  lossCoverage?: string;
+}
+
+/** "5 of 6" when only some of the selected areas have a known loss; undefined when all (or none) do */
+function lossCoverageOf(rows: readonly Row[]): string | undefined {
+  const known = rows.filter(row => readLoss(row.Total_Loss).status === 'known').length;
+  return known > 0 && known < rows.length ? `${known} of ${rows.length}` : undefined;
+}
+
+/** "5 of 6" for a field of a national row built from regional rows that had a figure for some only */
+function coverageOf(row: Row | undefined, field: string): string | undefined {
+  const gap = (row?.Data_Gaps as Record<string, { known: number; of: number }> | undefined)?.[
+    field
+  ];
+  return gap ? `${gap.known} of ${gap.of}` : undefined;
 }
 
 /** The event's totals from the regional rows of a selected region, else the national row (L-2, L-19) */
@@ -161,26 +178,24 @@ export function csvTotalsOf(args: {
   // If region is selected, sum from filtered regional data
   if (selectedRegion && regionFilteredData.length > 0) {
     return {
-      totalLoss: regionFilteredData.reduce((sum, row) => sum + (Number(row.Total_Loss) || 0), 0),
-      totalPopulation: regionFilteredData.reduce(
-        (sum, row) => sum + (Number(row.Total_Population) || 0),
-        0
-      ),
-      affectedPopulation: regionFilteredData.reduce(
-        (sum, row) => sum + (Number(row.Population_Exposed_To_Any_Hazard) || 0),
-        0
+      totalLoss: knownTotal(regionFilteredData.map(row => row.Total_Loss)),
+      totalPopulation: knownTotal(regionFilteredData.map(row => row.Total_Population)),
+      affectedPopulation: knownTotal(
+        regionFilteredData.map(row => row.Population_Exposed_To_Any_Hazard)
       ),
       districtCount: regionFilteredData.length,
+      lossCoverage: lossCoverageOf(regionFilteredData),
     };
   }
 
   // Otherwise use national summary
   if (nationalSummary && nationalSummary.length > 0) {
     return {
-      totalLoss: Number(nationalSummary[0]?.Total_Loss) || 0,
-      totalPopulation: Number(nationalSummary[0]?.Total_Population) || 0,
-      affectedPopulation: Number(nationalSummary[0]?.Population_Exposed_To_Any_Hazard) || 0,
+      totalLoss: knownNumber(nationalSummary[0]?.Total_Loss),
+      totalPopulation: knownNumber(nationalSummary[0]?.Total_Population),
+      affectedPopulation: knownNumber(nationalSummary[0]?.Population_Exposed_To_Any_Hazard),
       districtCount: regionalSummary?.length || 0,
+      lossCoverage: coverageOf(nationalSummary[0], 'Total_Loss'),
     };
   }
 

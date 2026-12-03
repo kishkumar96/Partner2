@@ -33,7 +33,7 @@ import { getAreaId, getAreaName } from '@/utils/adminNormalization';
 import { getConfiguredBasePath, prependBasePath } from '@/utils/basePath';
 import type { HazardScenarioSelection, RealWMSLayer } from '@/data/realThreddsLayers';
 import { MULTI_HAZARD_ID } from '@/utils/hazardLossScope';
-import { withTotalLossFromParts } from '@/utils/lossTotals';
+import { noteComponentsAboveTotal } from '@/utils/lossTotals';
 import { knownTotal } from '@/utils/lossFigures';
 import { readLoss } from '@/utils/lossValue';
 import { legacyAssetFeatures, withLegacyImpactNames } from '@/utils/pdieOutputs';
@@ -1492,7 +1492,7 @@ function mergePartnerRiskBundle(
     if (featureCollection && !next[key]) {
       next[key] = (
         key === 'regionalImpacts' || key === 'regionalImpactsBySector'
-          ? withTotalLossFromParts(featureCollection)
+          ? noteComponentsAboveTotal(featureCollection)
           : featureCollection
       ) as never;
     }
@@ -1584,7 +1584,7 @@ function extractPartnerRegionalSummaryRows(
   return [];
 }
 
-function extractPartnerImpactByAssetRows(
+export function extractPartnerImpactByAssetRows(
   riskRows: Array<Record<string, unknown>>
 ): Array<Record<string, unknown>> {
   const assetTotals = new Map<
@@ -1645,51 +1645,75 @@ function extractPartnerImpactByAssetRows(
     Number_Exposed: aggregate.exposedCount,
     Total_Loss: aggregate.totalLoss,
     Total_Exposed_Value: aggregate.totalValue,
-    // Alias expected by existing conversion logic.
-    Total_Wind_Loss: aggregate.totalLoss,
-    Total_Fluvial_Loss: 0,
-    Total_Coastal_Loss: 0,
+    // No wind, fluvial or coastal columns: the damaged-asset features carry one loss per asset and no hazard
+    // split, so none is invented (it used to set wind to the whole loss and flood to 0, TD-021A).
   }));
 }
 
-function hasNonZeroLoss(rows: unknown): boolean {
+/**
+ * Does this table have a known loss in any row? A known zero is a loss figure: an event the model says
+ * caused no loss must not be replaced by another source's rows (TD-021C). Only a table with no known loss
+ * at all (absent, empty, every figure missing or invalid) falls back to the other source.
+ */
+export function hasKnownLoss(rows: unknown): boolean {
   if (!Array.isArray(rows)) return false;
   return rows.some(row => {
     if (!row || typeof row !== 'object') return false;
-    const record = row as Record<string, unknown>;
-    return (toNumber(record.Total_Loss) ?? 0) > 0;
+    return readLoss((row as Record<string, unknown>).Total_Loss).status === 'known';
   });
 }
 
-function buildNationalSummaryFromRegionalRows(
+/** Where a loss table came from: the repository's files, or the partner API's rows */
+export type LossTableSource = 'file' | 'partner_api';
+
+/**
+ * A national row built from the regional rows, with coverage (TD-021A, L-11). A field is the sum of the
+ * regions that have a known figure, `null` when none has one (never 0), and `Data_Gaps` says, per field, how
+ * many regions had one: a partial sum is labelled partial, and a region with no figure is not a zero.
+ */
+export function buildNationalSummaryFromRegionalRows(
   regionalRows: Array<Record<string, unknown>>
 ): Array<Record<string, unknown>> {
   if (regionalRows.length === 0) return [];
 
-  const sum = (field: string) =>
-    regionalRows.reduce((total, row) => total + (toNumber(row[field]) ?? 0), 0);
-  const max = (field: string) =>
-    regionalRows.reduce((peak, row) => Math.max(peak, toNumber(row[field]) ?? 0), 0);
+  const gaps: Record<string, { known: number; of: number }> = {};
+  const known = (field: string): number[] => {
+    const values = regionalRows
+      .map(row => readLoss(row[field]))
+      .filter(value => value.status === 'known')
+      .map(value => (value.status === 'known' ? value.value : 0));
+    if (values.length < regionalRows.length)
+      gaps[field] = { known: values.length, of: regionalRows.length };
+    return values;
+  };
+  const sum = (field: string): number | null => {
+    const values = known(field);
+    return values.length > 0 ? values.reduce((total, value) => total + value, 0) : null;
+  };
+  const max = (field: string): number | null => {
+    const values = known(field);
+    return values.length > 0 ? Math.max(...values) : null;
+  };
 
-  return [
-    {
-      Region: 'National',
-      Total_Loss: sum('Total_Loss'),
-      Total_Population: sum('Total_Population'),
-      Population_Exposed_To_Any_Hazard: sum('Population_Exposed_To_Any_Hazard'),
-      Total_Buildings: sum('Total_Buildings'),
-      Damaged_Buildings: sum('Damaged_Buildings'),
-      Exposed_Households: sum('Exposed_Households'),
-      Total_Households: sum('Total_Households'),
-      Damaged_Road_km: sum('Damaged_Road_km'),
-      Total_Road_km: sum('Total_Road_km'),
-      Crop_Loss: sum('Crop_Loss'),
-      Total_Crop_Value: sum('Total_Crop_Value'),
-      Max_Wind_Gusts: max('Max_Wind_Gusts'),
-      Total_Exposed_Value_To_Any_Hazard: sum('Total_Exposed_Value_To_Any_Hazard'),
-      Total_Value: sum('Total_Value'),
-    },
-  ];
+  const row: Record<string, unknown> = {
+    Region: 'National',
+    Total_Loss: sum('Total_Loss'),
+    Total_Population: sum('Total_Population'),
+    Population_Exposed_To_Any_Hazard: sum('Population_Exposed_To_Any_Hazard'),
+    Total_Buildings: sum('Total_Buildings'),
+    Damaged_Buildings: sum('Damaged_Buildings'),
+    Exposed_Households: sum('Exposed_Households'),
+    Total_Households: sum('Total_Households'),
+    Damaged_Road_km: sum('Damaged_Road_km'),
+    Total_Road_km: sum('Total_Road_km'),
+    Crop_Loss: sum('Crop_Loss'),
+    Total_Crop_Value: sum('Total_Crop_Value'),
+    Max_Wind_Gusts: max('Max_Wind_Gusts'),
+    Total_Exposed_Value_To_Any_Hazard: sum('Total_Exposed_Value_To_Any_Hazard'),
+    Total_Value: sum('Total_Value'),
+  };
+  if (Object.keys(gaps).length > 0) row.Data_Gaps = gaps;
+  return [row];
 }
 
 function normalizeRegionalSummaryContract(
@@ -3028,10 +3052,12 @@ export async function loadAllRealData(
   const regionalSummaryFromPartner = partnerData.riskData.regionalSummary;
   const impactByAssetFromPartner = partnerData.riskData.impactByAsset;
 
+  const regionalSummarySource: LossTableSource =
+    regionalSummaryFromPartner.length > 0 && !hasKnownLoss(regionalSummaryData)
+      ? 'partner_api'
+      : 'file';
   const effectiveRegionalSummary =
-    regionalSummaryFromPartner.length > 0 && !hasNonZeroLoss(regionalSummaryData)
-      ? regionalSummaryFromPartner
-      : regionalSummaryData;
+    regionalSummarySource === 'partner_api' ? regionalSummaryFromPartner : regionalSummaryData;
   const normalizedRegionalSummary = normalizeRegionalSummaryContract(
     ((effectiveRegionalSummary || []) as Array<Record<string, unknown>>) ?? []
   );
@@ -3043,15 +3069,17 @@ export async function loadAllRealData(
   const nationalSummaryFromPartner = buildNationalSummaryFromRegionalRows(
     regionalSummaryFromPartner
   );
+  const nationalSummarySource: LossTableSource =
+    nationalSummaryFromPartner.length > 0 && !hasKnownLoss(nationalSummary)
+      ? 'partner_api'
+      : 'file';
   const effectiveNationalSummary =
-    nationalSummaryFromPartner.length > 0 && !hasNonZeroLoss(nationalSummary)
-      ? nationalSummaryFromPartner
-      : nationalSummary;
+    nationalSummarySource === 'partner_api' ? nationalSummaryFromPartner : nationalSummary;
 
+  const impactByAssetSource: LossTableSource =
+    impactByAssetFromPartner.length > 0 && !hasKnownLoss(impactByAsset) ? 'partner_api' : 'file';
   const effectiveImpactByAsset =
-    impactByAssetFromPartner.length > 0 && !hasNonZeroLoss(impactByAsset)
-      ? impactByAssetFromPartner
-      : impactByAsset;
+    impactByAssetSource === 'partner_api' ? impactByAssetFromPartner : impactByAsset;
 
   const effectiveCycloneTrack = hasTrackGeometry(cycloneTrack)
     ? cycloneTrack
@@ -3268,6 +3296,12 @@ export async function loadAllRealData(
     forecastTimeline,
     regionalImpacts: enrichedRegionalImpacts,
     exposureByCluster,
+    // Where each loss table came from (TD-021C): the file, or the partner API when the file had no known loss
+    lossSources: {
+      regionalSummary: regionalSummarySource,
+      nationalSummary: nationalSummarySource,
+      impactByAsset: impactByAssetSource,
+    },
     nationalSummary: (effectiveNationalSummary || []) as any,
     impactByAsset: (effectiveImpactByAsset || []) as any,
     impactBySector: (impactBySector || []) as any,
@@ -3324,6 +3358,7 @@ export async function loadSupplementaryRealData(
     RealDataLoadResult,
     | 'nationalSummary'
     | 'impactByAsset'
+    | 'lossSources'
     | 'impactBySector'
     | 'regionalSummaryBySector'
     | 'exposureByCluster'
@@ -3404,14 +3439,16 @@ export async function loadSupplementaryRealData(
   const nationalSummaryFromPartner = buildNationalSummaryFromRegionalRows(
     partnerData.riskData.regionalSummary
   );
+  const nationalSummarySource: LossTableSource =
+    nationalSummaryFromPartner.length > 0 && !hasKnownLoss(nationalSummary)
+      ? 'partner_api'
+      : 'file';
   const effectiveNationalSummary =
-    nationalSummaryFromPartner.length > 0 && !hasNonZeroLoss(nationalSummary)
-      ? nationalSummaryFromPartner
-      : nationalSummary;
+    nationalSummarySource === 'partner_api' ? nationalSummaryFromPartner : nationalSummary;
+  const impactByAssetSource: LossTableSource =
+    impactByAssetFromPartner.length > 0 && !hasKnownLoss(impactByAsset) ? 'partner_api' : 'file';
   const effectiveImpactByAsset =
-    impactByAssetFromPartner.length > 0 && !hasNonZeroLoss(impactByAsset)
-      ? impactByAssetFromPartner
-      : impactByAsset;
+    impactByAssetSource === 'partner_api' ? impactByAssetFromPartner : impactByAsset;
   const activeEventRecord = strictPartnerApi
     ? partnerData.eventRecords.length > 0
       ? resolveActiveEventRecord(countryCode, partnerData.eventRecords, selectedEventIds, dateRange)
@@ -3443,6 +3480,10 @@ export async function loadSupplementaryRealData(
 
   return {
     riskDataSource: hasPartnerRiskData(partnerData.riskData) ? 'partner_api' : 'local_files',
+    lossSources: {
+      nationalSummary: nationalSummarySource,
+      impactByAsset: impactByAssetSource,
+    },
     nationalSummary: (effectiveNationalSummary || []) as any,
     impactByAsset: (effectiveImpactByAsset || []) as any,
     impactBySector: (impactBySector || []) as any,

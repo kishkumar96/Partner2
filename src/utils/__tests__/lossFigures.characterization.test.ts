@@ -109,7 +109,13 @@ describe('csvTotalsOf (L-2, L-19)', () => {
         nationalSummary: [],
         regionalSummary: regions,
       })
-    ).toEqual({ totalLoss: 10, totalPopulation: 100, affectedPopulation: 5, districtCount: 2 });
+    ).toEqual({
+      totalLoss: 10,
+      totalPopulation: 100,
+      affectedPopulation: 5,
+      districtCount: 2,
+      lossCoverage: '1 of 2', // region B has no loss figure: the sum is labelled partial
+    });
     expect(
       csvTotalsOf({
         selectedRegion: null,
@@ -117,21 +123,32 @@ describe('csvTotalsOf (L-2, L-19)', () => {
         nationalSummary: [{ Total_Loss: '99' }],
         regionalSummary: regions,
       })
-    ).toEqual({ totalLoss: 99, totalPopulation: 0, affectedPopulation: 0, districtCount: 2 });
+    ).toMatchObject({
+      totalLoss: 99,
+      totalPopulation: null, // the national row has none: unavailable, not 0
+      affectedPopulation: null,
+      districtCount: 2,
+    });
   });
 
-  it('CURRENT: a region with blank loss adds 0 and the sum looks complete (no coverage)', () => {
-    const totals = csvTotalsOf({
+  it('a region with a blank loss is not a zero: the sum is labelled partial, and a complete one is not', () => {
+    const partial = csvTotalsOf({
       selectedRegion: 'A',
       regionFilteredData: regions,
       nationalSummary: [],
       regionalSummary: regions,
     });
-    expect(totals).not.toHaveProperty('coverage');
-    expect(totals?.totalLoss).toBe(10);
+    expect(partial?.lossCoverage).toBe('1 of 2');
+    const complete = csvTotalsOf({
+      selectedRegion: 'A',
+      regionFilteredData: [regions[0]],
+      nationalSummary: [],
+      regionalSummary: regions,
+    });
+    expect(complete?.lossCoverage).toBeUndefined();
   });
 
-  it('CURRENT: a blank national loss is a known $0', () => {
+  it('a blank national loss is unavailable, not a known $0 (TD-021C)', () => {
     expect(
       csvTotalsOf({
         selectedRegion: null,
@@ -139,7 +156,7 @@ describe('csvTotalsOf (L-2, L-19)', () => {
         nationalSummary: [{ Total_Loss: '' }],
         regionalSummary: [],
       })?.totalLoss
-    ).toBe(0);
+    ).toBeNull();
   });
 
   it('nothing at all gives no totals', () => {
