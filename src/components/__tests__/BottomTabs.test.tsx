@@ -11,11 +11,6 @@ import BottomTabs from '../BottomTabs';
 import { FilterState } from '@/types';
 
 // Stub heavy child components to keep tests fast and focused
-jest.mock('../BuildingsTable', () => {
-  const MockComponent = () => <div data-testid="buildings-table" />;
-  MockComponent.displayName = 'BuildingsTable';
-  return MockComponent;
-});
 jest.mock('../RoadsTable', () => {
   const MockComponent = () => <div data-testid="roads-table" />;
   MockComponent.displayName = 'RoadsTable';
@@ -83,22 +78,6 @@ describe('BottomTabs', () => {
     tabButtons.forEach(btn => {
       expect(() => fireEvent.click(btn)).not.toThrow();
     });
-  });
-
-  it('calls onRequestDamageData when buildings data is missing and buildings tab is clicked', () => {
-    const onRequest = jest.fn();
-    render(
-      <BottomTabs {...minimalProps} onRequestDamageData={onRequest} damagedBuildings={null} />
-    );
-    // The buildings tab is commented out in the current codebase, so skip if absent
-    const tabButtons = screen.getAllByRole('button');
-    const buildingsTab = tabButtons.find(btn =>
-      btn.textContent?.toLowerCase().includes('building')
-    );
-    if (buildingsTab) {
-      fireEvent.click(buildingsTab);
-      expect(onRequest).toHaveBeenCalledWith('buildings');
-    }
   });
 });
 

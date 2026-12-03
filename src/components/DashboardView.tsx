@@ -1942,7 +1942,7 @@ export default function DashboardView({
     if ((damagedBuildings || damagedRoads) && analysisMode !== 'forecast') {
       baseSteps.push({
         title: 'Inspect Asset-Level Damage',
-        body: 'View individual damaged buildings and road segments with severity ratings, precise coordinates, and damage classifications.',
+        body: 'The Roads tab lists damaged road segments and zooms to them. Damaged buildings are shown on the map; click one for its details.',
         selector: '[data-tour="asset-tabs"]',
         category: 'Analysis',
         targetLabel: 'Asset inspection',
@@ -4322,7 +4322,6 @@ export default function DashboardView({
               regionalImpacts={scopedRisk.regionalImpactsGeoJSON}
               hazardLossScope={hazardLossScope}
               hazardLossScopeComplete={scopedRisk.complete}
-              damagedBuildings={damagedBuildings}
               damagedRoads={damagedRoads}
               onZoomToAsset={handleZoomToAsset}
               onRequestDamageData={handleRequestDamageData}

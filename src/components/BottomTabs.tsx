@@ -34,19 +34,7 @@ import { addKnownPopulation } from '@/utils/filterUtils';
 import { areaMatchesSelection } from '@/utils/adminNormalization';
 import { getFilteredData } from '../stores/filteredDataStore';
 import { aggregateEventsByLevel, filterEconomicDamageData } from '@/utils/filterUtils';
-import {
-  AlertCircle,
-  AlertTriangle,
-  Building2,
-  Download,
-  Info,
-  MapPin,
-  Construction,
-} from 'lucide-react';
-
-const BuildingsTable = dynamic(() => import('./BuildingsTable'), {
-  loading: () => <div className="text-xs text-slate-400">Loading buildings...</div>,
-});
+import { AlertCircle, AlertTriangle, Download, Info, MapPin, Construction } from 'lucide-react';
 
 const RoadsTable = dynamic(() => import('./RoadsTable'), {
   loading: () => <div className="text-xs text-slate-400">Loading roads...</div>,
@@ -68,10 +56,9 @@ interface BottomTabsProps {
   districts: District[];
   provinces: Province[];
   selectedRegion?: string | null;
-  damagedBuildings?: GeoJSON.FeatureCollection | null;
   damagedRoads?: GeoJSON.FeatureCollection | null;
   onZoomToAsset?: (coordinates: [number, number], zoom?: number) => void;
-  onRequestDamageData?: (type: 'buildings' | 'roads') => void;
+  onRequestDamageData?: (type: 'roads') => void;
   countryCode: CountryCode;
   /** Hazard scenario shown on the map, if the country has a scenario catalog */
   hazardScenario?: HazardScenarioSelection | null;
@@ -89,7 +76,7 @@ interface BottomTabsProps {
   regionalImpacts?: GeoJSON.FeatureCollection | null;
 }
 
-type TabType = 'exposure' | 'economic-sector' | 'economic-asset' | 'events' | 'buildings' | 'roads';
+type TabType = 'exposure' | 'economic-sector' | 'economic-asset' | 'events' | 'roads';
 
 export default function BottomTabs({
   events,
@@ -107,7 +94,6 @@ export default function BottomTabs({
   districts,
   provinces,
   selectedRegion = null,
-  damagedBuildings = null,
   damagedRoads = null,
   onZoomToAsset,
   onRequestDamageData,
@@ -147,10 +133,7 @@ export default function BottomTabs({
     if (activeTab === 'roads' && !damagedRoads) {
       onRequestDamageData?.('roads');
     }
-    if (activeTab === 'buildings' && !damagedBuildings) {
-      onRequestDamageData?.('buildings');
-    }
-  }, [activeTab, damagedRoads, damagedBuildings, onRequestDamageData]);
+  }, [activeTab, damagedRoads, onRequestDamageData]);
 
   // Export to CSV helper function
   const exportToCSV = (data: any[], filename: string, headers: string[]) => {
@@ -1056,27 +1039,6 @@ export default function BottomTabs({
               </div>
             </div>
           )}
-
-        {/* Buildings Tab */}
-        {activeTab === 'buildings' && (
-          <div className="overflow-y-auto">
-            {damagedBuildings && onZoomToAsset ? (
-              <BuildingsTable
-                data={damagedBuildings}
-                onZoom={onZoomToAsset}
-                maxHeight="calc(100vh - 400px)"
-              />
-            ) : (
-              <div className="glass-panel rounded-lg p-8 text-center">
-                <Building2 className="w-12 h-12 mx-auto mb-3 text-slate-400" />
-                <p className="text-slate-200 font-medium">No building damage data available</p>
-                <p className="text-sm text-slate-400 mt-1">
-                  Building data will appear here when loaded
-                </p>
-              </div>
-            )}
-          </div>
-        )}
 
         {/* Roads Tab */}
         {activeTab === 'roads' && (
