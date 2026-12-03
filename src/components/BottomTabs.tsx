@@ -4,6 +4,7 @@ import { districtImpactRows } from '@/utils/districtImpactRows';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import ScenarioBreakdownTable, { ScenarioBaselineNotice } from './ScenarioBreakdownTable';
 import SectorClassificationNote from './SectorClassificationNote';
+import PartialTotalNote from './PartialTotalNote';
 import dynamic from 'next/dynamic';
 import {
   Event,
@@ -827,6 +828,7 @@ export default function BottomTabs({
                   loss: d.totalLoss,
                 }))}
               />
+              <PartialTotalNote values={filteredSectorEconomicData.map(d => d.totalLoss)} />
               <div className="flex items-center justify-between px-4 py-2">
                 <div className="text-sm text-slate-400">
                   Economic Damage aggregated by sector. For asset-specific details, see the
@@ -957,6 +959,10 @@ export default function BottomTabs({
                   reason="No asset-type breakdown is available for this scenario."
                 />
               )}
+              <PartialTotalNote
+                values={filteredAssetEconomicData.map(d => d.totalLoss)}
+                noun="asset types"
+              />
               <div className="flex items-center justify-between px-4 py-2">
                 <div className="text-sm text-slate-400">
                   Economic damage aggregated by individual asset type. For sector-level aggregates,

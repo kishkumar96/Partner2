@@ -309,3 +309,24 @@ export function csvCells(
     unavailable.join('; '),
   ];
 }
+
+/**
+ * A line naming the loss tables that came from the partner API because the repository file had no known loss
+ * ("Loss figures for the national summary come from the partner API; the repository file had none"), or null
+ * when every table is the file's. Exports carry it so the source is never a guess (TD-021F).
+ */
+export function lossSourceNote(
+  sources: Record<string, 'file' | 'partner_api'> | undefined | null
+): string | null {
+  const labels: Record<string, string> = {
+    regionalSummary: 'the regional summary',
+    nationalSummary: 'the national summary',
+    impactByAsset: 'the asset table',
+  };
+  const fromApi = Object.entries(sources ?? {})
+    .filter(([, source]) => source === 'partner_api')
+    .map(([table]) => labels[table] ?? table);
+  return fromApi.length > 0
+    ? `Loss figures for ${fromApi.join(', ')} come from the partner API; the repository file had no known loss.`
+    : null;
+}

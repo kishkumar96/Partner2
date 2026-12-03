@@ -513,6 +513,10 @@ export default function DashboardView({
   const [impactByAssetType, setImpactByAssetType] = useState<any[]>([]);
   const [impactBySector, setImpactBySector] = useState<any[] | undefined>();
   const [nationalSummary, setNationalSummary] = useState<any[] | undefined>();
+  // Where each loss table came from: the repository's files, or the partner API (TD-021)
+  const [lossSources, setLossSources] = useState<
+    Record<string, 'file' | 'partner_api'> | undefined
+  >();
   const [damagedBuildings, setDamagedBuildings] = useState<any>(null);
   const [damagedRoads, setDamagedRoads] = useState<any>(null);
   const [regionalImpactsGeoJSON, setRegionalImpactsGeoJSON] =
@@ -2866,6 +2870,7 @@ export default function DashboardView({
     setImpactByAssetType([]);
     setImpactBySector(undefined);
     setNationalSummary(undefined);
+    setLossSources(undefined);
     setRegionalSummary([]);
     setRegionalSummaryBySector([]);
     setCycloneTrackData(null);
@@ -2990,6 +2995,7 @@ export default function DashboardView({
       if (realData.nationalSummary) {
         setNationalSummary(realData.nationalSummary);
       }
+      if (realData.lossSources) setLossSources(realData.lossSources as never);
 
       if (realData.regionalSummary) {
         setRegionalSummary(realData.regionalSummary);
@@ -3077,6 +3083,9 @@ export default function DashboardView({
           // The first pass may have found no risk tables yet; this pass says where they came from
           setDevDataSourceLabel(label => withRiskSource(label, supplementary.riskDataSource));
           if (supplementary.nationalSummary) setNationalSummary(supplementary.nationalSummary);
+          if (supplementary.lossSources) {
+            setLossSources(previous => ({ ...previous, ...supplementary.lossSources }) as never);
+          }
           if (supplementary.impactByAsset) setImpactByAssetType(supplementary.impactByAsset);
           if (supplementary.impactBySector) setImpactBySector(supplementary.impactBySector);
           if (supplementary.regionalSummaryBySector) {
@@ -3583,6 +3592,7 @@ export default function DashboardView({
                   cycloneEventName={exportEvents[0]?.name || countryEvents[0]?.name}
                   impactBySector={scopedRisk.impactBySector}
                   nationalSummary={scopedRisk.nationalSummary}
+                  lossSources={lossSources}
                   mapInstance={mapInstance}
                   hazardScenario={
                     isPlanningMode && inundationLayerOn ? effectiveHazardScenario : null

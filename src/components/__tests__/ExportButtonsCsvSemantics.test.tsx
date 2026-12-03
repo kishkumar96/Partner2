@@ -83,4 +83,20 @@ describe('loss CSV export (TD-021F)', () => {
     const economic = lines.find(line => line.startsWith('economic_damage'))!;
     expect(economic).toMatch(/,0,,,,flood_loss_usd; total_loss_usd; year$/); // wind 0 known; the rest blank
   });
+
+  it('names a loss table that came from the partner API in a metadata row', async () => {
+    saveAs.mockClear();
+    render(
+      <ExportButtons
+        {...(props as unknown as ComponentProps<typeof ExportButtons>)}
+        lossSources={{ nationalSummary: 'partner_api', impactByAsset: 'file' }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /csv/i }));
+    await waitFor(() => expect(saveAs).toHaveBeenCalled());
+    const csv = await readBlob(saveAs.mock.calls[0][0] as Blob);
+    expect(csv).toMatch(
+      /metadata,"?Loss figures for the national summary come from the partner API/
+    );
+  });
 });

@@ -2,6 +2,7 @@
 
 import {
   csvCells,
+  lossSourceNote,
   knownNumber,
   knownTotal,
   pdfFigure,
@@ -140,6 +141,8 @@ const getContainRect = (
 };
 
 interface ExportButtonsProps {
+  /** Where each loss table came from: the repository's files, or the partner API (TD-021) */
+  lossSources?: Record<string, 'file' | 'partner_api'>;
   events: Event[];
   exposureData: ExposureData[];
   economicDamageData: EconomicDamageData[];
@@ -190,6 +193,7 @@ export interface ExportMenuAction {
 }
 
 export default function ExportButtons({
+  lossSources,
   events,
   exposureData,
   economicDamageData,
@@ -1460,6 +1464,11 @@ export default function ExportButtons({
       doc.text(PDF_TEMPLATE_CONFIG.labels.dataSourceNote, PW / 2, y + 0.6, {
         align: 'center',
       });
+      const pdfSourceNote = lossSourceNote(lossSources);
+      if (pdfSourceNote) {
+        y += 4;
+        doc.text(pdfSourceNote, PW / 2, y + 0.6, { align: 'center' });
+      }
       y += 10;
 
       // ── QR CODE ───────────────────────────────────────────────────────────
@@ -1649,6 +1658,9 @@ export default function ExportButtons({
           )
         );
       });
+
+      const sourceNote = lossSourceNote(lossSources);
+      if (sourceNote) rows.push(csvCells(['metadata', sourceNote]));
 
       const csvContent = rows.map(row => row.map(cell => toCsvCell(cell)).join(',')).join('\n');
 

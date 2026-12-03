@@ -87,6 +87,7 @@ import AdvancedCharts from './AdvancedCharts';
 import HeroMetric from './HeroMetric';
 import SectorClassificationNote from './SectorClassificationNote';
 import UnmappedRecordsNote from './UnmappedRecordsNote';
+import SectorMapCoverageNote from './SectorMapCoverageNote';
 import TopInsightsCards, { createDistrictInsights } from './TopInsightsCards';
 import RankedDistrictsChart from './RankedDistrictsChart';
 import { SECTOR_COLORS, UI_COLORS } from '@/theme/colors';
@@ -940,6 +941,12 @@ export default function SummaryPanel({
               />
             </div>
             <UnmappedRecordsNote regionalImpacts={regionalImpacts} />
+            {filters.selectedSectors.length > 0 && !selectedRegion && (
+              <SectorMapCoverageNote
+                sectorEvents={events.filter(e => e.parentEventId && e.sectorId)}
+                nationalLoss={csvTotals?.totalLoss ?? null}
+              />
+            )}
 
             {!scenarioTotals && hazardLossScope !== 'all' && (
               <div
