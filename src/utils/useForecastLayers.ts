@@ -36,6 +36,10 @@ export type ForecastOverlayId =
   | 'times'
   | 'radii';
 
+/** Shown beside a layer that arrived but cannot be drawn (e.g. its coordinates are in metres) */
+function notDrawn(reason: string | undefined): string | undefined {
+  return reason ? `Not drawn: ${reason}.` : undefined;
+}
 export interface ForecastLayerOption {
   id: ForecastOverlayId;
   label: string;
@@ -215,15 +219,17 @@ export function useForecastLayers(
         short: 'Track',
         available: !!layers.cycloneTrack,
         note:
-          layers.cycloneTrackSource === 'run'
+          notDrawn(layers.unreadable?.forecastCycloneTrack) ??
+          (layers.cycloneTrackSource === 'run'
             ? 'The exact track used for this forecast run'
-            : 'The forecast track linked to this event (the run kept no copy of its own)',
+            : 'The forecast track linked to this event (the run kept no copy of its own)'),
       },
       {
         id: 'swaths',
         label: 'Peak winds over the forecast window (swaths)',
         short: 'Wind swaths',
         available: !!layers.windSwaths,
+        note: notDrawn(layers.unreadable?.forecastWindSwaths),
       },
       {
         id: 'facilities',
@@ -258,6 +264,7 @@ export function useForecastLayers(
         label: 'Distance from track (25 km rings)',
         short: 'Distance rings',
         available: !!layers.trackDistance,
+        note: notDrawn(layers.unreadable?.forecastTrackDistance),
       },
     ];
     all.push(
