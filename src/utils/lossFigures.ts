@@ -148,11 +148,13 @@ export interface CsvTotals {
   districtCount: number;
   /** Set when the loss is a sum of some areas only: "5 of 6" (labelled partial, never complete) */
   lossCoverage?: string;
+  /** The same for the affected population; no percentage is shown for a partial figure */
+  populationCoverage?: string;
 }
 
 /** "5 of 6" when only some of the selected areas have a known loss; undefined when all (or none) do */
-function lossCoverageOf(rows: readonly Row[]): string | undefined {
-  const known = rows.filter(row => readLoss(row.Total_Loss).status === 'known').length;
+function lossCoverageOf(rows: readonly Row[], field = 'Total_Loss'): string | undefined {
+  const known = rows.filter(row => readLoss(row[field]).status === 'known').length;
   return known > 0 && known < rows.length ? `${known} of ${rows.length}` : undefined;
 }
 
@@ -184,6 +186,7 @@ export function csvTotalsOf(args: {
       ),
       districtCount: regionFilteredData.length,
       lossCoverage: lossCoverageOf(regionFilteredData),
+      populationCoverage: lossCoverageOf(regionFilteredData, 'Population_Exposed_To_Any_Hazard'),
     };
   }
 
@@ -195,6 +198,7 @@ export function csvTotalsOf(args: {
       affectedPopulation: knownNumber(nationalSummary[0]?.Population_Exposed_To_Any_Hazard),
       districtCount: regionalSummary?.length || 0,
       lossCoverage: coverageOf(nationalSummary[0], 'Total_Loss'),
+      populationCoverage: coverageOf(nationalSummary[0], 'Population_Exposed_To_Any_Hazard'),
     };
   }
 

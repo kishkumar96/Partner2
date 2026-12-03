@@ -114,6 +114,7 @@ describe('csvTotalsOf (L-2, L-19)', () => {
       affectedPopulation: 5,
       districtCount: 2,
       lossCoverage: '1 of 2', // region B has no loss figure: the sum is labelled partial
+      populationCoverage: '1 of 2',
     });
     expect(
       csvTotalsOf({

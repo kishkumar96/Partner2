@@ -944,14 +944,21 @@ export default function SummaryPanel({
                     ? scenarioTotals.affectedPopulation === null
                       ? 'Results unavailable for this scenario'
                       : 'For the selected hazard scenario'
-                    : csvTotals && (csvTotals.totalPopulation ?? 0) > 0
-                      ? `${scopePopulationPrefix}${formatSummaryPercent(csvTotals.affectedPopulation, csvTotals.totalPopulation)} of total population`
-                      : `${filteredEvents.length} ${filteredEvents.length !== 1 ? areaLabelPlural.toLowerCase() : areaLabelSingular.toLowerCase()} affected`
+                    : csvTotals?.populationCoverage
+                      ? `${scopePopulationPrefix}Partial: ${csvTotals.populationCoverage} have a population figure`
+                      : csvTotals && (csvTotals.totalPopulation ?? 0) > 0
+                        ? `${scopePopulationPrefix}${formatSummaryPercent(csvTotals.affectedPopulation, csvTotals.totalPopulation)} of total population`
+                        : `${filteredEvents.length} ${filteredEvents.length !== 1 ? areaLabelPlural.toLowerCase() : areaLabelSingular.toLowerCase()} affected`
                 }
                 icon={Users}
                 color="orange"
               />
             </div>
+            {filters.selectedSectors.length > 0 && !scenarioTotals && csvTotals && (
+              <p role="note" className="text-xs text-slate-300">
+                The two totals above cover all sectors: the sector filter does not change them.
+              </p>
+            )}
             <UnmappedRecordsNote regionalImpacts={regionalImpacts} />
             {filters.selectedSectors.length > 0 && !selectedRegion && (
               <SectorMapCoverageNote
@@ -1384,7 +1391,9 @@ export default function SummaryPanel({
                       </div>
                       <span className="text-xs text-slate-400 ml-auto">
                         {hazardLossScope === 'all'
-                          ? 'All sectors • Complete dataset'
+                          ? nationalSummary[0]?.Data_Gaps
+                            ? 'All sectors • Some areas have no figure'
+                            : 'All sectors'
                           : 'All sectors • Not split by hazard'}
                       </span>
                     </div>

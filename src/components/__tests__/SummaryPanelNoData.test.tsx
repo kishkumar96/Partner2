@@ -76,3 +76,38 @@ describe('area rows keep a missing figure missing', () => {
     expect(row.totalEconomicDamage).toBeNull();
   });
 });
+
+describe('labels found wrong in the browser review', () => {
+  const national = [
+    {
+      Total_Loss: 5,
+      Population_Exposed_To_Any_Hazard: 10,
+      Total_Population: 100,
+      Data_Gaps: { Population_Exposed_To_Any_Hazard: { known: 1, of: 2 } },
+    },
+  ];
+  const panel = (selectedSectors: string[]) =>
+    render(
+      <SummaryPanel
+        events={[event(5)]}
+        filters={{ ...filters, selectedSectors }}
+        districts={[]}
+        provinces={[]}
+        sectors={[]}
+        hazards={[]}
+        nationalSummary={national}
+      />
+    );
+
+  it('a partial population is labelled partial and has no percentage', () => {
+    const { container } = panel([]);
+    expect(container.textContent).toMatch(/Partial: 1 of 2 have a population figure/);
+    expect(container.textContent).not.toMatch(/of total population/);
+    expect(container.textContent).not.toMatch(/Complete dataset/);
+  });
+
+  it('says the totals do not follow the sector filter', () => {
+    const { container } = panel(['Residential']);
+    expect(container.textContent).toMatch(/the sector filter does not change them/);
+  });
+});
