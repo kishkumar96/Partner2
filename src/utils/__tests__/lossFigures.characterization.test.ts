@@ -7,10 +7,12 @@
  */
 import {
   aggregateSectorRows,
+  csvCells,
   csvTotalsOf,
   formatSummaryCurrency,
   formatSummaryNumber,
   formatSummaryPercent,
+  knownTotal,
   pdfFigure,
   pdfHeadlineTotals,
   situationNarrative,
@@ -468,5 +470,28 @@ describe('convertSectorEconomicData / convertAssetEconomicData (L-21, L-24, L-25
 
   it('a non-array gives no rows', () => {
     expect(convertSectorEconomicData(null, record)).toEqual([]);
+  });
+});
+
+describe('csvCells and knownTotal (TD-021F)', () => {
+  it('an unavailable cell is empty and named in the last column; a known zero is 0', () => {
+    const cells = csvCells(['row', 0, null, undefined, 'x'], {
+      a: 0,
+      b: null,
+      c: undefined,
+      d: '',
+      e: 5,
+    });
+    expect(cells).toEqual(['row', '0', '', '', 'x', 'b; c; d']);
+  });
+
+  it('names nothing when every watched value is known', () => {
+    expect(csvCells([1], { a: 0, b: 1 }).at(-1)).toBe('');
+  });
+
+  it('knownTotal adds the known values only and is null when none is known', () => {
+    expect(knownTotal([1, '2', null, '', 'abc'])).toBe(3);
+    expect(knownTotal([null, ''])).toBeNull();
+    expect(knownTotal([0])).toBe(0);
   });
 });

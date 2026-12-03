@@ -266,7 +266,7 @@ export function aggregateSectorRows(rows: readonly object[]): SectorAggregate[] 
 }
 
 /** The sum of the known values, or null when none is known (never 0 for "nothing known") */
-export function knownTotal(values: Array<number | null | undefined>): number | null {
+export function knownTotal(values: unknown[]): number | null {
   return sumLoss(values.map(value => readLoss(value))).total;
 }
 
@@ -354,4 +354,22 @@ export function situationNarrative(args: {
       ? `Total estimated economic losses amount to ${args.formatUsd(totalLoss)}. `
       : '')
   );
+}
+
+/**
+ * One CSV row. A value that is null or undefined is an empty cell (never "null", "undefined" or 0), and the
+ * last cell, `data_unavailable`, names the fields that are empty because the data has no figure (TD-021F).
+ * `watched` lists the fields to check: only those can be named as unavailable.
+ */
+export function csvCells(
+  cells: ReadonlyArray<string | number | null | undefined>,
+  watched: Record<string, string | number | null | undefined> = {}
+): string[] {
+  const unavailable = Object.entries(watched)
+    .filter(([, value]) => value === null || value === undefined || value === '')
+    .map(([name]) => name);
+  return [
+    ...cells.map(cell => (cell === null || cell === undefined ? '' : String(cell))),
+    unavailable.join('; '),
+  ];
 }

@@ -1,7 +1,9 @@
 'use client';
 
 import {
+  csvCells,
   knownNumber,
+  knownTotal,
   pdfFigure,
   pdfHeadlineTotals,
   situationNarrative as situationText,
@@ -1384,11 +1386,13 @@ export default function ExportButtons({
       drawSectorTableTitle();
       drawSectorTableHeader();
 
-      let totalSectorLoss = 0;
+      // Figures are unavailable (a dash) when the row has none; the TOTAL adds the known ones only (TD-021F)
+      const totalSectorLoss = knownTotal(
+        sectorRows.map((row: Record<string, string>) => row.Total_Loss)
+      );
 
       sectorRows.forEach((row: Record<string, string>, idx: number) => {
-        const sLoss = Number(row.Total_Loss) || 0;
-        totalSectorLoss += sLoss;
+        const sLoss = knownNumber(row.Total_Loss);
 
         if (y + ROW_H + 2 > CONTENT_BOTTOM) {
           y = addReportPage();
@@ -1410,11 +1414,11 @@ export default function ExportButtons({
 
         const cells = [
           row.Sector || '—',
-          formatInteger(Number(row.Number_Exposed_Buildings || 0)),
-          formatInteger(Number(row.Number_Damaged_Buildings || 0)),
+          pdfFigure(knownNumber(row.Number_Exposed_Buildings), formatInteger),
+          pdfFigure(knownNumber(row.Number_Damaged_Buildings), formatInteger),
           // Cleared to null when a single hazard is selected (not split by hazard)
-          row.Building_Loss == null ? '—' : formatUsd(Number(row.Building_Loss) || 0),
-          formatUsd(sLoss),
+          pdfFigure(knownNumber(row.Building_Loss), formatUsd),
+          pdfFigure(sLoss, formatUsd),
         ];
         cells.forEach((cell, i) => {
           if (i === 0) {
@@ -1444,7 +1448,7 @@ export default function ExportButtons({
         doc.setFont('helvetica', 'bold');
         doc.setTextColor(...OCHA_DARK);
         doc.text('TOTAL', TCOL_X[0] + CELL_PAD_X, y);
-        doc.text(formatUsd(totalSectorLoss), TCOL_X[4] + CELL_PAD_X, y);
+        doc.text(pdfFigure(totalSectorLoss, formatUsd), TCOL_X[4] + CELL_PAD_X, y);
         y += ROW_H + -2;
       }
 
@@ -1552,75 +1556,97 @@ export default function ExportButtons({
           'flood_loss_usd',
           'total_loss_usd',
           'year',
+          'data_unavailable',
         ],
       ];
 
       events.forEach(event => {
         rows.push(
-          [
-            'event',
-            event.name,
-            event.date,
-            getHazardName(event.hazardId),
-            '',
-            event.severity,
-            event.totalAffectedPopulation ?? '', // blank when the data has no population figure
-            event.totalEconomicDamage || 0,
-            event.location.lat,
-            event.location.lng,
-            '',
-            '',
-            '',
-            '',
-            '',
-            '',
-          ].map(value => String(value))
+          csvCells(
+            [
+              'event',
+              event.name,
+              event.date,
+              getHazardName(event.hazardId),
+              '',
+              event.severity,
+              event.totalAffectedPopulation,
+              event.totalEconomicDamage,
+              event.location.lat,
+              event.location.lng,
+              '',
+              '',
+              '',
+              '',
+              '',
+              '',
+            ],
+            {
+              affected_population: event.totalAffectedPopulation,
+              economic_damage_usd: event.totalEconomicDamage,
+            }
+          )
         );
       });
 
       exposureData.forEach(exp => {
         rows.push(
-          [
-            'exposure',
-            '',
-            '',
-            getHazardName(exp.hazardId),
-            getSectorName(exp.sectorId),
-            '',
-            exp.population,
-            '',
-            '',
-            '',
-            exp.assets,
-            exp.infrastructure,
-            '',
-            '',
-            '',
-            '',
-          ].map(value => String(value))
+          csvCells(
+            [
+              'exposure',
+              '',
+              '',
+              getHazardName(exp.hazardId),
+              getSectorName(exp.sectorId),
+              '',
+              exp.population,
+              '',
+              '',
+              '',
+              exp.assets,
+              exp.infrastructure,
+              '',
+              '',
+              '',
+              '',
+            ],
+            {
+              affected_population: exp.population,
+              assets_at_risk_usd: exp.assets,
+              infrastructure_units: exp.infrastructure,
+            }
+          )
         );
       });
 
       economicDamageData.forEach(damage => {
         rows.push(
-          [
-            'economic_damage',
-            '',
-            '',
-            getHazardName(damage.hazardId),
-            getSectorName(damage.sectorId),
-            '',
-            '',
-            '',
-            '',
-            '',
-            '',
-            '',
-            damage.directLoss,
-            damage.indirectLoss,
-            damage.totalLoss,
-            damage.year,
-          ].map(value => (value === null || value === undefined ? '' : String(value)))
+          csvCells(
+            [
+              'economic_damage',
+              '',
+              '',
+              getHazardName(damage.hazardId),
+              getSectorName(damage.sectorId),
+              '',
+              '',
+              '',
+              '',
+              '',
+              '',
+              '',
+              damage.directLoss,
+              damage.indirectLoss,
+              damage.totalLoss,
+              damage.year,
+            ],
+            {
+              wind_loss_usd: damage.directLoss,
+              flood_loss_usd: damage.indirectLoss,
+              total_loss_usd: damage.totalLoss,
+              year: damage.year,
+            }
+          )
         );
       });
 
