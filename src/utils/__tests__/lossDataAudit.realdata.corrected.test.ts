@@ -6,19 +6,13 @@
 import fs from 'fs';
 import path from 'path';
 import { districtImpactRows } from '@/utils/districtImpactRows';
-import {
-  aggregateSectorRows,
-  csvTotalsOf,
-  pdfHeadlineTotals,
-  regionalDamageFigures,
-} from '@/utils/lossFigures';
-import { isKnown } from '@/utils/lossValue';
+import { csvTotalsOf, pdfHeadlineTotals } from '@/utils/lossFigures';
 import {
   convertRegionalImpactsBySectorToEvents,
   convertRegionalImpactsToRegionalImpacts,
   summariseUnmappedFeatures,
 } from '@/utils/realDataLoader';
-import { classifiedShare, reconcileBreakdown } from '@/utils/sectorLoss';
+import { classifiedShare, reconcileBreakdown, sectorKey } from '@/utils/sectorLoss';
 
 const root = path.resolve(__dirname, '../../..');
 const file = (name: string) => path.join(root, name);
@@ -93,9 +87,10 @@ describeIfPresent('TD-021G corrected pipeline on the Vanuatu sample', () => {
   });
 
   it('the sector table keeps Unknown as its own sector: 92% of the loss has no recognised sector', () => {
-    const rows = aggregateSectorRows(regionalBySector);
-    expect(rows.map(r => r.Sector)).toContain('Unknown');
-    const total = rows.reduce((s, r) => s + (r.Total_Loss ?? 0), 0);
+    const keys = regionalBySector.map(r => sectorKey(r.Sector));
+    expect(keys).toContain('Unknown'); // kept as the model's own sector, not dropped or merged
+    expect(keys).not.toContain('(no sector given)');
+    const total = regionalBySector.reduce((sum, r) => sum + (Number(r.Total_Loss) || 0), 0);
     expect(Math.abs(total - 231736854)).toBeLessThan(2);
     const share = classifiedShare(bySector.map(r => ({ sector: r.Sector, loss: r.Total_Loss })));
     expect(share.share).toBeGreaterThan(0.92);
@@ -117,21 +112,6 @@ describeIfPresent('TD-021G corrected pipeline on the Vanuatu sample', () => {
     expect(reconciliation.shareOfTotal).toBeLessThan(0.09);
     // and the population is not invented
     expect(events.every(e => e.totalAffectedPopulation === null)).toBe(true);
-  });
-
-  it('each region has a loss per person by the agreed rules, and none uses a denominator of 1', () => {
-    for (const row of regional.filter(r => r.Region)) {
-      const f = regionalDamageFigures(row);
-      expect(f.population === null || f.population >= 0).toBe(true);
-      if (f.population && f.population > 0 && f.totalLoss !== null) {
-        expect(isKnown(f.lossPerCapita)).toBe(true);
-        if (isKnown(f.lossPerCapita)) {
-          expect(f.lossPerCapita.value).toBeCloseTo(f.totalLoss / f.population, 6);
-        }
-      } else if (f.population === 0) {
-        expect(f.lossPerCapita.status).toBe('invalid'); // undefined: the population is zero
-      }
-    }
   });
 
   it('the PDF headline takes the national row, and a known zero would not fall through', () => {

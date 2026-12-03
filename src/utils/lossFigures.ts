@@ -6,7 +6,6 @@
  * next source). They are pinned by the "CURRENT:" tests in `__tests__/lossFigures.characterization.test.ts`
  * and are changed deliberately in TD-021A to F, not here. docs/LOSS_DAMAGE_AUDIT.md lists each finding.
  */
-import { sectorKey } from '@/utils/sectorLoss';
 import {
   isKnown,
   lossReason,
@@ -200,84 +199,6 @@ export function csvTotalsOf(args: {
   }
 
   return null;
-}
-
-// ---- BottomTabs regional damage table and its CSV (L-20) ------------------------------------------
-
-export interface RegionalDamageFigures {
-  /** Each figure is as the data has it: null when unavailable, never 0 and never 1 (TD-021C) */
-  population: number | null;
-  totalBuildings: number | null;
-  damagedBuildings: number | null;
-  totalLoss: number | null;
-  roadKm: number | null;
-  /** Loss per person: unavailable when either figure is, undefined when the population is 0 */
-  lossPerCapita: LossValue;
-  /** Damaged buildings as a percentage of all buildings, by the same rules */
-  damagePercent: LossValue;
-}
-
-/** The figures of one region row, with every ratio by the agreed rules (see lossValue.ratioLoss) */
-export function regionalDamageFigures(source: object): RegionalDamageFigures {
-  const region = source as Row;
-  const population = readLossColumn(region, 'Total_Population');
-  const buildings = readLossColumn(region, 'Total_Buildings');
-  const damaged = readLossColumn(region, 'Damaged_Buildings');
-  const loss = readLossColumn(region, 'Total_Loss');
-  const road = readLossColumn(region, 'Damaged_Road_km');
-  const ratio = ratioLoss(damaged, buildings);
-  return {
-    population: isKnown(population) ? population.value : null,
-    totalBuildings: isKnown(buildings) ? buildings.value : null,
-    damagedBuildings: isKnown(damaged) ? damaged.value : null,
-    totalLoss: isKnown(loss) ? loss.value : null,
-    roadKm: isKnown(road) ? road.value : null,
-    lossPerCapita: ratioLoss(loss, population),
-    damagePercent: isKnown(ratio) ? { status: 'known', value: ratio.value * 100 } : ratio,
-  };
-}
-
-// ---- BottomTabs sector aggregation (L-21) ---------------------------------------------------------
-
-export interface SectorAggregate {
-  Sector: string;
-  /** Each figure is the sum of the known values, null when none is known (never 0 for unavailable) */
-  Number_Exposed_Buildings: number | null;
-  Number_Damaged_Buildings: number | null;
-  Building_Loss: number | null;
-  Total_Loss: number | null;
-}
-
-/**
- * Sector rows summed across regions. A supplied "Unknown" and a row with no sector are different keys and
- * stay separate (TD-021D); a sector name never seen before is kept. Unavailable numbers add nothing and a
- * sector with none known has none (TD-021C).
- */
-export function aggregateSectorRows(rows: readonly object[]): SectorAggregate[] {
-  const bySector = new Map<string, Record<string, unknown[]>>();
-  (rows as readonly Row[]).forEach(row => {
-    const sector = sectorKey(row.Sector);
-    if (!bySector.has(sector)) {
-      bySector.set(sector, {
-        Number_Exposed_Buildings: [],
-        Number_Damaged_Buildings: [],
-        Building_Loss: [],
-        Total_Loss: [],
-      });
-    }
-    const parts = bySector.get(sector)!;
-    parts.Number_Exposed_Buildings.push(row.Number_Exposed_Buildings);
-    parts.Number_Damaged_Buildings.push(row.Number_Damaged_Buildings);
-    parts.Building_Loss.push(row.Building_Loss);
-    parts.Total_Loss.push(row.Total_Loss);
-  });
-  return Array.from(bySector.entries()).map(([Sector, parts]) => ({
-    Sector,
-    Number_Exposed_Buildings: knownSum(parts.Number_Exposed_Buildings),
-    Number_Damaged_Buildings: knownSum(parts.Number_Damaged_Buildings),
-    Building_Loss: knownSum(parts.Building_Loss),
-    Total_Loss: knownSum(parts.Total_Loss),
-  }));
 }
 
 /** The sum of the known values, or null when none is known (never 0 for "nothing known") */

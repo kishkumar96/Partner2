@@ -11,16 +11,6 @@ import BottomTabs from '../BottomTabs';
 import { FilterState } from '@/types';
 
 // Stub heavy child components to keep tests fast and focused
-jest.mock('../EnhancedRegionalTable', () => {
-  const MockComponent = () => <div data-testid="regional-table" />;
-  MockComponent.displayName = 'EnhancedRegionalTable';
-  return MockComponent;
-});
-jest.mock('../ComparativeAnalytics', () => {
-  const MockComponent = () => <div data-testid="comparative-analytics" />;
-  MockComponent.displayName = 'ComparativeAnalytics';
-  return MockComponent;
-});
 jest.mock('../BuildingsTable', () => {
   const MockComponent = () => <div data-testid="buildings-table" />;
   MockComponent.displayName = 'BuildingsTable';
