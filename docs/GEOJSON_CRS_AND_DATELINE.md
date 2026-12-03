@@ -1,6 +1,6 @@
 # GeoJSON coordinate systems and the antimeridian
 
-Status: investigation and characterization only; **no behaviour changed**. Prompted by the model team's question whether the dashboard can read "old-style" GeoJSON that keeps EPSG:3832 and a `crs` member, and by stretched or wedge-shaped swath polygons near 180°.
+Status: investigated, then implemented on this branch (middleware reprojection and a dashboard guard; section "Implemented" below). Not merged, not deployed, RC2 untouched. Prompted by the model team's question whether the dashboard can read "old-style" GeoJSON that keeps EPSG:3832 and a `crs` member, and by stretched or wedge-shaped swath polygons near 180°.
 
 ## Findings
 
@@ -27,3 +27,28 @@ A dashboard-side guard is cheap and worth adding regardless (separate ticket, no
 - Nothing in the middleware or the dashboard was changed; RC2 is untouched.
 - No file was uploaded to any server. The model team's attachment `wind-swaths.geojson` was not available to me; the CRS tests use an invented polygon near 180° (no model data, so no country's results are committed).
 - The model team's sampling question (are the exposure figures computed from the polygon before it is stored as GeoJSON?) cannot be answered from the dashboard repository.
+
+## Implemented (this branch)
+
+**Middleware** (`risk_information/lonlat.py`, wired into `risk_information/utils.py` and `model/riskscape_ingest.py`; pure Python, no Django import):
+
+- A `.geojson` upload whose `crs` member names another system (EPSG:3832 in any of the usual spellings) is reprojected to lon/lat and its `crs` set to CRS84. A file with no `crs` member, or one naming WGS84, is returned untouched, so existing behaviour for current uploads is unchanged. A name that cannot be understood raises, which the model's save hook already handles by leaving the geometry uncomputed: nothing in metres is stored.
+- Reprojected shapes (GeoJSON uploads, GeoPackage uploads, and `convert_geopackage`) are no longer wrapped vertex by vertex. Each ring is made continuous, with its westernmost vertex in [-180, 180), so a polygon crossing 180 degrees has longitudes past 180 (172 to 189) and spans 17 degrees, not 350. Holes are kept beside their outer ring; extra ordinates are kept. Data already stored is not rewritten.
+- Tests (`risk_information/test_lonlat.py`, one added to `model/test_ingest_riskscape.py`): 3832 in several spellings, points, lines, extra ordinates, holes, no-crs untouched, unreadable crs raises, input not mutated, the GeoJSON upload, the GeoPackage upload, and `convert_geopackage` across 180. Without the change the three end-to-end ones fail; with it all 19 pass (the SimpleTestCase ones run here: those needing the project database were not run, no database credential was used).
+
+**Dashboard** (`src/utils/geojsonCoordinates.ts`, `realDataLoader`, `forecastExposure`, `useForecastLayers`):
+
+- A GeoJSON layer whose `crs` member is not WGS84, or whose sampled coordinates cannot be degrees (latitude over 90, longitude beyond 360), is left out and the reason is kept; the layer's checkbox shows "Not drawn: its coordinates are in ..., not longitude and latitude". Longitudes past 180 remain valid. Existing lon/lat layers are used as before.
+
+**Real browser** (MapLibre, Chromium, a synthetic polygon across 180): the raw EPSG:3832 file paints 0% of the map with no error; the same file after the middleware conversion paints the shape whole (4.45% of the view, identical to the dashboard's own unwrap of the stretched WGS84 version). Script and output: `~/Partner2-release/td021/` (`index2.html`, `run2.mjs`).
+
+**Still open:** existing stored polygons that were wrapped per vertex stay stretched in the database (the dashboard unwraps them; GIS tools do not). Re-ingest or a data migration would be a separate decision. The model team's question about Track Uncertainty exposure is theirs to test. Deploying the middleware change is a server step.
+
+## The model team's Track Uncertainty polygon (Xavier, issued 2026-11-16 12:00 UTC)
+
+The file `xavier-2026111612-track-uncertainty-output.geojson` (a local copy, not committed) is one MultiPolygon of three parts in WGS84 with no `crs` member. Read-only checks:
+
+- As stored, the first part has a ring with a longitude step of 344 degrees (from about +179.5 to about -164.9): the long way round. Its computed area is 2,153 square degrees, with bounds -179.9 to 179.5.
+- Made continuous (`make_continuous`), the three parts sit side by side: bounds 178.3 to 201.2 degrees, **168.6 square degrees**, valid, **no overlap between the parts (0.0000 square degrees) and no gap** (their union is one polygon of 168.8 square degrees with a 0.001 degree buffer). So the "wedge-shaped gaps" seen in QGIS are artefacts of drawing and reprojecting the stretched ring, not missing area in the model's output.
+- The dashboard's existing `unwrapAntimeridian` already draws it whole (all three parts continuous, largest step 21 degrees).
+- This says nothing about the exposure figures: the dashboard reads them from the tables. Whether they were sampled from the good polygon in EPSG:3832, as the model team expects, is for the model team to confirm with a test (run the same sampling on the continuous polygon and compare).

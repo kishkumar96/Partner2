@@ -34,6 +34,7 @@ import { getConfiguredBasePath, prependBasePath } from '@/utils/basePath';
 import type { HazardScenarioSelection, RealWMSLayer } from '@/data/realThreddsLayers';
 import { MULTI_HAZARD_ID } from '@/utils/hazardLossScope';
 import { withTotalLossFromParts } from '@/utils/lossTotals';
+import { coordinateProblem } from '@/utils/geojsonCoordinates';
 import { legacyAssetFeatures, withLegacyImpactNames } from '@/utils/pdieOutputs';
 import { buildForecastExposure } from '@/utils/forecastExposure';
 import { previousAdvisory } from '@/utils/forecastComparison';
@@ -1203,6 +1204,8 @@ const DATASET_TYPE_TO_RISK_KEY: Record<string, PartnerRiskDataKey> = {
 };
 
 interface PartnerRiskBundle {
+  /** Layers received but not used, with the reason (e.g. coordinates in metres) */
+  unreadable: Partial<Record<PartnerRiskDataKey, string>>;
   regionalImpacts: GeoJSON.FeatureCollection | null;
   regionalImpactsBySector: GeoJSON.FeatureCollection | null;
   exposureByCluster: GeoJSON.FeatureCollection | null;
@@ -1236,6 +1239,7 @@ interface PartnerRiskBundle {
 
 function createEmptyPartnerRiskBundle(): PartnerRiskBundle {
   return {
+    unreadable: {},
     regionalImpacts: null,
     regionalImpactsBySector: null,
     exposureByCluster: null,
@@ -1449,6 +1453,13 @@ function mergePartnerRiskBundle(
     key === 'forecastFloodplain'
   ) {
     const featureCollection = extractFeatureCollectionFromValue(geometryValue);
+    const problem = featureCollection ? coordinateProblem(featureCollection) : null;
+    if (featureCollection && problem) {
+      // Drawing it would paint nothing and say nothing: leave it out and say why
+      console.warn(`Not drawing ${key}: ${problem}`);
+      next.unreadable = { ...next.unreadable, [key]: problem };
+      return next;
+    }
     if (featureCollection && !next[key]) {
       next[key] = (
         key === 'regionalImpacts' || key === 'regionalImpactsBySector'
@@ -3180,6 +3191,7 @@ export async function loadAllRealData(
     floodplainRowId: partnerData.riskData.forecastFloodplainRowId,
     areaFeatures: partnerData.riskData.regionalImpacts,
     neighbouringCountries: partnerData.riskData.neighbouringCountries,
+    unreadable: partnerData.riskData.unreadable,
   });
 
   // The advisory before this one, so the dashboard can say what changed

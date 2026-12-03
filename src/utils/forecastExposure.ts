@@ -123,6 +123,8 @@ export interface ForecastExposure {
     cycloneTrackSource: 'run' | 'event' | null;
     /** risk_information row to fetch floodplain-exposure from when shown */
     floodplainRowId: string | null;
+    /** Layers received but not drawable, by data key, with the reason (e.g. coordinates in metres) */
+    unreadable?: Record<string, string>;
   };
   /** Other countries the run also covers (a storm's footprint crosses borders); left out of every figure */
   neighbouringCountries?: string[];
@@ -423,6 +425,8 @@ export function buildForecastExposure(tables: {
   /** The track linked to the event, used when the run kept no track of its own */
   eventTrack?: GeoJSON.FeatureCollection | null;
   floodplainRowId?: string | null;
+  /** Layers received but not drawable, by data key, with the reason */
+  unreadable?: Record<string, string>;
   /**
    * The regional impacts map layer. REF's summary table has no area id, but the layer's features carry
    * `Region.ID`, so the ids are read from it by area name (an export's area_code was empty on every row).
@@ -497,6 +501,7 @@ export function buildForecastExposure(tables: {
           ? 'event'
           : null,
       floodplainRowId: tables.floodplainRowId ?? null,
+      unreadable: tables.unreadable,
     },
     neighbouringCountries: tables.neighbouringCountries ?? [],
   };
