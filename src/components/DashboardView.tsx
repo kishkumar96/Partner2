@@ -4402,6 +4402,7 @@ export default function DashboardView({
                 regionalSummary={scopedRisk.regionalSummary}
                 regionalSummaryBySector={scopedRisk.regionalSummaryBySector}
                 impactBySector={scopedRisk.impactBySector}
+                regionalImpacts={scopedRisk.regionalImpactsGeoJSON}
                 hazardLossScope={hazardLossScope}
                 hazardLossScopeComplete={scopedRisk.complete}
                 hazardLossMayDoubleCount={scopedRisk.mayDoubleCount}

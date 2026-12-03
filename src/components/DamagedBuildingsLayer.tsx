@@ -1,5 +1,7 @@
 'use client';
 
+import { formatLoss, readLossColumn } from '@/utils/lossValue';
+import { knownLossValue, whenLossKnown } from '@/utils/lossPaint';
 import { useEffect } from 'react';
 import maplibregl, { Map as MapLibreMap, MapMouseEvent } from 'maplibre-gl';
 import { LegendThreshold } from '@/data/realThreddsLayers';
@@ -60,7 +62,10 @@ export default function DamagedBuildingsLayer({
       damageStrong.textContent = 'Damage:';
       damageP.appendChild(damageStrong);
       damageP.appendChild(
-        document.createTextNode(` $${Number(props.Wind_Loss || 0).toLocaleString()}`)
+        document.createTextNode(
+          ' ' +
+            formatLoss(readLossColumn(props as never, 'Wind_Loss'), n => '$' + n.toLocaleString())
+        )
       );
       container.appendChild(damageP);
 
@@ -175,12 +180,17 @@ export default function DamagedBuildingsLayer({
         });
         const fallbackColor =
           sorted.find(t => !isFinite(t.value))?.color || BUILDING_DAMAGE_COLORS.severe;
-        colorExpression = ['step', ['get', 'Wind_Loss'], fallbackColor, ...stops];
+        colorExpression = whenLossKnown('Wind_Loss', [
+          'step',
+          knownLossValue('Wind_Loss'),
+          fallbackColor,
+          ...stops,
+        ]);
       } else {
         // Fallback to original hardcoded expression
-        colorExpression = [
+        colorExpression = whenLossKnown('Wind_Loss', [
           'step',
-          ['get', 'Wind_Loss'],
+          knownLossValue('Wind_Loss'),
           BUILDING_DAMAGE_COLORS.minimal,
           10000,
           BUILDING_DAMAGE_COLORS.moderate,
@@ -190,7 +200,7 @@ export default function DamagedBuildingsLayer({
           BUILDING_DAMAGE_COLORS.severe,
           500000,
           BUILDING_DAMAGE_COLORS.catastrophic,
-        ];
+        ]);
       }
 
       // Add cluster circle layer - MUST render above regional polygons

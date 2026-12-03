@@ -86,6 +86,7 @@ import {
 import AdvancedCharts from './AdvancedCharts';
 import HeroMetric from './HeroMetric';
 import SectorClassificationNote from './SectorClassificationNote';
+import UnmappedRecordsNote from './UnmappedRecordsNote';
 import TopInsightsCards, { createDistrictInsights } from './TopInsightsCards';
 import RankedDistrictsChart from './RankedDistrictsChart';
 import { SECTOR_COLORS, UI_COLORS } from '@/theme/colors';
@@ -156,6 +157,8 @@ interface SummaryPanelProps {
   hazardScenario?: HazardScenarioSelection | null;
   /** Shown in planning mode when no scenario loss figures exist */
   eventName?: string;
+  /** The area map data: records in it without geometry are reported, not silently dropped */
+  regionalImpacts?: GeoJSON.FeatureCollection | null;
 }
 
 function PopoutVisualization({
@@ -245,6 +248,7 @@ export default function SummaryPanel({
   viewMode = 'event',
   hazardScenario = null,
   eventName,
+  regionalImpacts,
 }: SummaryPanelProps) {
   const geographyUi = selectedCountry
     ? COUNTRY_CONFIGS[selectedCountry].ui
@@ -935,6 +939,7 @@ export default function SummaryPanel({
                 color="orange"
               />
             </div>
+            <UnmappedRecordsNote regionalImpacts={regionalImpacts} />
 
             {!scenarioTotals && hazardLossScope !== 'all' && (
               <div

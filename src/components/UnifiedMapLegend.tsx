@@ -14,6 +14,7 @@ import ZarrDepthLegend from '@/components/ZarrDepthLegend';
 import { CountryCode } from '@/types/thredds';
 
 import { BUILDING_DAMAGE_COLORS, ROAD_DAMAGE_COLORS } from '@/theme/colors';
+import { UNAVAILABLE_LOSS_COLOR } from '@/utils/lossPaint';
 
 const WMS_LEGEND_PALETTES: Record<string, string[]> = {
   'x-sst': [
@@ -227,8 +228,13 @@ export default function UnifiedMapLegend({
 
   const buildingLegendClasses = useMemo(() => {
     if (!showBuildings) return [];
+    const unavailable = {
+      label: 'Loss unavailable',
+      range: undefined,
+      color: UNAVAILABLE_LOSS_COLOR,
+    };
     if (legendSettings?.buildings) {
-      return legendSettings.buildings.map(mapLegendThresholdItem);
+      return [...legendSettings.buildings.map(mapLegendThresholdItem), unavailable];
     }
     return [
       { label: '< $10K', range: undefined, color: BUILDING_DAMAGE_COLORS.minimal },
@@ -236,6 +242,7 @@ export default function UnifiedMapLegend({
       { label: '$50K - $100K', range: undefined, color: BUILDING_DAMAGE_COLORS.substantial },
       { label: '$100K - $500K', range: undefined, color: BUILDING_DAMAGE_COLORS.severe },
       { label: '> $500K', range: undefined, color: BUILDING_DAMAGE_COLORS.catastrophic },
+      unavailable,
     ];
   }, [showBuildings, legendSettings]);
 
@@ -244,17 +251,26 @@ export default function UnifiedMapLegend({
     if (legendSettings?.roads) {
       // Calculate dynamic widths matching DamagedRoadsLayer logic:
       // Width progression: 4px base, +1.5px per threshold step
-      return legendSettings.roads.map((s, index) => ({
-        ...mapLegendThresholdItem(s),
-        color: s.color,
-        width: `${4 + index * 1.5}px`,
-      }));
+      return [
+        ...legendSettings.roads.map((s, index) => ({
+          ...mapLegendThresholdItem(s),
+          color: s.color,
+          width: `${4 + index * 1.5}px`,
+        })),
+        {
+          label: 'Loss unavailable',
+          range: undefined,
+          color: UNAVAILABLE_LOSS_COLOR,
+          width: '4px',
+        },
+      ];
     }
     return [
       { label: '< $1K', range: undefined, color: ROAD_DAMAGE_COLORS.light, width: '4px' },
       { label: '$1K - $2K', range: undefined, color: ROAD_DAMAGE_COLORS.moderate, width: '5.5px' },
       { label: '$2K - $3K', range: undefined, color: ROAD_DAMAGE_COLORS.heavy, width: '7px' },
       { label: '> $3K', range: undefined, color: ROAD_DAMAGE_COLORS.severe, width: '8.5px' },
+      { label: 'Loss unavailable', range: undefined, color: UNAVAILABLE_LOSS_COLOR, width: '4px' },
     ];
   }, [showRoads, legendSettings]);
 
