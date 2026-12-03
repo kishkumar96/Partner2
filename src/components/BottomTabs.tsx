@@ -28,6 +28,7 @@ import {
 } from '@/data/countryConfigs';
 import { formatCurrency, formatNumber } from '@/utils/formatters';
 import { aggregateSectorRows, regionalDamageFigures } from '@/utils/lossFigures';
+import { addKnownPopulation } from '@/utils/filterUtils';
 import { areaMatchesSelection } from '@/utils/adminNormalization';
 import { getFilteredData } from '../stores/filteredDataStore';
 import { aggregateEventsByLevel, filterEconomicDamageData } from '@/utils/filterUtils';
@@ -356,7 +357,10 @@ export default function BottomTabs({
 
   // Calculate national totals for summary cards
   const nationalSummary = useMemo(() => {
-    const totalPopulation = impactData.reduce((sum, d) => sum + d.totalAffectedPopulation, 0);
+    const totalPopulation = impactData.reduce<number | null>(
+      (sum, d) => addKnownPopulation(sum, d.totalAffectedPopulation),
+      null
+    );
     const totalLoss = impactData.reduce((sum, d) => sum + d.totalEconomicDamage, 0);
     const totalEvents = impactData.reduce((sum, d) => sum + d.totalEvents, 0);
     return { totalPopulation, totalLoss, totalEvents, regionCount: impactData.length };
@@ -684,7 +688,7 @@ export default function BottomTabs({
                       </th>
                       <th
                         className="px-4 py-2 text-right text-xs font-medium text-slate-400 uppercase tracking-wider"
-                        title="Where the data has no population count, this is estimated as 4 people per exposed building."
+                        title="Population exposed, as supplied by the model. A dash means the data has no population figure; it is not estimated."
                       >
                         Population
                       </th>

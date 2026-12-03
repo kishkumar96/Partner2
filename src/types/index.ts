@@ -67,7 +67,8 @@ export interface Event {
   parentEventId?: string;
 
   // Aggregated national-level statistics
-  totalAffectedPopulation: number;
+  /** null when the data has no population figure for this event (never an estimate, never 0) */
+  totalAffectedPopulation: number | null;
   totalEconomicDamage: number;
   affectedRegions: number; // Count of regions/districts impacted
   severity: 'low' | 'medium' | 'high' | 'critical';
@@ -126,7 +127,7 @@ export interface EconomicDamageData {
 
 export interface SummaryStats {
   totalEvents: number;
-  totalAffectedPopulation: number;
+  totalAffectedPopulation: number | null; // null: no population figure known
   totalEconomicDamage: number;
 }
 
@@ -235,6 +236,6 @@ export interface AggregatedEventData {
   id: string;
   name: string;
   totalEvents: number;
-  totalAffectedPopulation: number;
+  totalAffectedPopulation: number | null; // null: no population figure known
   totalEconomicDamage: number;
 }

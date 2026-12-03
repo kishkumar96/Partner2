@@ -836,9 +836,11 @@ export function convertRegionalImpactsBySectorToEvents(
             lng: centroid.lng,
           },
           severity,
-          affectedPopulation: exposedBuildings * 4, // Rough estimate: 4 people per building
+          // The sector map carries no population. It is not estimated from building counts (the old
+          // 4 people per exposed building was an unapproved assumption, not model output): unavailable.
+          affectedPopulation: null,
           economicDamage: loss,
-          totalAffectedPopulation: exposedBuildings * 4,
+          totalAffectedPopulation: null,
           totalEconomicDamage: loss,
           affectedRegions: 1,
           countryCode,

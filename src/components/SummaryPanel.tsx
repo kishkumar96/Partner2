@@ -73,6 +73,7 @@ import {
   scenarioTotalsOf,
 } from '@/utils/lossFigures';
 import { getFilteredData } from '../stores/filteredDataStore';
+import { addKnownPopulation } from '@/utils/filterUtils';
 import { COUNTRY_CONFIGS } from '@/data/countryConfigs';
 import { HAZARD_LOSS_SCOPE_LABEL, type HazardLossScope } from '@/utils/hazardLossScope';
 import { describeHazardScenario, type HazardScenarioSelection } from '@/data/realThreddsLayers';
@@ -427,9 +428,9 @@ export default function SummaryPanel({
   const stats: SummaryStats = useMemo(
     () => ({
       totalEvents: filteredEvents.length,
-      totalAffectedPopulation: filteredEvents.reduce(
-        (sum, e) => sum + (e.totalAffectedPopulation || 0),
-        0
+      totalAffectedPopulation: filteredEvents.reduce<number | null>(
+        (sum, e) => addKnownPopulation(sum, e.totalAffectedPopulation),
+        null
       ),
       totalEconomicDamage: filteredEvents.reduce((sum, e) => sum + (e.totalEconomicDamage || 0), 0),
     }),

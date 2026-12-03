@@ -17,7 +17,8 @@ export interface AggregatedEventData {
   id: string;
   name: string;
   totalEvents: number;
-  totalAffectedPopulation: number;
+  /** null when no event in the group has a population figure */
+  totalAffectedPopulation: number | null;
   totalEconomicDamage: number;
 }
 
@@ -62,6 +63,14 @@ function getFallbackAggregationName(
   return eventName;
 }
 
+/** Adds a population figure to a running total; a missing figure adds nothing and a total with none stays null */
+export function addKnownPopulation(
+  total: number | null,
+  figure: number | null | undefined
+): number | null {
+  return typeof figure === 'number' && Number.isFinite(figure) ? (total ?? 0) + figure : total;
+}
+
 function aggregateEventsFromEventData(
   events: Event[],
   aggregationLevel: Exclude<AggregationLevel, 'national'>
@@ -75,7 +84,10 @@ function aggregateEventsFromEventData(
     const existing = grouped.get(key);
     if (existing) {
       existing.totalEvents += 1;
-      existing.totalAffectedPopulation += event.totalAffectedPopulation || 0;
+      existing.totalAffectedPopulation = addKnownPopulation(
+        existing.totalAffectedPopulation,
+        event.totalAffectedPopulation
+      );
       existing.totalEconomicDamage += event.totalEconomicDamage || 0;
       return;
     }
@@ -84,7 +96,7 @@ function aggregateEventsFromEventData(
       id: key,
       name: getFallbackAggregationName(event, aggregationLevel, key),
       totalEvents: 1,
-      totalAffectedPopulation: event.totalAffectedPopulation || 0,
+      totalAffectedPopulation: addKnownPopulation(null, event.totalAffectedPopulation),
       totalEconomicDamage: event.totalEconomicDamage || 0,
     });
   });
@@ -284,11 +296,18 @@ function computeAggregatedMetrics(events: Event[]): Omit<AggregatedEventData, 'i
   return events.reduce(
     (acc, e) => {
       acc.totalEvents += 1;
-      acc.totalAffectedPopulation += e.totalAffectedPopulation || 0;
+      acc.totalAffectedPopulation = addKnownPopulation(
+        acc.totalAffectedPopulation,
+        e.totalAffectedPopulation
+      );
       acc.totalEconomicDamage += e.totalEconomicDamage || 0;
       return acc;
     },
-    { totalEvents: 0, totalAffectedPopulation: 0, totalEconomicDamage: 0 }
+    {
+      totalEvents: 0,
+      totalAffectedPopulation: null as number | null,
+      totalEconomicDamage: 0,
+    }
   );
 }
 

@@ -19,7 +19,7 @@ import {
   convertRegionalImpactsToRegionalImpacts,
   convertRegionalImpactsBySectorToEvents,
 } from '@/utils/realDataLoader';
-import { aggregateEventsByLevel } from '@/utils/filterUtils';
+import { addKnownPopulation, aggregateEventsByLevel } from '@/utils/filterUtils';
 
 const point = { type: 'Point', coordinates: [160, -10] };
 const fc = (...props: Record<string, unknown>[]) =>
@@ -91,7 +91,7 @@ describe('TD-021 regional impact conversion (map to events and table rows)', () 
 });
 
 describe('TD-021 sector conversion', () => {
-  it('CURRENT: affected population is invented as 4 people per exposed building', () => {
+  it('affected population is not invented from building counts (corrected in TD-021B)', () => {
     const [event] = convertRegionalImpactsBySectorToEvents(
       fc({
         Region: 'A',
@@ -101,7 +101,9 @@ describe('TD-021 sector conversion', () => {
       }),
       'VU'
     );
-    expect(event.totalAffectedPopulation).toBe(20);
+    expect(event.totalAffectedPopulation).toBeNull(); // not 20 (4 per building), and not 0
+    expect(event.affectedPopulation).toBeNull();
+    expect(event.totalEconomicDamage).toBe(10); // the loss and the building count are untouched
   });
 
   it('CURRENT: a sector whose loss, exposure and damage are all missing makes no row, same as a known zero', () => {
@@ -159,6 +161,7 @@ describe('TD-021 area totals', () => {
     );
     expect(row.totalEconomicDamage).toBe(10);
     expect(row.totalEvents).toBe(2);
+    expect(row.totalAffectedPopulation).toBe(2); // both events carry a population figure
   });
 
   it('areasHoldingShare ignores non-positive and unknown values (documented: concentration of known loss only)', () => {
@@ -239,5 +242,50 @@ describe('TD-021 scenario results', () => {
     expect(Number(null)).toBe(0);
     expect(Number('')).toBe(0);
     expect(Number.isFinite(Number(null))).toBe(true);
+  });
+});
+
+describe('TD-021B population in aggregates', () => {
+  it('a group where no event has a population figure has none (null), not 0', () => {
+    const events = [
+      { id: 'a', districtId: 'd1', totalEconomicDamage: 10, totalAffectedPopulation: null },
+      { id: 'b', districtId: 'd1', totalEconomicDamage: 5, totalAffectedPopulation: null },
+    ] as never;
+    const [row] = aggregateEventsByLevel(
+      events,
+      'district',
+      [{ id: 'd1', name: 'D1' }] as never,
+      [] as never
+    );
+    expect(row.totalAffectedPopulation).toBeNull();
+    expect(row.totalEconomicDamage).toBe(15);
+  });
+
+  it('known figures are summed and a known zero stays 0; unknown ones add nothing', () => {
+    const events = [
+      { id: 'a', districtId: 'd1', totalEconomicDamage: 1, totalAffectedPopulation: 100 },
+      { id: 'b', districtId: 'd1', totalEconomicDamage: 1, totalAffectedPopulation: null },
+      { id: 'c', districtId: 'd2', totalEconomicDamage: 1, totalAffectedPopulation: 0 },
+    ] as never;
+    const rows = aggregateEventsByLevel(
+      events,
+      'district',
+      [
+        { id: 'd1', name: 'D1' },
+        { id: 'd2', name: 'D2' },
+      ] as never,
+      [] as never
+    );
+    expect(rows.find(r => r.id === 'd1')?.totalAffectedPopulation).toBe(100);
+    expect(rows.find(r => r.id === 'd2')?.totalAffectedPopulation).toBe(0);
+  });
+
+  it('addKnownPopulation', () => {
+    expect(addKnownPopulation(null, null)).toBeNull();
+    expect(addKnownPopulation(null, undefined)).toBeNull();
+    expect(addKnownPopulation(null, 0)).toBe(0);
+    expect(addKnownPopulation(5, null)).toBe(5);
+    expect(addKnownPopulation(5, NaN)).toBe(5);
+    expect(addKnownPopulation(5, 7)).toBe(12);
   });
 });

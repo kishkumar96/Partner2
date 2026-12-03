@@ -1560,7 +1560,7 @@ export default function ExportButtons({
             getHazardName(event.hazardId),
             '',
             event.severity,
-            event.totalAffectedPopulation || 0,
+            event.totalAffectedPopulation ?? '', // blank when the data has no population figure
             event.totalEconomicDamage || 0,
             event.location.lat,
             event.location.lng,

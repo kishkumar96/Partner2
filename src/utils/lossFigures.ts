@@ -272,7 +272,7 @@ export function aggregateSectorRows(rows: readonly object[]): SectorAggregate[] 
  * the first source falls through to the next source (L-22).
  */
 export function pdfHeadlineTotals(args: {
-  events: Array<{ totalAffectedPopulation?: number; totalEconomicDamage?: number }>;
+  events: Array<{ totalAffectedPopulation?: number | null; totalEconomicDamage?: number }>;
   economicDamageData: Array<{ totalLoss?: number }>;
   exposureData: Array<{ buildingCount?: number }>;
   sectorRows: readonly object[];

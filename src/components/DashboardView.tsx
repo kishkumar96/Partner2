@@ -1,5 +1,6 @@
 'use client';
 
+import { addKnownPopulation } from '@/utils/filterUtils';
 import type { AdvisoryReleases } from '@/utils/advisoryReleases';
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import dynamic from 'next/dynamic';
@@ -2732,12 +2733,13 @@ export default function DashboardView({
       (left, right) => (right.totalEconomicDamage || 0) - (left.totalEconomicDamage || 0)
     )[0];
 
-    const exposedPopulation =
+    // null (shown as a dash) when no source has a population figure: never an estimate, never 0
+    const exposedPopulation: number | null =
       csvPopulationTotal > 0
         ? csvPopulationTotal
-        : aggregatedEventData.reduce(
-            (sum, row) => sum + (Number(row.totalAffectedPopulation) || 0),
-            0
+        : aggregatedEventData.reduce<number | null>(
+            (sum, row) => addKnownPopulation(sum, row.totalAffectedPopulation),
+            null
           );
     const estimatedLoss =
       csvLossTotal > 0
@@ -2761,7 +2763,7 @@ export default function DashboardView({
       {
         id: 'headline-population',
         label: 'Exposed population',
-        value: exposedPopulation,
+        value: exposedPopulation ?? '—',
         subtitle: `${COUNTRIES[selectedCountry].name} current view`,
         icon: Users,
         color: 'border-cyan-500/40 text-slate-100',
