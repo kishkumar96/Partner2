@@ -213,8 +213,8 @@ describe('regionalDamageFigures (L-20, corrected in TD-021C; its tab is unreacha
   });
 });
 
-describe('aggregateSectorRows (L-21)', () => {
-  it('sums sectors across regions', () => {
+describe('aggregateSectorRows (L-21, corrected in TD-021C and D)', () => {
+  it('sums known values across regions; a figure no row has is unavailable, not 0', () => {
     const rows = aggregateSectorRows([
       { Sector: 'Health', Region: 'A', Total_Loss: 3, Number_Damaged_Buildings: 1 },
       { Sector: 'Health', Region: 'B', Total_Loss: 4, Number_Damaged_Buildings: 2 },
@@ -222,22 +222,38 @@ describe('aggregateSectorRows (L-21)', () => {
     expect(rows).toEqual([
       {
         Sector: 'Health',
-        Number_Exposed_Buildings: 0,
+        Number_Exposed_Buildings: null,
         Number_Damaged_Buildings: 3,
-        Building_Loss: 0,
+        Building_Loss: null,
         Total_Loss: 7,
       },
     ]);
   });
 
-  it('CURRENT: a missing sector name is merged into a supplied "Unknown"; blank numbers add 0', () => {
+  it('a missing sector is its own key and is not merged into a supplied "Unknown"', () => {
     const rows = aggregateSectorRows([
       { Sector: 'Unknown', Total_Loss: 10 },
       { Sector: '', Total_Loss: 5 },
       { Total_Loss: '' },
     ]);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ Sector: 'Unknown', Total_Loss: 15 });
+    expect(rows.map(r => [r.Sector, r.Total_Loss])).toEqual([
+      ['Unknown', 10],
+      ['(no sector given)', 5],
+    ]);
+  });
+
+  it('an unavailable loss adds nothing, and a sector with none known has none', () => {
+    const rows = aggregateSectorRows([
+      { Sector: 'Health', Total_Loss: '' },
+      { Sector: 'Health', Total_Loss: null },
+      { Sector: 'Education', Total_Loss: 0 },
+    ]);
+    expect(rows.find(r => r.Sector === 'Health')?.Total_Loss).toBeNull();
+    expect(rows.find(r => r.Sector === 'Education')?.Total_Loss).toBe(0);
+  });
+
+  it('a sector name never seen before is kept', () => {
+    expect(aggregateSectorRows([{ Sector: 'Tourism', Total_Loss: 2 }])[0].Sector).toBe('Tourism');
   });
 });
 

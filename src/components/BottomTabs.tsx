@@ -3,6 +3,7 @@
 import { districtImpactRows } from '@/utils/districtImpactRows';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import ScenarioBreakdownTable, { ScenarioBaselineNotice } from './ScenarioBreakdownTable';
+import SectorClassificationNote from './SectorClassificationNote';
 import dynamic from 'next/dynamic';
 import {
   Event,
@@ -867,6 +868,7 @@ export default function BottomTabs({
             dimension="sector"
             rows={scenarioBreakdown.sectors}
             scenario={hazardScenario}
+            scenarioTotalLoss={scenarioRiskSummary?.total_loss}
             onExport={exportToCSV}
           />
         )}
@@ -893,6 +895,12 @@ export default function BottomTabs({
                   reason="No sector breakdown is available for this scenario."
                 />
               )}
+              <SectorClassificationNote
+                rows={filteredSectorEconomicData.map(d => ({
+                  sector: d.sectorId,
+                  loss: d.totalLoss,
+                }))}
+              />
               <div className="flex items-center justify-between px-4 py-2">
                 <div className="text-sm text-slate-400">
                   Economic Damage aggregated by sector. For asset-specific details, see the
@@ -996,6 +1004,7 @@ export default function BottomTabs({
             dimension="asset_type"
             rows={scenarioBreakdown.assetTypes}
             scenario={hazardScenario}
+            scenarioTotalLoss={scenarioRiskSummary?.total_loss}
             onExport={exportToCSV}
           />
         )}

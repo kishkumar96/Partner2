@@ -85,6 +85,7 @@ import {
 } from '@/utils/adminNormalization';
 import AdvancedCharts from './AdvancedCharts';
 import HeroMetric from './HeroMetric';
+import SectorClassificationNote from './SectorClassificationNote';
 import TopInsightsCards, { createDistrictInsights } from './TopInsightsCards';
 import RankedDistrictsChart from './RankedDistrictsChart';
 import { SECTOR_COLORS, UI_COLORS } from '@/theme/colors';
@@ -972,6 +973,12 @@ export default function SummaryPanel({
                   </svg>
                   Sector Distribution
                 </h3>
+                <SectorClassificationNote
+                  rows={(filteredImpactBySector ?? []).map((s: any) => ({
+                    sector: s.Sector,
+                    loss: s.Total_Loss,
+                  }))}
+                />
                 <div className="space-y-3">
                   {/* Exposure by Sector */}
                   {exposureDoughnutData && (

@@ -1,10 +1,24 @@
 import { sectorLabel, sortSectorsUnclassifiedLast } from '@/utils/sectorDisplay';
 
 describe('sectorDisplay', () => {
-  it('names the model’s Unknown sector, and a missing one, as Unclassified', () => {
+  it('names the model’s Unknown sector Unclassified, and a missing one differently (TD-021D)', () => {
     expect(sectorLabel('Unknown')).toBe('Unclassified');
-    expect(sectorLabel('')).toBe('Unclassified');
+    expect(sectorLabel('')).toBe('No sector given');
+    expect(sectorLabel(null)).toBe('No sector given');
     expect(sectorLabel('Residential')).toBe('Residential');
+    expect(sectorLabel('Tourism')).toBe('Tourism'); // a name never seen before is kept
+  });
+
+  it('lists a missing-sector row after the real sectors too', () => {
+    const sorted = sortSectorsUnclassifiedLast(
+      [
+        { s: undefined, v: 99 },
+        { s: 'Health', v: 1 },
+      ],
+      r => r.s,
+      r => r.v
+    );
+    expect(sorted.map(r => r.s)).toEqual(['Health', undefined]);
   });
 
   it('keeps unclassified loss, after the real sectors, so the parts add up to the total', () => {

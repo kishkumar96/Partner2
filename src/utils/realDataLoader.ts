@@ -816,17 +816,16 @@ export function convertRegionalImpactsBySectorToEvents(
   const cycloneConfig = COUNTRY_CYCLONE_CONFIG[countryCode] ?? COUNTRY_CYCLONE_CONFIG.VU;
   const cycloneLabel = cycloneConfig.eventName.replace(/^Tropical\s+/i, '');
 
-  const sectors = [
-    'Education',
-    'Infrastructure',
-    'Productive',
-    'Public',
-    'Residential',
-    'Health',
-    'Emergency management',
-    'Other',
-    'Unknown',
-  ];
+  // Every sector the file names, in the order it first appears: a name this code has never seen is kept,
+  // not dropped (TD-021D). "Unknown" is a sector like any other here (the model's own classification).
+  const sectors: string[] = [];
+  const sectorColumn = /^Sector\.(.+)\.(Loss|Number_Exposed_Buildings|Number_Damaged_Buildings)$/;
+  for (const feature of geojson.features) {
+    for (const key of Object.keys(feature?.properties ?? {})) {
+      const name = sectorColumn.exec(key)?.[1];
+      if (name && !sectors.includes(name)) sectors.push(name);
+    }
+  }
   const events: Event[] = [];
 
   geojson.features.forEach((feature: any, regionIndex: number) => {
@@ -845,12 +844,14 @@ export function convertRegionalImpactsBySectorToEvents(
       const sectorExposedKey = `Sector.${sector}.Number_Exposed_Buildings`;
       const sectorDamagedKey = `Sector.${sector}.Number_Damaged_Buildings`;
 
-      const loss = Number(props[sectorLossKey]) || 0;
-      const exposedBuildings = Number(props[sectorExposedKey]) || 0;
-      const damagedBuildings = Number(props[sectorDamagedKey]) || 0;
+      // null when the file has no figure; never 0 for unavailable (TD-021C)
+      const lossKnown = knownOrNull(props[sectorLossKey]);
+      const exposedKnown = knownOrNull(props[sectorExposedKey]);
+      const damagedKnown = knownOrNull(props[sectorDamagedKey]);
+      const loss = lossKnown ?? 0;
 
       // Only create event if there's actual damage or exposure
-      if (loss > 0 || exposedBuildings > 0 || damagedBuildings > 0) {
+      if ((lossKnown ?? 0) > 0 || (exposedKnown ?? 0) > 0 || (damagedKnown ?? 0) > 0) {
         // Calculate severity based on loss amount
         let severity: 'low' | 'medium' | 'high' | 'critical' = 'low';
         if (loss > 1000000) severity = 'critical';
@@ -876,9 +877,9 @@ export function convertRegionalImpactsBySectorToEvents(
           // The sector map carries no population. It is not estimated from building counts (the old
           // 4 people per exposed building was an unapproved assumption, not model output): unavailable.
           affectedPopulation: null,
-          economicDamage: loss,
+          economicDamage: lossKnown,
           totalAffectedPopulation: null,
-          totalEconomicDamage: loss,
+          totalEconomicDamage: lossKnown,
           affectedRegions: 1,
           countryCode,
         } as Event);
@@ -2038,7 +2039,8 @@ export interface HazardScenarioBreakdownRow {
   name: string;
   /** Asset-type rows: the sector the asset type belongs to; '' for sector rows */
   sector: string;
-  totalLoss: number;
+  /** null when the row has no usable loss (never 0 for unavailable) */
+  totalLoss: number | null;
   /** Asset-type rows only */
   exposedCount: number | null;
   exposedValue: number | null;
@@ -2066,7 +2068,7 @@ export async function fetchHazardScenarioBreakdown(
     const toRow = (row: Record<string, unknown>): HazardScenarioBreakdownRow => ({
       name: typeof row.name === 'string' ? row.name : 'Unknown',
       sector: typeof row.sector === 'string' ? row.sector : '',
-      totalLoss: toNumber(row.total_loss) ?? 0,
+      totalLoss: knownOrNull(row.total_loss),
       exposedCount: toNumber(row.exposed_count),
       exposedValue: toNumber(row.exposed_value),
       averageInundationDepth: toNumber(row.average_inundation_depth),
@@ -2106,7 +2108,7 @@ export async function fetchHazardScenarioBreakdown(
       return null;
     }
     const byLoss = (a: HazardScenarioBreakdownRow, b: HazardScenarioBreakdownRow) =>
-      b.totalLoss - a.totalLoss || a.name.localeCompare(b.name);
+      (b.totalLoss ?? -1) - (a.totalLoss ?? -1) || a.name.localeCompare(b.name);
     return { sectors: sectors.sort(byLoss), assetTypes: assetTypes.sort(byLoss) };
   } catch {
     return null;

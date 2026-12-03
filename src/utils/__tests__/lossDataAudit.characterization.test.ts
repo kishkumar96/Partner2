@@ -152,12 +152,47 @@ describe('TD-021 sector conversion', () => {
     expect(rows).toEqual([]);
   });
 
-  it('CURRENT: a sector name outside the hard-coded list is not read at all (its loss is dropped)', () => {
+  it('a sector name this code has never seen is kept, with its loss (TD-021D)', () => {
     const rows = convertRegionalImpactsBySectorToEvents(
-      fc({ Region: 'A', ID: 'a', 'Sector.Tourism.Loss': 1_000_000 }),
+      fc({
+        Region: 'A',
+        ID: 'a',
+        'Sector.Tourism.Loss': 1_000_000,
+        'Sector.Unknown.Loss': 5_000_000,
+        'Sector.Health.Loss': 0,
+      }),
       'VU'
     );
-    expect(rows).toEqual([]);
+    expect(rows.map(r => [r.sectorId, r.totalEconomicDamage])).toEqual([
+      ['Tourism', 1_000_000],
+      ['Unknown', 5_000_000], // the model's own Unknown classification is kept, not dropped
+    ]); // a sector with a known zero loss and nothing else makes no event
+  });
+
+  it('a sector with a known loss and an unavailable exposure keeps the loss', () => {
+    const [event] = convertRegionalImpactsBySectorToEvents(
+      fc({
+        Region: 'A',
+        ID: 'a',
+        'Sector.Health.Loss': 10,
+        'Sector.Health.Number_Exposed_Buildings': '',
+      }),
+      'VU'
+    );
+    expect(event.totalEconomicDamage).toBe(10);
+  });
+
+  it('a sector with an unavailable loss but a known exposure has no loss figure, not $0', () => {
+    const [event] = convertRegionalImpactsBySectorToEvents(
+      fc({
+        Region: 'A',
+        ID: 'a',
+        'Sector.Health.Loss': null,
+        'Sector.Health.Number_Exposed_Buildings': 5,
+      }),
+      'VU'
+    );
+    expect(event.totalEconomicDamage).toBeNull();
   });
 });
 

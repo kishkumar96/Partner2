@@ -6,6 +6,7 @@
  * next source). They are pinned by the "CURRENT:" tests in `__tests__/lossFigures.characterization.test.ts`
  * and are changed deliberately in TD-021A to F, not here. docs/LOSS_DAMAGE_AUDIT.md lists each finding.
  */
+import { sectorKey } from '@/utils/sectorLoss';
 import {
   isKnown,
   lossReason,
@@ -225,33 +226,43 @@ export function regionalDamageFigures(source: object): RegionalDamageFigures {
 
 export interface SectorAggregate {
   Sector: string;
-  Number_Exposed_Buildings: number;
-  Number_Damaged_Buildings: number;
-  Building_Loss: number;
-  Total_Loss: number;
+  /** Each figure is the sum of the known values, null when none is known (never 0 for unavailable) */
+  Number_Exposed_Buildings: number | null;
+  Number_Damaged_Buildings: number | null;
+  Building_Loss: number | null;
+  Total_Loss: number | null;
 }
 
-/** Sector rows summed across regions; a missing sector name becomes "Unknown", missing numbers 0 (L-21) */
+/**
+ * Sector rows summed across regions. A supplied "Unknown" and a row with no sector are different keys and
+ * stay separate (TD-021D); a sector name never seen before is kept. Unavailable numbers add nothing and a
+ * sector with none known has none (TD-021C).
+ */
 export function aggregateSectorRows(rows: readonly object[]): SectorAggregate[] {
-  const bySector = new Map<string, SectorAggregate>();
+  const bySector = new Map<string, Record<string, unknown[]>>();
   (rows as readonly Row[]).forEach(row => {
-    const sector = (row.Sector as string) || 'Unknown';
+    const sector = sectorKey(row.Sector);
     if (!bySector.has(sector)) {
       bySector.set(sector, {
-        Sector: sector,
-        Number_Exposed_Buildings: 0,
-        Number_Damaged_Buildings: 0,
-        Building_Loss: 0,
-        Total_Loss: 0,
+        Number_Exposed_Buildings: [],
+        Number_Damaged_Buildings: [],
+        Building_Loss: [],
+        Total_Loss: [],
       });
     }
-    const aggregate = bySector.get(sector)!;
-    aggregate.Number_Exposed_Buildings += Number(row.Number_Exposed_Buildings) || 0;
-    aggregate.Number_Damaged_Buildings += Number(row.Number_Damaged_Buildings) || 0;
-    aggregate.Building_Loss += Number(row.Building_Loss) || 0;
-    aggregate.Total_Loss += Number(row.Total_Loss) || 0;
+    const parts = bySector.get(sector)!;
+    parts.Number_Exposed_Buildings.push(row.Number_Exposed_Buildings);
+    parts.Number_Damaged_Buildings.push(row.Number_Damaged_Buildings);
+    parts.Building_Loss.push(row.Building_Loss);
+    parts.Total_Loss.push(row.Total_Loss);
   });
-  return Array.from(bySector.values());
+  return Array.from(bySector.entries()).map(([Sector, parts]) => ({
+    Sector,
+    Number_Exposed_Buildings: knownSum(parts.Number_Exposed_Buildings),
+    Number_Damaged_Buildings: knownSum(parts.Number_Damaged_Buildings),
+    Building_Loss: knownSum(parts.Building_Loss),
+    Total_Loss: knownSum(parts.Total_Loss),
+  }));
 }
 
 /** The sum of the known values, or null when none is known (never 0 for "nothing known") */
