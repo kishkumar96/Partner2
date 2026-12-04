@@ -2,7 +2,11 @@
 
 import {
   csvCells,
+  coverageOf,
+  partialLabel,
+  totalRowLabel,
   isAssetRecord,
+  oneViewOfLoss,
   lossSourceNote,
   knownNumber,
   knownTotal,
@@ -659,19 +663,25 @@ export default function ExportButtons({
 
       const keyFigures = [
         {
-          label: 'People Affected',
+          label: partialLabel(
+            'People Affected',
+            coverageOf(ns, 'Population_Exposed_To_Any_Hazard')
+          ),
           value: pdfFigure(totalAffectedPop, integerFormatter.format),
         },
         {
-          label: 'Buildings Damaged',
+          label: partialLabel('Buildings Damaged', coverageOf(ns, 'Damaged_Buildings')),
           value: pdfFigure(damagedBuildings, integerFormatter.format),
         },
         {
-          label: 'Buildings Exposed',
+          label: partialLabel(
+            'Buildings Exposed',
+            coverageOf(ns, 'Buildings_Exposed_To_Any_Hazard')
+          ),
           value: pdfFigure(exposedBuildings, integerFormatter.format),
         },
         {
-          label: 'Total Economic Damage',
+          label: partialLabel('Total Economic Damage', coverageOf(ns, 'Total_Loss')),
           value: pdfFigure(totalLoss, formatCompactUsd),
         },
         {
@@ -695,6 +705,11 @@ export default function ExportButtons({
           totalLoss,
           formatInteger: integerFormatter.format,
           formatUsd: formatCompactUsd,
+          partial: {
+            people: coverageOf(ns, 'Population_Exposed_To_Any_Hazard'),
+            damaged: coverageOf(ns, 'Damaged_Buildings'),
+            loss: coverageOf(ns, 'Total_Loss'),
+          },
         }) +
         `This Situation Report was generated from the Pacific Disaster Impact & Exposure (PDIE) ` +
         `Dashboard using satellite-derived and modelled hazard and exposure data provided by SPC.`;
@@ -906,7 +921,8 @@ export default function ExportButtons({
         sectorTotalsById.set(exp.sectorId, existing);
       });
 
-      economicDamageData.forEach(damage => {
+      // One view only: the asset records are the same loss again and would double the sector rows
+      oneViewOfLoss(economicDamageData).forEach(damage => {
         const existing = sectorTotalsById.get(damage.sectorId) ?? {
           exposedBuildings: 0,
           damagedBuildings: 0,
@@ -1453,7 +1469,7 @@ export default function ExportButtons({
         doc.setFontSize(7);
         doc.setFont('helvetica', 'bold');
         doc.setTextColor(...OCHA_DARK);
-        doc.text('TOTAL', TCOL_X[0] + CELL_PAD_X, y);
+        doc.text(totalRowLabel(sectorRows), TCOL_X[0] + CELL_PAD_X, y);
         doc.text(pdfFigure(totalSectorLoss, formatUsd), TCOL_X[4] + CELL_PAD_X, y);
         y += ROW_H + -2;
       }

@@ -159,10 +159,10 @@ function lossCoverageOf(rows: readonly Row[], field = 'Total_Loss'): string | un
 }
 
 /** "5 of 6" for a field of a national row built from regional rows that had a figure for some only */
-function coverageOf(row: Row | undefined, field: string): string | undefined {
-  const gap = (row?.Data_Gaps as Record<string, { known: number; of: number }> | undefined)?.[
-    field
-  ];
+export function coverageOf(row: object | undefined, field: string): string | undefined {
+  const gap = (
+    (row as Row | undefined)?.Data_Gaps as Record<string, { known: number; of: number }> | undefined
+  )?.[field];
   return gap ? `${gap.known} of ${gap.of}` : undefined;
 }
 
@@ -287,6 +287,8 @@ export function situationNarrative(args: {
   totalLoss: number | null;
   formatInteger: (value: number) => string;
   formatUsd: (value: number) => string;
+  /** "5 of 6" where a figure adds only the areas that have one */
+  partial?: { people?: string; damaged?: string; loss?: string };
 }): string {
   const { totalAffectedPop, damagedBuildings, exposedBuildings, totalLoss } = args;
   const damaging = (totalLoss ?? 0) > 0 || (damagedBuildings ?? 0) > 0;
@@ -295,16 +297,20 @@ export function situationNarrative(args: {
       ? `${args.eventName} impacted ${args.country}, with modelled damage across the areas assessed. `
       : `This report summarises the modelled impacts of ${args.eventName} in ${args.country}. `) +
     (totalAffectedPop !== null && totalAffectedPop > 0
-      ? `Approximately ${args.formatInteger(totalAffectedPop)} people were exposed to hazard impacts. `
+      ? args.partial?.people
+        ? `At least ${args.formatInteger(totalAffectedPop)} people were exposed to hazard impacts (figures for ${args.partial.people} areas only). `
+        : `Approximately ${args.formatInteger(totalAffectedPop)} people were exposed to hazard impacts. `
       : '') +
     (damagedBuildings !== null && damagedBuildings > 0
-      ? `${args.formatInteger(damagedBuildings)} buildings were damaged` +
+      ? `${args.partial?.damaged ? 'At least ' : ''}${args.formatInteger(damagedBuildings)} buildings were damaged` +
         (exposedBuildings !== null
           ? ` out of ${args.formatInteger(exposedBuildings)} in the exposed area. `
           : '. ')
       : '') +
     (totalLoss !== null && totalLoss > 0
-      ? `Total estimated economic losses amount to ${args.formatUsd(totalLoss)}. `
+      ? args.partial?.loss
+        ? `Estimated economic losses are at least ${args.formatUsd(totalLoss)} (figures for ${args.partial.loss} areas only). `
+        : `Total estimated economic losses amount to ${args.formatUsd(totalLoss)}. `
       : '')
   );
 }
@@ -353,4 +359,15 @@ export function lossSourceNote(
     return names.length > 0 ? [`${names.join(', ')} ${origins[origin]}`] : [];
   });
   return parts.length > 0 ? `Loss table sources: ${parts.join('; ')}.` : null;
+}
+
+/** "Total (partial: 5 of 6)": a figure that adds only some areas is never labelled as the whole */
+export function partialLabel(label: string, coverage: string | undefined): string {
+  return coverage ? `${label} (partial: ${coverage})` : label;
+}
+
+/** The sector table's total row: it adds only the rows that have a loss figure */
+export function totalRowLabel(rows: ReadonlyArray<{ Total_Loss?: unknown }>): string {
+  const known = rows.filter(row => readLoss(row.Total_Loss).status === 'known').length;
+  return known < rows.length ? `PARTIAL TOTAL (${known} of ${rows.length})` : 'TOTAL';
 }

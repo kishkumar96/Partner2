@@ -1,6 +1,6 @@
 'use client';
 
-import { knownNumber, knownTotal, pdfFigure } from '@/utils/lossFigures';
+import { knownNumber, knownTotal, pdfFigure, totalRowLabel } from '@/utils/lossFigures';
 import { useEffect, forwardRef } from 'react';
 import { X, Download, RefreshCw } from 'lucide-react';
 import {
@@ -810,7 +810,7 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
                               borderTop: '0.35mm solid rgb(98, 211, 241)',
                             }}
                           >
-                            TOTAL
+                            {totalRowLabel(sectorRows)}
                           </td>
                           <td
                             style={{

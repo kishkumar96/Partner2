@@ -13,6 +13,8 @@ import {
   formatSummaryPercent,
   knownTotal,
   oneViewOfLoss,
+  partialLabel,
+  totalRowLabel,
   pdfFigure,
   pdfHeadlineTotals,
   situationNarrative,
@@ -430,5 +432,30 @@ describe('one view of the loss (found in the browser review: the export held it 
   it('uses the asset records when there is no sector record', () => {
     expect(oneViewOfLoss(records.slice(2))).toHaveLength(2);
     expect(oneViewOfLoss(records).map(r => r.id)).toEqual(['damage-sector-0', 'damage-sector-1']);
+  });
+});
+
+describe('partial figures in the report (found with an incomplete-data PDF)', () => {
+  it('labels, total rows and sentences say when a figure adds only some', () => {
+    expect(partialLabel('Total Economic Damage', '5 of 6')).toBe(
+      'Total Economic Damage (partial: 5 of 6)'
+    );
+    expect(partialLabel('Total Economic Damage', undefined)).toBe('Total Economic Damage');
+    expect(totalRowLabel([{ Total_Loss: 1 }, { Total_Loss: '' }])).toBe('PARTIAL TOTAL (1 of 2)');
+    expect(totalRowLabel([{ Total_Loss: 0 }])).toBe('TOTAL');
+    const text = situationNarrative({
+      eventName: 'E',
+      country: 'C',
+      totalAffectedPop: 10,
+      damagedBuildings: 2,
+      exposedBuildings: null,
+      totalLoss: 5,
+      formatInteger: String,
+      formatUsd: n => `$${n}`,
+      partial: { people: '5 of 6', loss: '5 of 6' },
+    });
+    expect(text).toMatch(/At least 10 people .* \(figures for 5 of 6 areas only\)/);
+    expect(text).toMatch(/losses are at least \$5 \(figures for 5 of 6 areas only\)/);
+    expect(text).not.toMatch(/Total estimated economic losses amount to/);
   });
 });
