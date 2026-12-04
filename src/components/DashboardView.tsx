@@ -2410,7 +2410,10 @@ export default function DashboardView({
   > | null>(null);
 
   // Which selection the figures held belong to: they lag a change of scenario while loading
-  const [riskSummaryFor, setRiskSummaryFor] = useState<HazardScenarioSelection | null>(null);
+  const [riskSummaryFor, setRiskSummaryFor] = useState<{
+    country: string;
+    scenario: HazardScenarioSelection;
+  } | null>(null);
 
   useEffect(() => {
     if (!effectiveHazardScenario) {
@@ -2423,13 +2426,13 @@ export default function DashboardView({
       .then(summary => {
         if (!controller.signal.aborted) {
           setHazardScenarioRiskSummary(summary);
-          setRiskSummaryFor(effectiveHazardScenario);
+          setRiskSummaryFor({ country: selectedCountry, scenario: effectiveHazardScenario });
         }
       })
       .catch(() => {
         if (!controller.signal.aborted) {
           setHazardScenarioRiskSummary(null);
-          setRiskSummaryFor(effectiveHazardScenario);
+          setRiskSummaryFor({ country: selectedCountry, scenario: effectiveHazardScenario });
         }
       });
 
@@ -3630,8 +3633,10 @@ export default function DashboardView({
                     isPlanningMode && effectiveHazardScenario
                       ? {
                           scenario: effectiveHazardScenario,
+                          floodLayerOn: inundationLayerOn,
                           ready:
-                            riskSummaryFor === effectiveHazardScenario &&
+                            riskSummaryFor?.scenario === effectiveHazardScenario &&
+                            riskSummaryFor.country === selectedCountry &&
                             (hazardScenarioRiskSummaryId === null ||
                               breakdownFor === hazardScenarioRiskSummaryId),
                           riskSummary: hazardScenarioRiskSummary,

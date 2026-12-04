@@ -31,6 +31,7 @@ import { logger } from '@/utils/logger';
 import { HazardScenarioSelection, describeHazardScenario } from '@/data/realThreddsLayers';
 import PDFPreviewModal, { PDFTemplate } from './PDFPreviewModal';
 import { depthLegendItems } from '@/utils/mapExport';
+import { mapShowsScenario, scenarioCsvRows } from '@/utils/scenarioExport';
 import ScenarioPDFTemplate from './ScenarioPDFTemplate';
 import { buildScenarioReport, type ScenarioReport } from '@/utils/scenarioReport';
 import type { HazardScenarioBreakdown } from '@/utils/realDataLoader';
@@ -179,6 +180,8 @@ interface ExportButtonsProps {
   /** In Scenarios and Historical Events: the PDF is this scenario's report, not the event's */
   scenarioReport?: {
     scenario: HazardScenarioSelection;
+    /** Whether the flood layer is switched on */
+    floodLayerOn: boolean;
     /** False while the figures on screen are still those of the previous selection */
     ready: boolean;
     riskSummary: Record<string, unknown> | null;
@@ -259,6 +262,7 @@ export default function ExportButtons({
   const [scenarioPreview, setScenarioPreview] = useState<{
     report: ScenarioReport;
     mapImageUrl?: string;
+    mapNote?: string;
     legend: Array<{ label: string; color: string }>;
   } | null>(null);
   const pdfExportInFlightRef = useRef(false);
@@ -571,12 +575,32 @@ export default function ExportButtons({
   };
 
   // ─── Open PDF Preview Modal ────────────────────────────────────────────────
+  // The selection on screen now, to catch a change made while an export was being drawn
+  const latestScenarioRef = useRef(scenarioReport?.scenario);
+  useEffect(() => {
+    latestScenarioRef.current = scenarioReport?.scenario;
+  }, [scenarioReport?.scenario]);
+
+  const refuseExport = (message: string) => {
+    setExportError(message);
+    setTimeout(() => setExportError(null), 5000);
+  };
+  const STILL_LOADING = 'The figures for this scenario are still loading. Try again in a moment.';
+
   // ─── Flood scenario report ─────────────────────────────────────────────────
   const openScenarioPreview = async () => {
     if (!scenarioReport || pdfExportInFlightRef.current) return;
     if (!scenarioReport.ready) {
-      setExportError('The figures for this scenario are still loading. Try again in a moment.');
-      setTimeout(() => setExportError(null), 5000);
+      refuseExport(STILL_LOADING);
+      return;
+    }
+    const { scenario, floodLayerOn } = scenarioReport;
+    const map = mapInstance as unknown as Parameters<typeof mapShowsScenario>[0] | null | undefined;
+    const withMap = includeMapInPdf && !!map;
+    const mapNotReady =
+      'The map is not showing this scenario yet. Try again in a moment, or switch off the flood layer.';
+    if (withMap && floodLayerOn && !mapShowsScenario(map, scenario)) {
+      refuseExport(mapNotReady);
       return;
     }
     pdfExportInFlightRef.current = true;
@@ -585,17 +609,21 @@ export default function ExportButtons({
       setExportError(null);
       let mapImageUrl: string | undefined;
       let legend: Array<{ label: string; color: string }> = [];
-      if (includeMapInPdf && mapInstance) {
+      if (withMap) {
         try {
-          mapImageUrl = (await captureMapCanvas(mapInstance))?.toDataURL('image/png');
-          // no key for a hidden layer, or for the server's fallback tiles and their other colours
-          if (
-            showsScenarioDepths(mapInstance as unknown as Parameters<typeof showsScenarioDepths>[0])
-          ) {
-            legend = depthLegendItems();
-          }
+          mapImageUrl = (await captureMapCanvas(mapInstance!))?.toDataURL('image/png');
+          if (floodLayerOn) legend = depthLegendItems();
         } catch (error) {
           logger.warn('Map capture skipped for the scenario report:', error);
+        }
+        // the selection or the map may have moved on during the capture
+        if (latestScenarioRef.current !== scenario) {
+          refuseExport(STILL_LOADING);
+          return;
+        }
+        if (floodLayerOn && !mapShowsScenario(map, scenario)) {
+          refuseExport(mapNotReady);
+          return;
         }
       }
       setScenarioPreview({
@@ -605,12 +633,16 @@ export default function ExportButtons({
           generatedAt: new Date(),
         }),
         mapImageUrl,
+        mapNote: !mapImageUrl
+          ? 'No map is included in this report.'
+          : floodLayerOn
+            ? undefined
+            : 'The flood layer was switched off: this map does not show flood depths.',
         legend,
       });
     } catch (error) {
       logger.error('Failed to build the scenario report:', error);
-      setExportError('Failed to build the scenario report. Please try again.');
-      setTimeout(() => setExportError(null), 5000);
+      refuseExport('Failed to build the scenario report. Please try again.');
     } finally {
       setIsExportingPDF(false);
       pdfExportInFlightRef.current = false;
@@ -623,7 +655,7 @@ export default function ExportButtons({
     try {
       const done = await downloadPDFFromPreview(
         scenarioTemplateRef,
-        `Flood-Scenario-Report-${safeCountry}-${new Date().toISOString().split('T')[0]}.pdf`
+        `${scenarioPreview?.report.title.replace(/ /g, '-') ?? 'Hazard-Report'}-${safeCountry}-${new Date().toISOString().split('T')[0]}.pdf`
       );
       if (!done) {
         setExportError('Failed to download the scenario report. Please try again.');
@@ -1648,11 +1680,31 @@ export default function ExportButtons({
       return;
     }
     if (csvExportInFlightRef.current) return;
+    // In Scenarios and Historical Events the data is the selection's, not the event's
+    if (scenarioReport && !scenarioReport.ready) {
+      refuseExport(STILL_LOADING);
+      return;
+    }
     csvExportInFlightRef.current = true;
     setIsExportingCSV(true);
     try {
       setExportError(null);
       const { saveAs } = await import('file-saver');
+
+      if (scenarioReport) {
+        const csv = scenarioCsvRows({
+          countryName: countryName ?? fullCountryName ?? 'Country',
+          ...scenarioReport,
+          exportedAt: new Date().toISOString(),
+        })
+          .map(row => row.map(cell => toCsvCell(cell as string)).join(','))
+          .join('\n');
+        saveAs(
+          new Blob([csv], { type: 'text/csv;charset=utf-8' }),
+          `hazard-scenario-${(countryCode ?? 'country').toLowerCase()}-${scenarioReport.scenario.product}.csv`
+        );
+        return;
+      }
 
       if (forecastExposure) {
         const forecastRows = forecastCsvRows(forecastExposure, {
@@ -1939,7 +1991,9 @@ export default function ExportButtons({
                         ? 'Not available for a forecast'
                         : isForecastBrief
                           ? 'Two-page exposure brief'
-                          : 'Damage and loss report'}
+                          : scenarioReport
+                            ? 'Scenario impact report'
+                            : 'Damage and loss report'}
                     </span>
                   </span>
                 </button>
@@ -2073,13 +2127,14 @@ export default function ExportButtons({
           isOpen
           onClose={() => setScenarioPreview(null)}
           onDownload={downloadScenarioReport}
-          title="Flood Scenario Report Preview"
+          title={`${scenarioPreview.report.title} Preview`}
           isGenerating={isExportingPDF}
         >
           <ScenarioPDFTemplate
             ref={scenarioTemplateRef}
             report={scenarioPreview.report}
             mapImageUrl={scenarioPreview.mapImageUrl}
+            mapNote={scenarioPreview.mapNote}
             legend={scenarioPreview.legend}
             credits={scenarioReport?.credits ?? ''}
           />
