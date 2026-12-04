@@ -437,9 +437,7 @@ describe('one view of the loss (found in the browser review: the export held it 
 
 describe('partial figures in the report (found with an incomplete-data PDF)', () => {
   it('labels, total rows and sentences say when a figure adds only some', () => {
-    expect(partialLabel('Total Economic Damage', '5 of 6')).toBe(
-      'Total Economic Damage (partial: 5 of 6)'
-    );
+    expect(partialLabel('Total Economic Damage', '5 of 6')).toBe('Damage (partial)');
     expect(partialLabel('Total Economic Damage', undefined)).toBe('Total Economic Damage');
     expect(totalRowLabel([{ Total_Loss: 1 }, { Total_Loss: '' }])).toBe('PARTIAL TOTAL (1 of 2)');
     expect(totalRowLabel([{ Total_Loss: 0 }])).toBe('TOTAL');

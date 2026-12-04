@@ -361,9 +361,19 @@ export function lossSourceNote(
   return parts.length > 0 ? `Loss table sources: ${parts.join('; ')}.` : null;
 }
 
-/** "Total (partial: 5 of 6)": a figure that adds only some areas is never labelled as the whole */
+/**
+ * A report tile's label. The tiles hold one short line, so a partial figure is named with a short label and
+ * the "6 of 7 areas" is said in the overview sentence beside it.
+ */
+const SHORT_TILE_LABELS: Record<string, string> = {
+  'People Affected': 'People',
+  'Total Economic Damage': 'Damage',
+  'Buildings Damaged': 'Damaged',
+  'Buildings Exposed': 'Exposed',
+};
+
 export function partialLabel(label: string, coverage: string | undefined): string {
-  return coverage ? `${label} (partial: ${coverage})` : label;
+  return coverage ? `${SHORT_TILE_LABELS[label] ?? label} (partial)` : label;
 }
 
 /** The sector table's total row: it adds only the rows that have a loss figure */
