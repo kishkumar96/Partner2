@@ -5,10 +5,10 @@
  * relied on (`getBeforeLayerId` in layerOrder.ts is only where a layer starts). This puts them right
  * after every style change. From the bottom up:
  *
- *   basemap shapes, EEZ and districts (left where they are)
- *   area shading < flood depth < cyclone tracks and zones < damaged roads < damaged buildings
+ *   basemap shapes and districts (left where they are)
+ *   EEZ lines < area shading < flood depth < cyclone tracks and zones < damaged roads < damaged buildings
  *   basemap place and water names
- *   clusters, facilities, priority outlines, track markers, selection highlights
+ *   EEZ names, clusters, facilities, priority outlines, track markers, selection highlights
  *
  * A layer not named here is left alone.
  */
@@ -37,7 +37,13 @@ const RULES: Rule[] = [
   { match: /^forecast-priority-hit$/, rank: 132 },
   { match: /^highlight-/, rank: 140 },
 
+  // names of maritime zones: with the other names, and gone by zoom 7
+  { match: /^pacific-eez-labels/, rank: 105 },
+
   // under the labels
+  // context only, so under every data layer; ranked because they can load after the data
+  { match: /^pacific-eez-outline$/, rank: 1 },
+  { match: /^pacific-eez-selected$/, rank: 2 },
   { match: /^regional-impacts-(extrusion|fill)$/, rank: 10 },
   { match: /^regional-impacts-line$/, rank: 11 },
   { match: /^intensity-heatmap$/, rank: 12 },

@@ -83,9 +83,20 @@ describe('enforceLayerStack', () => {
     ]);
   });
 
+  it('puts maritime boundaries that load after the data back under it', () => {
+    const { map, ids } = fakeMap([
+      ...basemap,
+      ...added('regional-impacts-fill', 'pacific-eez-outline', 'forecast-facilities'),
+    ]);
+    enforceLayerStack(map);
+    expect(ids().indexOf('pacific-eez-outline')).toBeLessThan(
+      ids().indexOf('regional-impacts-fill')
+    );
+  });
+
   it('ranks only the dashboard layers it knows', () => {
     expect(stackRank('place_town')).toBeUndefined();
-    expect(stackRank('pacific-eez-outline')).toBeUndefined();
+    expect(stackRank('districts-fill')).toBeUndefined();
     expect(stackRank('cyclone-tracks-layer-real-points')).toBeGreaterThan(
       stackRank('cyclone-tracks-layer-real')!
     );
