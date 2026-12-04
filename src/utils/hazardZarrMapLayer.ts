@@ -159,6 +159,20 @@ export function hazardZarrLayersOn(
   return [...(placed.get(map) ?? [])].map(([layerId, scenario]) => ({ layerId, scenario }));
 }
 
+/**
+ * Whether the map is showing depths drawn here, in the ramp's colours. False for the server's fallback
+ * tiles, which have other colours and must not be given this legend.
+ */
+export function showsScenarioDepths(map: {
+  getLayer(id: string): unknown;
+  getLayoutProperty(layerId: string, name: string): unknown;
+}): boolean {
+  return hazardZarrLayersOn(map).some(
+    ({ layerId }) =>
+      Boolean(map.getLayer(layerId)) && map.getLayoutProperty(layerId, 'visibility') !== 'none'
+  );
+}
+
 /** One load at a time per layer on a map, however many times the map's layers are reconciled. */
 const inFlight = new WeakMap<object, Set<string>>();
 

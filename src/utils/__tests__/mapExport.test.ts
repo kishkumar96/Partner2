@@ -1,5 +1,6 @@
 import {
   basemapCredit,
+  depthLegendItems,
   drawExportFooter,
   exportPixelRatio,
   exportStamp,
@@ -12,6 +13,7 @@ import {
   type FooterText,
 } from '../mapExport';
 import { BASEMAP_STYLES } from '../basemaps';
+import { depthRgb } from '../hazardZarr';
 
 const at = new Date(Date.UTC(2026, 10, 19, 6, 30, 45));
 
@@ -238,5 +240,15 @@ describe('the footer', () => {
     // Lines are placed below the map's bottom edge
     const ys = calls.filter(c => c.startsWith('text')).map(c => Number(c.split(',').pop()));
     ys.forEach(y => expect(y).toBeGreaterThan(800));
+  });
+});
+
+describe('depthLegendItems', () => {
+  it('lists each metre in the colour the flood picture is painted with', () => {
+    const items = depthLegendItems();
+    expect(items.map(item => item.label)).toEqual(['0 m', '1 m', '2 m', '3 m', '4 m', '5+ m']);
+    items.forEach((item, metres) => {
+      expect(item.color).toBe(`rgb(${depthRgb(metres).join(', ')})`);
+    });
   });
 });

@@ -113,6 +113,8 @@ interface PDFTemplateProps {
   fullCountryName: string;
   cycloneEventName: string;
   mapImageUrl?: string;
+  /** The scenario the map shows and its depth colours; the captured map carries neither */
+  mapKey?: { caption: string; legend: Array<{ label: string; color: string }> };
   /** Where the loss tables came from */
   sourceNote?: string;
   keyFigures: Array<{
@@ -143,6 +145,7 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
       cycloneEventName,
       sourceNote,
       mapImageUrl,
+      mapKey,
       keyFigures,
       impactBySector,
       nationalSummary,
@@ -305,7 +308,8 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
                 <div
                   style={{
                     width: '100%',
-                    height: `${PDF_TEMPLATE_CONFIG.map.imageHeightMm}mm`,
+                    // the key's two lines come out of the picture, so the slot keeps its size
+                    height: `${PDF_TEMPLATE_CONFIG.map.imageHeightMm - (mapKey ? 8 : 0)}mm`,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -336,6 +340,37 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
                 >
                   {PDF_TEMPLATE_CONFIG.map.captionText}
                 </div>
+                {mapKey && (
+                  <div
+                    style={{
+                      height: '8mm',
+                      color: PDF_TEXT_PRIMARY,
+                      fontSize: '7pt',
+                      textAlign: 'center',
+                      lineHeight: '4mm',
+                    }}
+                  >
+                    <div>{mapKey.caption}</div>
+                    {mapKey.legend.length > 0 && (
+                      <div style={{ display: 'flex', justifyContent: 'center', gap: '3mm' }}>
+                        <span>Flood depth (no colour: none modelled):</span>
+                        {mapKey.legend.map(item => (
+                          <span key={item.label} style={{ display: 'inline-flex', gap: '1mm' }}>
+                            <span
+                              style={{
+                                width: '3mm',
+                                height: '3mm',
+                                marginTop: '0.5mm',
+                                background: item.color,
+                              }}
+                            />
+                            {item.label}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
