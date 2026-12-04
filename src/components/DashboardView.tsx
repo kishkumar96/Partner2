@@ -3590,8 +3590,8 @@ export default function DashboardView({
                   fullCountryName={COUNTRIES[selectedCountry].fullName}
                   countryCode={selectedCountry}
                   cycloneEventName={
-                    exportEvents.find(e => !e.parentEventId)?.name ||
-                    countryEvents.find(e => !e.parentEventId)?.name
+                    // The event record, as the header names it: the event list can hold only sector rows
+                    activeEventRecord?.name ?? exportEvents.find(e => !e.parentEventId)?.name
                   }
                   impactBySector={scopedRisk.impactBySector}
                   nationalSummary={scopedRisk.nationalSummary}

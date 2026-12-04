@@ -188,6 +188,24 @@ Independent gate at `4a2852c`: 1,892 tests passed, eight skipped (169 suites pas
 
 Closed: the sources of loss tables are shown (`lossSources`: a `metadata` row in the data CSV and a line in the PDF when a table came from the partner API); the sector and asset tables say when their total is partial ("2 of 3 rows have a loss figure"); with a sector selected and no region, the summary panel says how much of the national loss the by-area sector map accounts for (L-23). Tested in components; not checked in a real browser, and the dashboard wiring of `lossSources` is not covered by a test. **Still open:** severity from wind alone (missing wind reads "low"); the unreachable `buildings` tab.
 
+## Browser review (2026-12-04)
+
+Production build of branch `agent/claude/td021-followups` (base path `/partner2`), Chromium. Scripts, screenshots, CSV and PDF: `~/Partner2-release/td021-browser/`. "Real" is live API data (Vanuatu, Cook Islands); "fixture" is the same responses edited in the browser.
+
+**Defects found and fixed** (none had been caught by component tests):
+
+1. With risk data failing to load, the summary read "US$0", "No damage recorded" and "accounts for 0% of total damage" (fixture). Area rows in the summary and the default Impact table still turned missing into 0.
+2. The PDF report named a sector row as the cyclone, had no table-source line (it had been added to the fallback renderer only) and cut its last line in half (real).
+3. The export held the loss twice, by sector and by asset: the CSV column summed to about twice the national loss and the fallback PDF headline would have printed it (real).
+4. Table sources labelled Partner API rows as repository files (code reading).
+5. A partial affected population was unlabelled, a section said "Complete dataset" over partial data, and the totals did not say they ignore the sector filter (fixture and real).
+
+**Checked and working:** national total US$231.7M across summary, sector and asset tables; sector-map coverage note (7.8%); missing area rows read dashes and known zeros $0 (fixture); unknown wind severity (fixture); CSV and PDF download; Partner API attribution (real); Cook Islands forecast; scenario loss tables; shared link reopens; no horizontal overflow at 820 and 390 px.
+
+**Not verified:** repository-file attribution in a real export (no country here loads these tables from files; unit tests only); the PDF key figures under incomplete data; damaged road and building popups and the grey "unavailable" paint inside the full application (checked earlier in an isolated MapLibre page); clipboard copy (blocked in headless Chromium); other countries' loss data.
+
+**Found, not changed:** the Cook Islands scenario flood layer shows "could not be drawn" on this build and on the `integration/ready-to-build` server alike. A missing Zarr chunk returns 404 without a CORS header, so the browser reports a failed load (TD-020, previously recorded as console noise only). Whether the live site shows it was not checked.
+
 ## Fix status
 
 **TD-021C follow-up (the implementation plan's C items):** (1) `withTotalLossFromParts` is removed: the source `Total_Loss` is kept as reported, including zero (Meena's Rarotonga stays 0 on the map), and an area whose known building, road and crop losses add to MORE than its recorded total gets a popup note and nothing else changes (`noteComponentsAboveTotal`, with the Meena regression). (2) `hasNonZeroLoss` is now `hasKnownLoss`: a known zero is a figure and never triggers the partner API's rows; only a table with no known loss falls back, and the result carries `lossSources` (`file` or `partner_api`) per table. (3) The national row built from regional rows sums the known figures, is `null` where none is known, and carries `Data_Gaps` (per field, "known of total"); the summary hero says "partial: 2 of 3 have a loss figure", and the event totals are `null` (a dash) when unavailable, not `$0`. (4) The damaged-asset table no longer invents `Total_Wind_Loss` (the whole loss) and fluvial and coastal zeros, and the unused SQL route no longer labels a sum of parts as wind loss or damaged buildings as exposed buildings. **Still open (D/E):** severity is derived from wind alone, and a missing wind reads "low" (57 consumers; needs an `unknown` state in every colour and label map); a coverage statement on the asset table; the sector map note (L-23); the `lossSources` value is not yet shown in the exports.
