@@ -6,19 +6,7 @@ import type { HazardScenarioBreakdownRow } from '@/utils/realDataLoader';
 import { formatCurrency, formatNumber, formatPercent } from '@/utils/formatters';
 import { scenarioTotalsOf } from '@/utils/lossFigures';
 import { reconcileBreakdown } from '@/utils/sectorLoss';
-
-const SECTOR_PREFIXES: Record<string, string> = {
-  Build: 'Buildings',
-  Infra: 'Infrastructure',
-};
-
-/** "Build-Residential" -> "Buildings · Residential"; other names unchanged. */
-export function formatScenarioSectorName(name: string): string {
-  if (!name) return 'Unspecified';
-  const [prefix, ...rest] = name.split('-');
-  const group = SECTOR_PREFIXES[prefix];
-  return group && rest.length > 0 ? `${group} · ${rest.join('-')}` : name;
-}
+import { rowLabels, sectorLabel } from '@/utils/classificationLabels';
 
 function sharePercent(value: number | null, total: number | null): string {
   return value !== null && total !== null && total > 0 ? formatPercent((value / total) * 100) : '—';
@@ -67,13 +55,17 @@ export default function ScenarioBreakdownTable({
   const sharesAreOfScenario = shareBase !== null && shareBase === reconciliation.total;
   const label = isSector ? 'Sector' : 'Asset Type';
 
+  const labels = rowLabels(rows, dimension);
+
   const exportRows = () => {
-    const data = rows.map(row =>
+    // For analysis: the source values, with the readable label beside them
+    const data = rows.map((row, index) =>
       isSector
-        ? { Sector: formatScenarioSectorName(row.name), Loss: row.totalLoss ?? '' }
+        ? { Sector: row.name, 'Display Label': labels[index], Loss: row.totalLoss ?? '' }
         : {
-            'Asset Type': row.name || 'Unspecified',
-            Sector: formatScenarioSectorName(row.sector),
+            'Asset Type': row.name,
+            Sector: row.sector,
+            'Display Label': labels[index],
             'Exposed Count': row.exposedCount ?? '',
             'Exposed Value': row.exposedValue ?? '',
             'Average Inundation Depth (m)': row.averageInundationDepth ?? '',
@@ -125,12 +117,8 @@ export default function ScenarioBreakdownTable({
           <tbody className="divide-y divide-slate-700/60">
             {rows.map((row, index) => (
               <tr key={`${row.name}-${row.sector}-${index}`} className="hover:bg-white/5">
-                <td className={`${td} text-slate-100 font-medium`}>
-                  {isSector ? formatScenarioSectorName(row.name) : row.name || 'Unspecified'}
-                </td>
-                {!isSector && (
-                  <td className={`${td} text-slate-200`}>{formatScenarioSectorName(row.sector)}</td>
-                )}
+                <td className={`${td} text-slate-100 font-medium`}>{labels[index]}</td>
+                {!isSector && <td className={`${td} text-slate-200`}>{sectorLabel(row.sector)}</td>}
                 {!isSector && (
                   <td className={`${td} text-slate-200 text-right`}>
                     {row.exposedCount !== null ? formatNumber(row.exposedCount) : '—'}

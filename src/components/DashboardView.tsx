@@ -2409,6 +2409,12 @@ export default function DashboardView({
     unknown
   > | null>(null);
 
+  // Which selection the figures held belong to: they lag a change of scenario while loading
+  const [riskSummaryFor, setRiskSummaryFor] = useState<{
+    country: string;
+    scenario: HazardScenarioSelection;
+  } | null>(null);
+
   useEffect(() => {
     if (!effectiveHazardScenario) {
       setHazardScenarioRiskSummary(null);
@@ -2420,11 +2426,13 @@ export default function DashboardView({
       .then(summary => {
         if (!controller.signal.aborted) {
           setHazardScenarioRiskSummary(summary);
+          setRiskSummaryFor({ country: selectedCountry, scenario: effectiveHazardScenario });
         }
       })
       .catch(() => {
         if (!controller.signal.aborted) {
           setHazardScenarioRiskSummary(null);
+          setRiskSummaryFor({ country: selectedCountry, scenario: effectiveHazardScenario });
         }
       });
 
@@ -2439,6 +2447,8 @@ export default function DashboardView({
   const hazardScenarioRiskSummaryId =
     typeof hazardScenarioRiskSummary?.id === 'number' ? hazardScenarioRiskSummary.id : null;
 
+  const [breakdownFor, setBreakdownFor] = useState<number | null>(null);
+
   useEffect(() => {
     if (hazardScenarioRiskSummaryId === null) {
       setHazardScenarioBreakdown(null);
@@ -2449,11 +2459,13 @@ export default function DashboardView({
       .then(breakdown => {
         if (!controller.signal.aborted) {
           setHazardScenarioBreakdown(breakdown);
+          setBreakdownFor(hazardScenarioRiskSummaryId);
         }
       })
       .catch(() => {
         if (!controller.signal.aborted) {
           setHazardScenarioBreakdown(null);
+          setBreakdownFor(hazardScenarioRiskSummaryId);
         }
       });
 
@@ -3616,6 +3628,25 @@ export default function DashboardView({
                   mapInstance={mapInstance}
                   hazardScenario={
                     isPlanningMode && inundationLayerOn ? effectiveHazardScenario : null
+                  }
+                  scenarioReport={
+                    isPlanningMode && effectiveHazardScenario
+                      ? {
+                          scenario: effectiveHazardScenario,
+                          floodLayerOn: inundationLayerOn,
+                          ready:
+                            riskSummaryFor?.scenario === effectiveHazardScenario &&
+                            riskSummaryFor.country === selectedCountry &&
+                            (hazardScenarioRiskSummaryId === null ||
+                              breakdownFor === hazardScenarioRiskSummaryId),
+                          riskSummary: hazardScenarioRiskSummary,
+                          breakdown: hazardScenarioBreakdown,
+                          credits: mapExportCredits({
+                            basemapStyle: String(basemapStyle),
+                            eezVisible: showEez,
+                          }),
+                        }
+                      : null
                   }
                   forecastExposure={!isPlanningMode ? forecastExposure : null}
                   getForecastFocusBounds={getForecastFocusBounds}
