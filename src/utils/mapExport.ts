@@ -1,3 +1,4 @@
+import { DEPTH_RAMP_MAX_M, depthRgb } from './hazardZarr';
 import { WIND_DANGER_ORDER, windDangerColor } from '@/utils/forecastExposure';
 import { windBandShortLabel } from '@/utils/windScale';
 import { BASEMAP_STYLES } from '@/utils/basemaps';
@@ -113,6 +114,17 @@ export function forecastLegendItems(): LegendItem[] {
   return [...WIND_DANGER_ORDER]
     .reverse()
     .map(band => ({ label: windBandShortLabel(band), color: windDangerColor(band) }));
+}
+
+/** The flood depths' colours at each metre, for an exported map of a scenario */
+export function depthLegendItems(): LegendItem[] {
+  return Array.from({ length: DEPTH_RAMP_MAX_M + 1 }, (_, metres) => {
+    const [red, green, blue] = depthRgb(metres);
+    return {
+      label: metres === DEPTH_RAMP_MAX_M ? `${metres}+ m` : `${metres} m`,
+      color: `rgb(${red}, ${green}, ${blue})`,
+    };
+  });
 }
 
 /** Words wrapped to a width. A single word wider than the width goes on a line of its own. */

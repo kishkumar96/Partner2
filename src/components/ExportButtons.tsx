@@ -30,6 +30,8 @@ import { getCountrySlugFromCode } from '@/utils/countrySlug';
 import { logger } from '@/utils/logger';
 import { HazardScenarioSelection, describeHazardScenario } from '@/data/realThreddsLayers';
 import PDFPreviewModal, { PDFTemplate } from './PDFPreviewModal';
+import { depthLegendItems } from '@/utils/mapExport';
+import { showsScenarioDepths } from '@/utils/hazardZarrMapLayer';
 import {
   PDF_TEMPLATE_CONFIG,
   getPdfContentBottomMm,
@@ -724,8 +726,23 @@ export default function ExportButtons({
         color: { dark: '#000000', light: '#ffffff' },
       });
 
+      const scenarioCaption = formatHazardScenarioCaption(hazardScenario);
+      const mapKey = scenarioCaption
+        ? {
+            caption: scenarioCaption,
+            legend:
+              mapInstance &&
+              showsScenarioDepths(
+                mapInstance as unknown as Parameters<typeof showsScenarioDepths>[0]
+              )
+                ? depthLegendItems()
+                : [],
+          }
+        : undefined;
+
       // Set preview data and open modal
       setPreviewData({
+        mapKey,
         countryHeaderSrc,
         countryFlagSrc,
         templatePage1Src,
@@ -1988,6 +2005,7 @@ export default function ExportButtons({
             cycloneEventName={previewData.cycloneEventName}
             sourceNote={previewData.sourceNote}
             mapImageUrl={previewData.mapImageUrl}
+            mapKey={previewData.mapKey}
             keyFigures={previewData.keyFigures}
             impactBySector={previewData.impactBySector}
             nationalSummary={previewData.nationalSummary}

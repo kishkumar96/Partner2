@@ -114,10 +114,12 @@ import {
   drawExportFooter,
   exportPixelRatio,
   forecastLegendItems,
+  depthLegendItems,
   layoutExportFooter,
   mapExportCredits,
   mapExportFilename,
 } from '@/utils/mapExport';
+import { showsScenarioDepths } from '@/utils/hazardZarrMapLayer';
 import { advisoryFreshness, forecastWindowLine, formatUtc } from '@/utils/forecastBrief';
 import { highlightPoint } from '@/utils/mapHighlight';
 import { CODE_TO_SLUG } from '@/utils/countrySlug';
@@ -1287,6 +1289,8 @@ export default function DashboardView({
     prioritiesUnverifiedAt: (nowMs: number) => boolean;
   } | null>(null);
 
+  // The scenario on the map, for the exported image. A ref: it is worked out further down.
+  const scenarioExportRef = useRef<HazardScenarioSelection | null>(null);
   const handleDownloadMap = useCallback(async () => {
     if (!mapInstance || isDownloadingMap) {
       return;
@@ -1368,9 +1372,13 @@ export default function DashboardView({
       const freshness = exportFacts
         ? advisoryFreshness(exportFacts.issuedAt, exportedAt.getTime(), exportFacts.modelRunStatus)
         : null;
+      // A scenario's map must say which scenario it is, and what its colours mean
+      const scenarioShown = forecastFraming ? null : scenarioExportRef.current;
       const contextText = forecastFraming
         ? FORECAST_SIGNAL
-        : `${mapStyle.toUpperCase()} view | Hazards: ${selectedHazardNames} | Opacity: ${layerOpacity}%`;
+        : scenarioShown
+          ? `Modelled flood scenario: ${describeHazardScenario(scenarioShown).join(' | ')}`
+          : `${mapStyle.toUpperCase()} view | Hazards: ${selectedHazardNames} | Opacity: ${layerOpacity}%`;
 
       // The footer is laid out to the image's own width, so no line runs off the edge, and it grows to
       // the lines it needs (legend, credits, time) instead of cutting them off
@@ -1407,7 +1415,12 @@ export default function DashboardView({
         credits: mapExportCredits({ basemapStyle: String(basemapStyle), eezVisible: showEez }),
         ...(forecastFraming
           ? { legendTitle: 'Strongest forecast wind', legend: forecastLegendItems() }
-          : {}),
+          : scenarioShown && showsScenarioDepths(mapInstance)
+            ? {
+                legendTitle: 'Flood depth (no colour: none modelled)',
+                legend: depthLegendItems(),
+              }
+            : {}),
       });
       const compositeCanvas = document.createElement('canvas');
       compositeCanvas.width = exportedCanvas.width;
@@ -2204,6 +2217,10 @@ export default function DashboardView({
     : isPlanningMode
       ? showScenarioLayer
       : false;
+  useEffect(() => {
+    scenarioExportRef.current =
+      isPlanningMode && inundationLayerOn ? effectiveHazardScenario : null;
+  }, [isPlanningMode, inundationLayerOn, effectiveHazardScenario]);
 
   // A user's scenario pick is remembered per kind, so switching away and back
   // restores it rather than replacing it with a default.
