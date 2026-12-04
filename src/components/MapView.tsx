@@ -19,6 +19,7 @@ import {
 } from '@/utils/colorSystem';
 import { debugLogger } from '@/utils/debugLogger';
 import { logger } from '@/utils/logger';
+import { enforceLayerStack } from '@/utils/layerStack';
 import type { CycloneForecastPoint } from '@/utils/cycloneAnimationLoader';
 import type { StoryBeat } from '@/utils/cycloneStory';
 import HazardScenarioBadge from './HazardScenarioBadge';
@@ -1037,6 +1038,18 @@ export default function MapView({
     }
   }, [mapLoaded, styleChangeCounter]); // Re-run when style changes
 
+  // Whatever order the layers arrived in, draw them in the one order (see layerStack).
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !mapLoaded) return;
+    const apply = () => enforceLayerStack(m);
+    apply();
+    m.on('styledata', apply);
+    return () => {
+      m.off('styledata', apply);
+    };
+  }, [mapLoaded, styleChangeCounter]);
+
   // Update regional impacts 3D extrusion based on selected metric.
   useEffect(() => {
     if (!map.current || !mapLoaded) return;
@@ -1072,8 +1085,6 @@ export default function MapView({
         } else {
           m.addLayer(layer);
         }
-      } else if (beforeId) {
-        m.moveLayer(REGIONAL_EXTRUSION_LAYER_ID, beforeId);
       }
     };
 
