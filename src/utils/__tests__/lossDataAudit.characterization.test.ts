@@ -118,12 +118,12 @@ describe('TD-021 regional impact conversion (map to events and table rows; corre
     expect(row.regionId).toBe('region-0');
   });
 
-  it('CURRENT: severity is derived from wind alone; missing wind reads "low"', () => {
+  it('severity comes from wind alone, and a missing wind is unknown, not low', () => {
     const [row] = convertRegionalImpactsToRegionalImpacts(
       fc({ 'Region.Region': 'A', 'Region.ID': 'a', Total_Loss: 5e9 }),
       'e1'
     );
-    expect(row.severity).toBe('low');
+    expect(row.severity).toBe('unknown');
   });
 });
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { knownNumber, knownTotal, pdfFigure } from '@/utils/lossFigures';
+import { knownNumber, knownTotal, pdfFigure, totalRowLabel } from '@/utils/lossFigures';
 import { useEffect, forwardRef } from 'react';
 import { X, Download, RefreshCw } from 'lucide-react';
 import {
@@ -113,6 +113,8 @@ interface PDFTemplateProps {
   fullCountryName: string;
   cycloneEventName: string;
   mapImageUrl?: string;
+  /** Where the loss tables came from */
+  sourceNote?: string;
   keyFigures: Array<{
     label: string;
     value: string;
@@ -139,6 +141,7 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
       reportDate,
       fullCountryName,
       cycloneEventName,
+      sourceNote,
       mapImageUrl,
       keyFigures,
       impactBySector,
@@ -506,6 +509,9 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
                   // those elements and disappear at the page boundary.
                   right: useTemplate ? '40mm' : `${PDF_TEMPLATE_CONFIG.page.horizontalMarginMm}mm`,
                   maxHeight: useTemplate ? '35mm' : '150mm',
+                  // The page capture draws text lower than the layout does, so a box that fits its
+                  // text exactly cuts the last line in half: leave slack below it
+                  paddingBottom: '5mm',
                   overflow: 'hidden',
                 }}
               >
@@ -514,7 +520,8 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
                     color: PDF_TEXT_ACCENT,
                     fontSize: '13pt',
                     fontWeight: 'bold',
-                    marginBottom: '6mm',
+                    // The template slot is 35mm: a wider gap clipped the narrative's last line
+                    marginBottom: useTemplate ? '2mm' : '6mm',
                   }}
                 >
                   {PDF_TEMPLATE_CONFIG.labels.situationOverviewTitle}
@@ -524,11 +531,9 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
                     color: PDF_TEXT_PRIMARY,
                     fontSize: useTemplate ? '8.5pt' : '11pt',
                     lineHeight: useTemplate ? '1.35' : '1.5',
+                    // No line clamp here: the page capture drew a clamped paragraph with its last
+                    // line cut in half. The slot above bounds the height.
                     margin: 0,
-                    overflow: 'hidden',
-                    display: '-webkit-box',
-                    WebkitBoxOrient: 'vertical',
-                    WebkitLineClamp: useTemplate ? 8 : 12,
                   }}
                 >
                   {situationNarrative}
@@ -805,7 +810,7 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
                               borderTop: '0.35mm solid rgb(98, 211, 241)',
                             }}
                           >
-                            TOTAL
+                            {totalRowLabel(sectorRows)}
                           </td>
                           <td
                             style={{
@@ -860,6 +865,8 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
                     }}
                   >
                     {PDF_TEMPLATE_CONFIG.labels.dataSourceNote}
+                    {sourceNote && <br />}
+                    {sourceNote}
                   </p>
 
                   {isLastSectorPage && tableFooterBannerSrc && (

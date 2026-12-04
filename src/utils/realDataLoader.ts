@@ -36,6 +36,7 @@ import { MULTI_HAZARD_ID } from '@/utils/hazardLossScope';
 import { noteComponentsAboveTotal } from '@/utils/lossTotals';
 import { knownTotal } from '@/utils/lossFigures';
 import { readLoss } from '@/utils/lossValue';
+import { lossSeverity, overallSeverity, windSeverity } from '@/utils/severity';
 import { coordinateProblem } from '@/utils/geojsonCoordinates';
 import { legacyAssetFeatures, withLegacyImpactNames } from '@/utils/pdieOutputs';
 import { buildForecastExposure } from '@/utils/forecastExposure';
@@ -633,15 +634,7 @@ export function convertRegionalImpactsToRegionalImpacts(
       const centroid = calculateCentroid(feature.geometry);
       const regionId = props['Region.ID'] || props.Region_ID || props.Region || `region-${index}`;
 
-      const maxWindGusts = Number(props.Max_Wind_Gusts) || 0;
-      const severity: 'low' | 'medium' | 'high' | 'critical' =
-        maxWindGusts > 200
-          ? 'critical'
-          : maxWindGusts > 150
-            ? 'high'
-            : maxWindGusts > 100
-              ? 'medium'
-              : 'low';
+      const severity = windSeverity(props.Max_Wind_Gusts);
 
       return {
         id: `${eventId}-${regionId}`,
@@ -654,6 +647,7 @@ export function convertRegionalImpactsToRegionalImpacts(
           lng: centroid.lng,
         },
         severity,
+        severityBasis: 'wind',
         affectedPopulation: knownOrNull(props.Population_Exposed_To_Any_Hazard),
         economicDamage: knownOrNull(props.Total_Loss),
       } as RegionalImpact;
@@ -781,14 +775,8 @@ export function convertRegionalImpactsToEvents(
           lat: centroid.lat,
           lng: centroid.lng,
         },
-        severity:
-          props.Max_Wind_Gusts > 200
-            ? 'critical'
-            : props.Max_Wind_Gusts > 150
-              ? 'high'
-              : props.Max_Wind_Gusts > 100
-                ? 'medium'
-                : 'low',
+        severity: windSeverity(props.Max_Wind_Gusts),
+        severityBasis: 'wind',
         affectedPopulation: knownOrNull(props.Population_Exposed_To_Any_Hazard),
         economicDamage: knownOrNull(props.Total_Loss),
         totalAffectedPopulation: knownOrNull(props.Population_Exposed_To_Any_Hazard),
@@ -849,16 +837,9 @@ export function convertRegionalImpactsBySectorToEvents(
       const lossKnown = knownOrNull(props[sectorLossKey]);
       const exposedKnown = knownOrNull(props[sectorExposedKey]);
       const damagedKnown = knownOrNull(props[sectorDamagedKey]);
-      const loss = lossKnown ?? 0;
 
       // Only create event if there's actual damage or exposure
       if ((lossKnown ?? 0) > 0 || (exposedKnown ?? 0) > 0 || (damagedKnown ?? 0) > 0) {
-        // Calculate severity based on loss amount
-        let severity: 'low' | 'medium' | 'high' | 'critical' = 'low';
-        if (loss > 1000000) severity = 'critical';
-        else if (loss > 100000) severity = 'high';
-        else if (loss > 10000) severity = 'medium';
-
         events.push({
           id: `${regionId}-${sector.toLowerCase()}`,
           parentEventId: parentEvent?.id ?? cycloneConfig.eventId,
@@ -874,7 +855,8 @@ export function convertRegionalImpactsBySectorToEvents(
             lat: centroid.lat,
             lng: centroid.lng,
           },
-          severity,
+          severity: lossSeverity(lossKnown),
+          severityBasis: 'loss',
           // The sector map carries no population. It is not estimated from building counts (the old
           // 4 people per exposed building was an unapproved assumption, not model output): unavailable.
           affectedPopulation: null,
@@ -1675,7 +1657,29 @@ export function hasKnownLoss(rows: unknown): boolean {
 }
 
 /** Where a loss table came from: the repository's files, or the partner API's rows */
-export type LossTableSource = 'file' | 'partner_api';
+export type LossTableSource = 'file' | 'partner_api' | 'partner_api_derived';
+
+/**
+ * Where a table's rows actually came from. The partner API's rows are used whenever it has any; the
+ * repository file is read only when it has none (and the country is not API-only). Undefined for an empty
+ * table: there is nothing to attribute.
+ */
+export function lossTableOrigin(
+  partnerRows: ReadonlyArray<unknown>,
+  used: unknown
+): 'file' | 'partner_api' | undefined {
+  if (partnerRows.length > 0) return 'partner_api';
+  return Array.isArray(used) && used.length > 0 ? 'file' : undefined;
+}
+
+/** Only the tables that have an origin, so a later load pass never erases an earlier one with undefined */
+export function definedSources(
+  sources: Record<string, LossTableSource | undefined>
+): Record<string, LossTableSource> {
+  return Object.fromEntries(
+    Object.entries(sources).filter((entry): entry is [string, LossTableSource] => !!entry[1])
+  );
+}
 
 /**
  * A national row built from the regional rows, with coverage (TD-021A, L-11). A field is the sum of the
@@ -3063,12 +3067,11 @@ export async function loadAllRealData(
   const regionalSummaryFromPartner = partnerData.riskData.regionalSummary;
   const impactByAssetFromPartner = partnerData.riskData.impactByAsset;
 
-  const regionalSummarySource: LossTableSource =
-    regionalSummaryFromPartner.length > 0 && !hasKnownLoss(regionalSummaryData)
-      ? 'partner_api'
-      : 'file';
-  const effectiveRegionalSummary =
-    regionalSummarySource === 'partner_api' ? regionalSummaryFromPartner : regionalSummaryData;
+  const useRegionalSummaryFallback =
+    regionalSummaryFromPartner.length > 0 && !hasKnownLoss(regionalSummaryData);
+  const effectiveRegionalSummary = useRegionalSummaryFallback
+    ? regionalSummaryFromPartner
+    : regionalSummaryData;
   const normalizedRegionalSummary = normalizeRegionalSummaryContract(
     ((effectiveRegionalSummary || []) as Array<Record<string, unknown>>) ?? []
   );
@@ -3080,17 +3083,17 @@ export async function loadAllRealData(
   const nationalSummaryFromPartner = buildNationalSummaryFromRegionalRows(
     regionalSummaryFromPartner
   );
-  const nationalSummarySource: LossTableSource =
-    nationalSummaryFromPartner.length > 0 && !hasKnownLoss(nationalSummary)
-      ? 'partner_api'
-      : 'file';
-  const effectiveNationalSummary =
-    nationalSummarySource === 'partner_api' ? nationalSummaryFromPartner : nationalSummary;
+  const useNationalSummaryFallback =
+    nationalSummaryFromPartner.length > 0 && !hasKnownLoss(nationalSummary);
+  const effectiveNationalSummary = useNationalSummaryFallback
+    ? nationalSummaryFromPartner
+    : nationalSummary;
 
-  const impactByAssetSource: LossTableSource =
-    impactByAssetFromPartner.length > 0 && !hasKnownLoss(impactByAsset) ? 'partner_api' : 'file';
-  const effectiveImpactByAsset =
-    impactByAssetSource === 'partner_api' ? impactByAssetFromPartner : impactByAsset;
+  const useImpactByAssetFallback =
+    impactByAssetFromPartner.length > 0 && !hasKnownLoss(impactByAsset);
+  const effectiveImpactByAsset = useImpactByAssetFallback
+    ? impactByAssetFromPartner
+    : impactByAsset;
 
   const effectiveCycloneTrack = hasTrackGeometry(cycloneTrack)
     ? cycloneTrack
@@ -3112,17 +3115,7 @@ export async function loadAllRealData(
   const totalEconomicDamage = knownTotal(regionalImpactsData.map(ri => ri.economicDamage));
   const affectedRegions = regionalImpactsData.length;
 
-  // Determine overall severity from regional impacts
-  const criticalCount = regionalImpactsData.filter(ri => ri.severity === 'critical').length;
-  const highCount = regionalImpactsData.filter(ri => ri.severity === 'high').length;
-  const overallSeverity: 'low' | 'medium' | 'high' | 'critical' =
-    criticalCount > 0
-      ? 'critical'
-      : highCount > affectedRegions / 2
-        ? 'high'
-        : highCount > 0
-          ? 'medium'
-          : 'low';
+  const eventSeverity = overallSeverity(regionalImpactsData.map(ri => ri.severity));
 
   // Create the single primary cyclone event
   const primaryEvent: Event = {
@@ -3135,7 +3128,8 @@ export async function loadAllRealData(
     totalAffectedPopulation,
     totalEconomicDamage,
     affectedRegions,
-    severity: overallSeverity,
+    severity: eventSeverity,
+    severityBasis: 'wind',
     location: activeEventRecord.location,
     regionalImpacts: regionalImpactsData,
   };
@@ -3155,16 +3149,8 @@ export async function loadAllRealData(
       );
       const evtTotalPop = knownTotal(evtRegionalImpacts.map(ri => ri.affectedPopulation));
       const evtTotalEcon = knownTotal(evtRegionalImpacts.map(ri => ri.economicDamage));
-      const evtCritCount = evtRegionalImpacts.filter(ri => ri.severity === 'critical').length;
-      const evtHighCount = evtRegionalImpacts.filter(ri => ri.severity === 'high').length;
-      const evtSeverity: 'low' | 'medium' | 'high' | 'critical' =
-        evtCritCount > 0
-          ? 'critical'
-          : evtHighCount > evtRegionalImpacts.length / 2
-            ? 'high'
-            : evtHighCount > 0
-              ? 'medium'
-              : 'low';
+      const evtSeverity = overallSeverity(evtRegionalImpacts.map(ri => ri.severity));
+
       return {
         id: eventRecord.id,
         name: eventRecord.name,
@@ -3176,6 +3162,7 @@ export async function loadAllRealData(
         totalEconomicDamage: evtTotalEcon,
         affectedRegions: evtRegionalImpacts.length,
         severity: evtSeverity,
+        severityBasis: 'wind',
         location: eventRecord.location,
         regionalImpacts: evtRegionalImpacts,
       };
@@ -3192,7 +3179,8 @@ export async function loadAllRealData(
       totalAffectedPopulation: null,
       totalEconomicDamage: null,
       affectedRegions: 0,
-      severity: 'low' as const,
+      // No risk tables loaded for this event: not rated
+      severity: 'unknown' as const,
       location: eventRecord.location,
     };
   });
@@ -3309,11 +3297,22 @@ export async function loadAllRealData(
     regionalImpacts: enrichedRegionalImpacts,
     exposureByCluster,
     // Where each loss table came from (TD-021C): the file, or the partner API when the file had no known loss
-    lossSources: {
-      regionalSummary: regionalSummarySource,
-      nationalSummary: nationalSummarySource,
-      impactByAsset: impactByAssetSource,
-    },
+    lossSources: definedSources({
+      regionalSummary: lossTableOrigin(
+        partnerData.riskData.regionalSummary,
+        effectiveRegionalSummary
+      ),
+      // Summed from the partner API's regional rows when the primary national table had no known loss
+      nationalSummary: useNationalSummaryFallback
+        ? 'partner_api_derived'
+        : lossTableOrigin(partnerData.riskData.nationalSummary, nationalSummary),
+      impactByAsset: lossTableOrigin(partnerData.riskData.impactByAsset, effectiveImpactByAsset),
+      impactBySector: lossTableOrigin(partnerData.riskData.impactBySector, impactBySector),
+      regionalSummaryBySector: lossTableOrigin(
+        partnerData.riskData.regionalSummaryBySector,
+        regionalSummaryBySector
+      ),
+    }),
     nationalSummary: (effectiveNationalSummary || []) as any,
     impactByAsset: (effectiveImpactByAsset || []) as any,
     impactBySector: (impactBySector || []) as any,
@@ -3451,16 +3450,16 @@ export async function loadSupplementaryRealData(
   const nationalSummaryFromPartner = buildNationalSummaryFromRegionalRows(
     partnerData.riskData.regionalSummary
   );
-  const nationalSummarySource: LossTableSource =
-    nationalSummaryFromPartner.length > 0 && !hasKnownLoss(nationalSummary)
-      ? 'partner_api'
-      : 'file';
-  const effectiveNationalSummary =
-    nationalSummarySource === 'partner_api' ? nationalSummaryFromPartner : nationalSummary;
-  const impactByAssetSource: LossTableSource =
-    impactByAssetFromPartner.length > 0 && !hasKnownLoss(impactByAsset) ? 'partner_api' : 'file';
-  const effectiveImpactByAsset =
-    impactByAssetSource === 'partner_api' ? impactByAssetFromPartner : impactByAsset;
+  const useNationalSummaryFallback =
+    nationalSummaryFromPartner.length > 0 && !hasKnownLoss(nationalSummary);
+  const effectiveNationalSummary = useNationalSummaryFallback
+    ? nationalSummaryFromPartner
+    : nationalSummary;
+  const useImpactByAssetFallback =
+    impactByAssetFromPartner.length > 0 && !hasKnownLoss(impactByAsset);
+  const effectiveImpactByAsset = useImpactByAssetFallback
+    ? impactByAssetFromPartner
+    : impactByAsset;
   const activeEventRecord = strictPartnerApi
     ? partnerData.eventRecords.length > 0
       ? resolveActiveEventRecord(countryCode, partnerData.eventRecords, selectedEventIds, dateRange)
@@ -3492,10 +3491,17 @@ export async function loadSupplementaryRealData(
 
   return {
     riskDataSource: hasPartnerRiskData(partnerData.riskData) ? 'partner_api' : 'local_files',
-    lossSources: {
-      nationalSummary: nationalSummarySource,
-      impactByAsset: impactByAssetSource,
-    },
+    lossSources: definedSources({
+      nationalSummary: useNationalSummaryFallback
+        ? 'partner_api_derived'
+        : lossTableOrigin(partnerData.riskData.nationalSummary, nationalSummary),
+      impactByAsset: lossTableOrigin(partnerData.riskData.impactByAsset, effectiveImpactByAsset),
+      impactBySector: lossTableOrigin(partnerData.riskData.impactBySector, impactBySector),
+      regionalSummaryBySector: lossTableOrigin(
+        partnerData.riskData.regionalSummaryBySector,
+        regionalSummaryBySector
+      ),
+    }),
     nationalSummary: (effectiveNationalSummary || []) as any,
     impactByAsset: (effectiveImpactByAsset || []) as any,
     impactBySector: (impactBySector || []) as any,

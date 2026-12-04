@@ -148,19 +148,21 @@ export interface CsvTotals {
   districtCount: number;
   /** Set when the loss is a sum of some areas only: "5 of 6" (labelled partial, never complete) */
   lossCoverage?: string;
+  /** The same for the affected population; no percentage is shown for a partial figure */
+  populationCoverage?: string;
 }
 
 /** "5 of 6" when only some of the selected areas have a known loss; undefined when all (or none) do */
-function lossCoverageOf(rows: readonly Row[]): string | undefined {
-  const known = rows.filter(row => readLoss(row.Total_Loss).status === 'known').length;
+function lossCoverageOf(rows: readonly Row[], field = 'Total_Loss'): string | undefined {
+  const known = rows.filter(row => readLoss(row[field]).status === 'known').length;
   return known > 0 && known < rows.length ? `${known} of ${rows.length}` : undefined;
 }
 
 /** "5 of 6" for a field of a national row built from regional rows that had a figure for some only */
-function coverageOf(row: Row | undefined, field: string): string | undefined {
-  const gap = (row?.Data_Gaps as Record<string, { known: number; of: number }> | undefined)?.[
-    field
-  ];
+export function coverageOf(row: object | undefined, field: string): string | undefined {
+  const gap = (
+    (row as Row | undefined)?.Data_Gaps as Record<string, { known: number; of: number }> | undefined
+  )?.[field];
   return gap ? `${gap.known} of ${gap.of}` : undefined;
 }
 
@@ -184,6 +186,7 @@ export function csvTotalsOf(args: {
       ),
       districtCount: regionFilteredData.length,
       lossCoverage: lossCoverageOf(regionFilteredData),
+      populationCoverage: lossCoverageOf(regionFilteredData, 'Population_Exposed_To_Any_Hazard'),
     };
   }
 
@@ -195,6 +198,7 @@ export function csvTotalsOf(args: {
       affectedPopulation: knownNumber(nationalSummary[0]?.Population_Exposed_To_Any_Hazard),
       districtCount: regionalSummary?.length || 0,
       lossCoverage: coverageOf(nationalSummary[0], 'Total_Loss'),
+      populationCoverage: coverageOf(nationalSummary[0], 'Population_Exposed_To_Any_Hazard'),
     };
   }
 
@@ -204,6 +208,19 @@ export function csvTotalsOf(args: {
 /** The sum of the known values, or null when none is known (never 0 for "nothing known") */
 export function knownTotal(values: unknown[]): number | null {
   return sumLoss(values.map(value => readLoss(value))).total;
+}
+
+/** True for a record from the asset-type table; the others come from the sector table */
+export const isAssetRecord = (record: { id?: string }): boolean =>
+  !!record.id?.startsWith('damage-asset-');
+
+/**
+ * The export data holds the same loss twice, once by sector and once by asset type. A total takes one view
+ * only (sector, or asset when there is no sector record); adding both doubles it.
+ */
+export function oneViewOfLoss<T extends { id?: string }>(records: T[]): T[] {
+  const bySector = records.filter(record => !isAssetRecord(record));
+  return bySector.length > 0 ? bySector : records;
 }
 
 // ---- ExportButtons PDF headline (L-22) ------------------------------------------------------------
@@ -226,7 +243,7 @@ function knownSum(values: unknown[]): number | null {
  */
 export function pdfHeadlineTotals(args: {
   events: Array<{ totalAffectedPopulation?: number | null; totalEconomicDamage?: number | null }>;
-  economicDamageData: Array<{ totalLoss?: number | null }>;
+  economicDamageData: Array<{ id?: string; totalLoss?: number | null }>;
   exposureData: Array<{ buildingCount?: number | null }>;
   sectorRows: readonly object[];
   nationalSummary: object;
@@ -246,7 +263,7 @@ export function pdfHeadlineTotals(args: {
     knownSum(exposureData.map(exposure => exposure.buildingCount)) ??
     knownNumber(ns.Buildings_Exposed_To_Any_Hazard);
   const totalLoss =
-    knownSum(economicDamageData.map(damage => damage.totalLoss)) ??
+    knownSum(oneViewOfLoss(economicDamageData).map(damage => damage.totalLoss)) ??
     knownSum(events.map(event => event.totalEconomicDamage)) ??
     knownNumber(ns.Total_Loss);
   return { totalAffectedPop, damagedBuildings, exposedBuildings, totalLoss };
@@ -270,6 +287,8 @@ export function situationNarrative(args: {
   totalLoss: number | null;
   formatInteger: (value: number) => string;
   formatUsd: (value: number) => string;
+  /** "5 of 6" where a figure adds only the areas that have one */
+  partial?: { people?: string; damaged?: string; loss?: string };
 }): string {
   const { totalAffectedPop, damagedBuildings, exposedBuildings, totalLoss } = args;
   const damaging = (totalLoss ?? 0) > 0 || (damagedBuildings ?? 0) > 0;
@@ -278,16 +297,20 @@ export function situationNarrative(args: {
       ? `${args.eventName} impacted ${args.country}, with modelled damage across the areas assessed. `
       : `This report summarises the modelled impacts of ${args.eventName} in ${args.country}. `) +
     (totalAffectedPop !== null && totalAffectedPop > 0
-      ? `Approximately ${args.formatInteger(totalAffectedPop)} people were exposed to hazard impacts. `
+      ? args.partial?.people
+        ? `At least ${args.formatInteger(totalAffectedPop)} people were exposed to hazard impacts (figures for ${args.partial.people} areas only). `
+        : `Approximately ${args.formatInteger(totalAffectedPop)} people were exposed to hazard impacts. `
       : '') +
     (damagedBuildings !== null && damagedBuildings > 0
-      ? `${args.formatInteger(damagedBuildings)} buildings were damaged` +
+      ? `${args.partial?.damaged ? 'At least ' : ''}${args.formatInteger(damagedBuildings)} buildings were damaged` +
         (exposedBuildings !== null
           ? ` out of ${args.formatInteger(exposedBuildings)} in the exposed area. `
           : '. ')
       : '') +
     (totalLoss !== null && totalLoss > 0
-      ? `Total estimated economic losses amount to ${args.formatUsd(totalLoss)}. `
+      ? args.partial?.loss
+        ? `Estimated economic losses are at least ${args.formatUsd(totalLoss)} (figures for ${args.partial.loss} areas only). `
+        : `Total estimated economic losses amount to ${args.formatUsd(totalLoss)}. `
       : '')
   );
 }
@@ -308,4 +331,53 @@ export function csvCells(
     ...cells.map(cell => (cell === null || cell === undefined ? '' : String(cell))),
     unavailable.join('; '),
   ];
+}
+
+/**
+ * One line saying where each loss table came from ("Loss table sources: national summary, sector table from
+ * repository files."), or null when there is no information. Exports carry it so the source is never a guess.
+ */
+export function lossSourceNote(
+  sources: Record<string, 'file' | 'partner_api' | 'partner_api_derived'> | undefined | null
+): string | null {
+  const tables: Record<string, string> = {
+    regionalSummary: 'regional summary',
+    nationalSummary: 'national summary',
+    impactByAsset: 'asset table',
+    impactBySector: 'sector table',
+    regionalSummaryBySector: 'regional sector table',
+  };
+  const origins = {
+    file: 'from repository files',
+    partner_api: 'from the Partner API',
+    partner_api_derived: "summed from the Partner API's regional rows",
+  };
+  const parts = (Object.keys(origins) as Array<keyof typeof origins>).flatMap(origin => {
+    const names = Object.entries(sources ?? {})
+      .filter(([, source]) => source === origin)
+      .map(([table]) => tables[table] ?? table);
+    return names.length > 0 ? [`${names.join(', ')} ${origins[origin]}`] : [];
+  });
+  return parts.length > 0 ? `Loss table sources: ${parts.join('; ')}.` : null;
+}
+
+/**
+ * A report tile's label. The tiles hold one short line, so a partial figure is named with a short label and
+ * the "6 of 7 areas" is said in the overview sentence beside it.
+ */
+const SHORT_TILE_LABELS: Record<string, string> = {
+  'People Affected': 'People',
+  'Total Economic Damage': 'Damage',
+  'Buildings Damaged': 'Damaged',
+  'Buildings Exposed': 'Exposed',
+};
+
+export function partialLabel(label: string, coverage: string | undefined): string {
+  return coverage ? `${SHORT_TILE_LABELS[label] ?? label} (partial)` : label;
+}
+
+/** The sector table's total row: it adds only the rows that have a loss figure */
+export function totalRowLabel(rows: ReadonlyArray<{ Total_Loss?: unknown }>): string {
+  const known = rows.filter(row => readLoss(row.Total_Loss).status === 'known').length;
+  return known < rows.length ? `PARTIAL TOTAL (${known} of ${rows.length})` : 'TOTAL';
 }

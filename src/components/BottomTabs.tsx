@@ -4,6 +4,7 @@ import { districtImpactRows } from '@/utils/districtImpactRows';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import ScenarioBreakdownTable, { ScenarioBaselineNotice } from './ScenarioBreakdownTable';
 import SectorClassificationNote from './SectorClassificationNote';
+import PartialTotalNote from './PartialTotalNote';
 import dynamic from 'next/dynamic';
 import {
   Event,
@@ -28,24 +29,12 @@ import {
   getAggregationLabel as getCountryAggregationLabel,
 } from '@/data/countryConfigs';
 import { formatCurrency, formatNumber } from '@/utils/formatters';
-import { knownTotal } from '@/utils/lossFigures';
+import { knownNumber, knownTotal } from '@/utils/lossFigures';
 import { addKnownPopulation } from '@/utils/filterUtils';
 import { areaMatchesSelection } from '@/utils/adminNormalization';
 import { getFilteredData } from '../stores/filteredDataStore';
 import { aggregateEventsByLevel, filterEconomicDamageData } from '@/utils/filterUtils';
-import {
-  AlertCircle,
-  AlertTriangle,
-  Building2,
-  Download,
-  Info,
-  MapPin,
-  Construction,
-} from 'lucide-react';
-
-const BuildingsTable = dynamic(() => import('./BuildingsTable'), {
-  loading: () => <div className="text-xs text-slate-400">Loading buildings...</div>,
-});
+import { AlertCircle, AlertTriangle, Download, Info, MapPin, Construction } from 'lucide-react';
 
 const RoadsTable = dynamic(() => import('./RoadsTable'), {
   loading: () => <div className="text-xs text-slate-400">Loading roads...</div>,
@@ -67,10 +56,9 @@ interface BottomTabsProps {
   districts: District[];
   provinces: Province[];
   selectedRegion?: string | null;
-  damagedBuildings?: GeoJSON.FeatureCollection | null;
   damagedRoads?: GeoJSON.FeatureCollection | null;
   onZoomToAsset?: (coordinates: [number, number], zoom?: number) => void;
-  onRequestDamageData?: (type: 'buildings' | 'roads') => void;
+  onRequestDamageData?: (type: 'roads') => void;
   countryCode: CountryCode;
   /** Hazard scenario shown on the map, if the country has a scenario catalog */
   hazardScenario?: HazardScenarioSelection | null;
@@ -88,7 +76,7 @@ interface BottomTabsProps {
   regionalImpacts?: GeoJSON.FeatureCollection | null;
 }
 
-type TabType = 'exposure' | 'economic-sector' | 'economic-asset' | 'events' | 'buildings' | 'roads';
+type TabType = 'exposure' | 'economic-sector' | 'economic-asset' | 'events' | 'roads';
 
 export default function BottomTabs({
   events,
@@ -106,7 +94,6 @@ export default function BottomTabs({
   districts,
   provinces,
   selectedRegion = null,
-  damagedBuildings = null,
   damagedRoads = null,
   onZoomToAsset,
   onRequestDamageData,
@@ -146,10 +133,7 @@ export default function BottomTabs({
     if (activeTab === 'roads' && !damagedRoads) {
       onRequestDamageData?.('roads');
     }
-    if (activeTab === 'buildings' && !damagedBuildings) {
-      onRequestDamageData?.('buildings');
-    }
-  }, [activeTab, damagedRoads, damagedBuildings, onRequestDamageData]);
+  }, [activeTab, damagedRoads, onRequestDamageData]);
 
   // Export to CSV helper function
   const exportToCSV = (data: any[], filename: string, headers: string[]) => {
@@ -284,8 +268,8 @@ export default function BottomTabs({
           id: row.Region_ID || row.Region,
           name: typeof row.Region === 'string' ? row.Region.trim() : row.Region,
           totalEvents: 1, // Each region is one entry
-          totalAffectedPopulation: Number(row.Population_Exposed_To_Any_Hazard) || 0,
-          totalEconomicDamage: Number(row.Total_Loss) || 0,
+          totalAffectedPopulation: knownNumber(row.Population_Exposed_To_Any_Hazard),
+          totalEconomicDamage: knownNumber(row.Total_Loss),
         }));
 
       if (filters.aggregationLevel === 'national') {
@@ -295,11 +279,8 @@ export default function BottomTabs({
             id: 'national',
             name: geographyUi.nationalLabel,
             totalEvents: 1,
-            totalAffectedPopulation: provinceRows.reduce(
-              (sum, r) => sum + r.totalAffectedPopulation,
-              0
-            ),
-            totalEconomicDamage: provinceRows.reduce((sum, r) => sum + r.totalEconomicDamage, 0),
+            totalAffectedPopulation: knownTotal(provinceRows.map(r => r.totalAffectedPopulation)),
+            totalEconomicDamage: knownTotal(provinceRows.map(r => r.totalEconomicDamage)),
           },
         ];
       }
@@ -315,7 +296,9 @@ export default function BottomTabs({
         return selected.length > 0 ? selected : districtRows;
       }
       // Province: the summary CSV rows, biggest loss first (the CSV's own order is by region id)
-      return [...provinceRows].sort((a, b) => b.totalEconomicDamage - a.totalEconomicDamage);
+      return [...provinceRows].sort(
+        (a, b) => (b.totalEconomicDamage ?? -1) - (a.totalEconomicDamage ?? -1)
+      );
     }
 
     // Event-based aggregation -used when filters are active or CSV is absent.
@@ -827,6 +810,7 @@ export default function BottomTabs({
                   loss: d.totalLoss,
                 }))}
               />
+              <PartialTotalNote values={filteredSectorEconomicData.map(d => d.totalLoss)} />
               <div className="flex items-center justify-between px-4 py-2">
                 <div className="text-sm text-slate-400">
                   Economic Damage aggregated by sector. For asset-specific details, see the
@@ -957,6 +941,10 @@ export default function BottomTabs({
                   reason="No asset-type breakdown is available for this scenario."
                 />
               )}
+              <PartialTotalNote
+                values={filteredAssetEconomicData.map(d => d.totalLoss)}
+                noun="asset types"
+              />
               <div className="flex items-center justify-between px-4 py-2">
                 <div className="text-sm text-slate-400">
                   Economic damage aggregated by individual asset type. For sector-level aggregates,
@@ -1050,27 +1038,6 @@ export default function BottomTabs({
               </div>
             </div>
           )}
-
-        {/* Buildings Tab */}
-        {activeTab === 'buildings' && (
-          <div className="overflow-y-auto">
-            {damagedBuildings && onZoomToAsset ? (
-              <BuildingsTable
-                data={damagedBuildings}
-                onZoom={onZoomToAsset}
-                maxHeight="calc(100vh - 400px)"
-              />
-            ) : (
-              <div className="glass-panel rounded-lg p-8 text-center">
-                <Building2 className="w-12 h-12 mx-auto mb-3 text-slate-400" />
-                <p className="text-slate-200 font-medium">No building damage data available</p>
-                <p className="text-sm text-slate-400 mt-1">
-                  Building data will appear here when loaded
-                </p>
-              </div>
-            )}
-          </div>
-        )}
 
         {/* Roads Tab */}
         {activeTab === 'roads' && (

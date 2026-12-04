@@ -5,11 +5,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import BottomTabs from '../BottomTabs';
 
-jest.mock('../BuildingsTable', () => {
-  const Stub = () => null;
-  Stub.displayName = 'BuildingsTable';
-  return Stub;
-});
 jest.mock('../RoadsTable', () => {
   const Stub = () => null;
   Stub.displayName = 'RoadsTable';

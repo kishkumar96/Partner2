@@ -2,6 +2,12 @@
 
 import {
   csvCells,
+  coverageOf,
+  partialLabel,
+  totalRowLabel,
+  isAssetRecord,
+  oneViewOfLoss,
+  lossSourceNote,
   knownNumber,
   knownTotal,
   pdfFigure,
@@ -140,6 +146,8 @@ const getContainRect = (
 };
 
 interface ExportButtonsProps {
+  /** Where each loss table came from: the repository's files, or the partner API (TD-021) */
+  lossSources?: Record<string, 'file' | 'partner_api' | 'partner_api_derived'>;
   events: Event[];
   exposureData: ExposureData[];
   economicDamageData: EconomicDamageData[];
@@ -190,6 +198,7 @@ export interface ExportMenuAction {
 }
 
 export default function ExportButtons({
+  lossSources,
   events,
   exposureData,
   economicDamageData,
@@ -654,19 +663,25 @@ export default function ExportButtons({
 
       const keyFigures = [
         {
-          label: 'People Affected',
+          label: partialLabel(
+            'People Affected',
+            coverageOf(ns, 'Population_Exposed_To_Any_Hazard')
+          ),
           value: pdfFigure(totalAffectedPop, integerFormatter.format),
         },
         {
-          label: 'Buildings Damaged',
+          label: partialLabel('Buildings Damaged', coverageOf(ns, 'Damaged_Buildings')),
           value: pdfFigure(damagedBuildings, integerFormatter.format),
         },
         {
-          label: 'Buildings Exposed',
+          label: partialLabel(
+            'Buildings Exposed',
+            coverageOf(ns, 'Buildings_Exposed_To_Any_Hazard')
+          ),
           value: pdfFigure(exposedBuildings, integerFormatter.format),
         },
         {
-          label: 'Total Economic Damage',
+          label: partialLabel('Total Economic Damage', coverageOf(ns, 'Total_Loss')),
           value: pdfFigure(totalLoss, formatCompactUsd),
         },
         {
@@ -690,6 +705,11 @@ export default function ExportButtons({
           totalLoss,
           formatInteger: integerFormatter.format,
           formatUsd: formatCompactUsd,
+          partial: {
+            people: coverageOf(ns, 'Population_Exposed_To_Any_Hazard'),
+            damaged: coverageOf(ns, 'Damaged_Buildings'),
+            loss: coverageOf(ns, 'Total_Loss'),
+          },
         }) +
         `This Situation Report was generated from the Pacific Disaster Impact & Exposure (PDIE) ` +
         `Dashboard using satellite-derived and modelled hazard and exposure data provided by SPC.`;
@@ -714,6 +734,7 @@ export default function ExportButtons({
         fullCountryName: cFull,
         cycloneEventName: eventName,
         mapImageUrl,
+        sourceNote: lossSourceNote(lossSources) ?? undefined,
         keyFigures,
         impactBySector,
         nationalSummary,
@@ -900,7 +921,8 @@ export default function ExportButtons({
         sectorTotalsById.set(exp.sectorId, existing);
       });
 
-      economicDamageData.forEach(damage => {
+      // One view only: the asset records are the same loss again and would double the sector rows
+      oneViewOfLoss(economicDamageData).forEach(damage => {
         const existing = sectorTotalsById.get(damage.sectorId) ?? {
           exposedBuildings: 0,
           damagedBuildings: 0,
@@ -1447,7 +1469,7 @@ export default function ExportButtons({
         doc.setFontSize(7);
         doc.setFont('helvetica', 'bold');
         doc.setTextColor(...OCHA_DARK);
-        doc.text('TOTAL', TCOL_X[0] + CELL_PAD_X, y);
+        doc.text(totalRowLabel(sectorRows), TCOL_X[0] + CELL_PAD_X, y);
         doc.text(pdfFigure(totalSectorLoss, formatUsd), TCOL_X[4] + CELL_PAD_X, y);
         y += ROW_H + -2;
       }
@@ -1460,6 +1482,11 @@ export default function ExportButtons({
       doc.text(PDF_TEMPLATE_CONFIG.labels.dataSourceNote, PW / 2, y + 0.6, {
         align: 'center',
       });
+      const pdfSourceNote = lossSourceNote(lossSources);
+      if (pdfSourceNote) {
+        y += 4;
+        doc.text(pdfSourceNote, PW / 2, y + 0.6, { align: 'center' });
+      }
       y += 10;
 
       // ── QR CODE ───────────────────────────────────────────────────────────
@@ -1546,6 +1573,7 @@ export default function ExportButtons({
           'hazard',
           'sector',
           'severity',
+          'severity_basis',
           'affected_population',
           'economic_damage_usd',
           'latitude',
@@ -1570,6 +1598,7 @@ export default function ExportButtons({
               getHazardName(event.hazardId),
               '',
               event.severity,
+              event.severityBasis ?? '',
               event.totalAffectedPopulation,
               event.totalEconomicDamage,
               event.location.lat,
@@ -1599,6 +1628,7 @@ export default function ExportButtons({
               getHazardName(exp.hazardId),
               getSectorName(exp.sectorId),
               '',
+              '',
               exp.population,
               '',
               '',
@@ -1623,11 +1653,12 @@ export default function ExportButtons({
         rows.push(
           csvCells(
             [
-              'economic_damage',
+              isAssetRecord(damage) ? 'economic_damage_by_asset' : 'economic_damage_by_sector',
               '',
               '',
               getHazardName(damage.hazardId),
               getSectorName(damage.sectorId),
+              '',
               '',
               '',
               '',
@@ -1649,6 +1680,23 @@ export default function ExportButtons({
           )
         );
       });
+
+      // Notes a reader needs before adding a column up. Padded to the header's width.
+      const notes = [
+        lossSourceNote(lossSources),
+        economicDamageData.length > 0
+          ? 'economic_damage_by_sector and economic_damage_by_asset are two views of the same loss: do not add them together.'
+          : null,
+        events.some(event => event.parentEventId)
+          ? 'event rows for sectors come from the by-area sector map, which may not carry every sector: they are not the national total.'
+          : null,
+      ];
+      for (const note of notes) {
+        if (note) {
+          const cells = ['metadata', note, ...Array(rows[0].length - 3).fill('')];
+          rows.push(csvCells(cells));
+        }
+      }
 
       const csvContent = rows.map(row => row.map(cell => toCsvCell(cell)).join(',')).join('\n');
 
@@ -1938,6 +1986,7 @@ export default function ExportButtons({
             reportDate={previewData.reportDate}
             fullCountryName={previewData.fullCountryName}
             cycloneEventName={previewData.cycloneEventName}
+            sourceNote={previewData.sourceNote}
             mapImageUrl={previewData.mapImageUrl}
             keyFigures={previewData.keyFigures}
             impactBySector={previewData.impactBySector}

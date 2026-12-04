@@ -1,3 +1,4 @@
+import type { Severity, SeverityBasis } from '@/utils/severity';
 import type { LucideIcon } from 'lucide-react';
 
 export interface Hazard {
@@ -39,7 +40,10 @@ export interface RegionalImpact {
     lat: number;
     lng: number;
   };
-  severity: 'low' | 'medium' | 'high' | 'critical';
+  /** 'unknown' when the input is missing or invalid; never 'low' for that */
+  severity: Severity;
+  /** What `severity` is calculated from */
+  severityBasis?: SeverityBasis;
   /** null when the data has no figure (never 0 for unavailable) */
   affectedPopulation: number | null;
   economicDamage: number | null;
@@ -72,7 +76,10 @@ export interface Event {
   totalAffectedPopulation: number | null;
   totalEconomicDamage: number | null; // null: no loss figure known
   affectedRegions: number; // Count of regions/districts impacted
-  severity: 'low' | 'medium' | 'high' | 'critical';
+  /** 'unknown' when the input is missing or invalid; never 'low' for that */
+  severity: Severity;
+  /** What `severity` is calculated from */
+  severityBasis?: SeverityBasis;
 
   // Primary location (e.g., landfall point or country center)
   location: {
@@ -132,7 +139,7 @@ export interface EconomicDamageData {
 export interface SummaryStats {
   totalEvents: number;
   totalAffectedPopulation: number | null; // null: no population figure known
-  totalEconomicDamage: number;
+  totalEconomicDamage: number | null; // null: no loss figure known
 }
 
 export type AggregationLevel = 'district' | 'province' | 'national';

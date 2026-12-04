@@ -12,6 +12,9 @@ import {
   formatSummaryNumber,
   formatSummaryPercent,
   knownTotal,
+  oneViewOfLoss,
+  partialLabel,
+  totalRowLabel,
   pdfFigure,
   pdfHeadlineTotals,
   situationNarrative,
@@ -113,6 +116,7 @@ describe('csvTotalsOf (L-2, L-19)', () => {
       affectedPopulation: 5,
       districtCount: 2,
       lossCoverage: '1 of 2', // region B has no loss figure: the sum is labelled partial
+      populationCoverage: '1 of 2',
     });
     expect(
       csvTotalsOf({
@@ -403,5 +407,53 @@ describe('csvCells and knownTotal (TD-021F)', () => {
     expect(knownTotal([1, '2', null, '', 'abc'])).toBe(3);
     expect(knownTotal([null, ''])).toBeNull();
     expect(knownTotal([0])).toBe(0);
+  });
+});
+
+describe('one view of the loss (found in the browser review: the export held it twice)', () => {
+  const records = [
+    { id: 'damage-sector-0', totalLoss: 18_100_838 },
+    { id: 'damage-sector-1', totalLoss: 213_636_015 },
+    { id: 'damage-asset-0', totalLoss: 226_151_094 },
+    { id: 'damage-asset-1', totalLoss: 5_585_759 },
+  ];
+
+  it('the headline adds the sector records only, not sector plus asset', () => {
+    const totals = pdfHeadlineTotals({
+      events: [],
+      economicDamageData: records,
+      exposureData: [],
+      sectorRows: [],
+      nationalSummary: {},
+    });
+    expect(totals.totalLoss).toBe(231_736_853);
+  });
+
+  it('uses the asset records when there is no sector record', () => {
+    expect(oneViewOfLoss(records.slice(2))).toHaveLength(2);
+    expect(oneViewOfLoss(records).map(r => r.id)).toEqual(['damage-sector-0', 'damage-sector-1']);
+  });
+});
+
+describe('partial figures in the report (found with an incomplete-data PDF)', () => {
+  it('labels, total rows and sentences say when a figure adds only some', () => {
+    expect(partialLabel('Total Economic Damage', '5 of 6')).toBe('Damage (partial)');
+    expect(partialLabel('Total Economic Damage', undefined)).toBe('Total Economic Damage');
+    expect(totalRowLabel([{ Total_Loss: 1 }, { Total_Loss: '' }])).toBe('PARTIAL TOTAL (1 of 2)');
+    expect(totalRowLabel([{ Total_Loss: 0 }])).toBe('TOTAL');
+    const text = situationNarrative({
+      eventName: 'E',
+      country: 'C',
+      totalAffectedPop: 10,
+      damagedBuildings: 2,
+      exposedBuildings: null,
+      totalLoss: 5,
+      formatInteger: String,
+      formatUsd: n => `$${n}`,
+      partial: { people: '5 of 6', loss: '5 of 6' },
+    });
+    expect(text).toMatch(/At least 10 people .* \(figures for 5 of 6 areas only\)/);
+    expect(text).toMatch(/losses are at least \$5 \(figures for 5 of 6 areas only\)/);
+    expect(text).not.toMatch(/Total estimated economic losses amount to/);
   });
 });

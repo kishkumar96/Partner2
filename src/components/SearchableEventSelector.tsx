@@ -1,5 +1,6 @@
 'use client';
 
+import { severityLabel } from '@/utils/severity';
 import { useState, useMemo, useEffect } from 'react';
 import { District, Event, Hazard } from '@/types';
 import { Search, X, CheckSquare, Square } from 'lucide-react';
@@ -239,10 +240,12 @@ export default function SearchableEventSelector({
                           ? 'bg-orange-500/20 text-orange-300 border-orange-500/30'
                           : event.severity === 'medium'
                             ? 'bg-yellow-500/20 text-yellow-300 border-yellow-500/30'
-                            : 'bg-slate-700 text-slate-300 border-slate-600'
+                            : event.severity === 'unknown'
+                              ? 'bg-transparent text-slate-300 border-dashed border-slate-400'
+                              : 'bg-slate-700 text-slate-300 border-slate-600'
                     }`}
                   >
-                    {event.severity}
+                    {severityLabel(event.severity, event.severityBasis)}
                   </div>
                 </label>
               );

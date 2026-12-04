@@ -1,11 +1,14 @@
+import { readLoss } from '@/utils/lossValue';
+
 type AnyRecord = Record<string, unknown>;
 
 export interface NormalizedAreaMetrics {
   id: string;
   name: string;
   totalEvents: number;
-  totalAffectedPopulation: number;
-  totalEconomicDamage: number;
+  /** null when no row of the area has a figure (never 0 for unavailable) */
+  totalAffectedPopulation: number | null;
+  totalEconomicDamage: number | null;
 }
 
 const AREA_ID_KEYS = [
@@ -24,6 +27,12 @@ const AREA_NAME_KEYS = ['areaName', 'Region', 'name', 'districtName', 'provinceN
 function toNumber(value: unknown): number {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/** A missing or invalid figure adds nothing; a total with no known figure stays null */
+function addKnown(total: number | null, raw: unknown): number | null {
+  const value = readLoss(raw);
+  return value.status === 'known' ? (total ?? 0) + value.value : total;
 }
 
 function normalizeToken(value: unknown): string {
@@ -85,16 +94,16 @@ export function normalizeSummaryAreaRows(rows: AnyRecord[]): NormalizedAreaMetri
       id,
       name,
       totalEvents: 1,
-      totalAffectedPopulation: 0,
-      totalEconomicDamage: 0,
+      totalAffectedPopulation: null,
+      totalEconomicDamage: null,
     };
 
     const affectedPopulation =
       row.totalAffectedPopulation ?? row.Population_Exposed_To_Any_Hazard ?? row.populationExposed;
     const economicDamage = row.totalEconomicDamage ?? row.Total_Loss ?? row.totalLoss;
 
-    current.totalAffectedPopulation += toNumber(affectedPopulation);
-    current.totalEconomicDamage += toNumber(economicDamage);
+    current.totalAffectedPopulation = addKnown(current.totalAffectedPopulation, affectedPopulation);
+    current.totalEconomicDamage = addKnown(current.totalEconomicDamage, economicDamage);
 
     grouped.set(key, current);
   });
@@ -108,8 +117,8 @@ export function normalizeEventAreaRows(rows: AnyRecord[]): NormalizedAreaMetrics
       id: getAreaId(row),
       name: getAreaName(row),
       totalEvents: toNumber(row.totalEvents),
-      totalAffectedPopulation: toNumber(row.totalAffectedPopulation),
-      totalEconomicDamage: toNumber(row.totalEconomicDamage),
+      totalAffectedPopulation: addKnown(null, row.totalAffectedPopulation),
+      totalEconomicDamage: addKnown(null, row.totalEconomicDamage),
     }))
     .filter(row => row.name.trim().length > 0);
 }

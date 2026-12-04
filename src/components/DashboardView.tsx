@@ -513,6 +513,10 @@ export default function DashboardView({
   const [impactByAssetType, setImpactByAssetType] = useState<any[]>([]);
   const [impactBySector, setImpactBySector] = useState<any[] | undefined>();
   const [nationalSummary, setNationalSummary] = useState<any[] | undefined>();
+  // Where each loss table came from: the repository's files, or the partner API (TD-021)
+  const [lossSources, setLossSources] = useState<
+    Record<string, 'file' | 'partner_api' | 'partner_api_derived'> | undefined
+  >();
   const [damagedBuildings, setDamagedBuildings] = useState<any>(null);
   const [damagedRoads, setDamagedRoads] = useState<any>(null);
   const [regionalImpactsGeoJSON, setRegionalImpactsGeoJSON] =
@@ -1938,7 +1942,7 @@ export default function DashboardView({
     if ((damagedBuildings || damagedRoads) && analysisMode !== 'forecast') {
       baseSteps.push({
         title: 'Inspect Asset-Level Damage',
-        body: 'View individual damaged buildings and road segments with severity ratings, precise coordinates, and damage classifications.',
+        body: 'The Roads tab lists damaged road segments and zooms to them. Damaged buildings are shown on the map; click one for its details.',
         selector: '[data-tour="asset-tabs"]',
         category: 'Analysis',
         targetLabel: 'Asset inspection',
@@ -2866,6 +2870,7 @@ export default function DashboardView({
     setImpactByAssetType([]);
     setImpactBySector(undefined);
     setNationalSummary(undefined);
+    setLossSources(undefined);
     setRegionalSummary([]);
     setRegionalSummaryBySector([]);
     setCycloneTrackData(null);
@@ -2990,6 +2995,7 @@ export default function DashboardView({
       if (realData.nationalSummary) {
         setNationalSummary(realData.nationalSummary);
       }
+      if (realData.lossSources) setLossSources(realData.lossSources as never);
 
       if (realData.regionalSummary) {
         setRegionalSummary(realData.regionalSummary);
@@ -3077,6 +3083,9 @@ export default function DashboardView({
           // The first pass may have found no risk tables yet; this pass says where they came from
           setDevDataSourceLabel(label => withRiskSource(label, supplementary.riskDataSource));
           if (supplementary.nationalSummary) setNationalSummary(supplementary.nationalSummary);
+          if (supplementary.lossSources) {
+            setLossSources(previous => ({ ...previous, ...supplementary.lossSources }) as never);
+          }
           if (supplementary.impactByAsset) setImpactByAssetType(supplementary.impactByAsset);
           if (supplementary.impactBySector) setImpactBySector(supplementary.impactBySector);
           if (supplementary.regionalSummaryBySector) {
@@ -3580,9 +3589,13 @@ export default function DashboardView({
                   countryName={COUNTRIES[selectedCountry].name}
                   fullCountryName={COUNTRIES[selectedCountry].fullName}
                   countryCode={selectedCountry}
-                  cycloneEventName={exportEvents[0]?.name || countryEvents[0]?.name}
+                  cycloneEventName={
+                    // The event record, as the header names it: the event list can hold only sector rows
+                    activeEventRecord?.name ?? exportEvents.find(e => !e.parentEventId)?.name
+                  }
                   impactBySector={scopedRisk.impactBySector}
                   nationalSummary={scopedRisk.nationalSummary}
+                  lossSources={lossSources}
                   mapInstance={mapInstance}
                   hazardScenario={
                     isPlanningMode && inundationLayerOn ? effectiveHazardScenario : null
@@ -4312,7 +4325,6 @@ export default function DashboardView({
               regionalImpacts={scopedRisk.regionalImpactsGeoJSON}
               hazardLossScope={hazardLossScope}
               hazardLossScopeComplete={scopedRisk.complete}
-              damagedBuildings={damagedBuildings}
               damagedRoads={damagedRoads}
               onZoomToAsset={handleZoomToAsset}
               onRequestDamageData={handleRequestDamageData}
