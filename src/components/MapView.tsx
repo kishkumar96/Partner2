@@ -24,6 +24,7 @@ import { enforceLayerStack } from '@/utils/layerStack';
 import type { CycloneForecastPoint } from '@/utils/cycloneAnimationLoader';
 import type { StoryBeat } from '@/utils/cycloneStory';
 import HazardScenarioBadge from './HazardScenarioBadge';
+import FloodMapKey from './FloodMapKey';
 import RealDataLayers, { type HazardLayerIssue } from './RealDataLayers';
 import RegionalImpactsLayer, { type RegionalImpactsDebugState } from './RegionalImpactsLayer';
 import DamagedBuildingsLayer from './DamagedBuildingsLayer';
@@ -1392,6 +1393,10 @@ export default function MapView({
           countryName={COUNTRIES[selectedCountry]?.name ?? selectedCountry}
           visible={showInundationLayer}
         />
+      )}
+
+      {showOverlays && showInundationLayer && hazardScenarioSelection && mapInstance && (
+        <FloodMapKey map={mapInstance} scenarioKey={JSON.stringify(hazardScenarioSelection)} />
       )}
 
       {showOverlays && wmsWarning && (

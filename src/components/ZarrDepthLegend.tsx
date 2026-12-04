@@ -1,5 +1,6 @@
 import type { RealWMSLayer } from '@/data/realThreddsLayers';
 import { DEPTH_ALPHA, DEPTH_RAMP_MAX_M, depthRgb } from '@/utils/hazardZarr';
+import { DEPTH_LAYER_OPACITY } from '@/utils/hazardZarrMapLayer';
 
 /**
  * The legend of a hazard scenario drawn from the Zarr store: the exact colour scale the picture is
@@ -7,13 +8,11 @@ import { DEPTH_ALPHA, DEPTH_RAMP_MAX_M, depthRgb } from '@/utils/hazardZarr';
  * the legend cannot drift from the map.
  */
 
-/** Layer opacity set when the picture is added to the map (hazardZarrMapLayer) */
-const LAYER_OPACITY = 0.85;
 const TICKS = Array.from({ length: DEPTH_RAMP_MAX_M + 1 }, (_, metres) => metres);
 
 /** The scale as a CSS gradient, with the opacity the map really paints it at. */
 export function depthScaleGradient(): string {
-  const alpha = ((DEPTH_ALPHA / 255) * LAYER_OPACITY).toFixed(3);
+  const alpha = ((DEPTH_ALPHA / 255) * DEPTH_LAYER_OPACITY).toFixed(3);
   const stops = TICKS.map(metres => {
     const [red, green, blue] = depthRgb(metres);
     return `rgba(${red}, ${green}, ${blue}, ${alpha}) ${(metres / DEPTH_RAMP_MAX_M) * 100}%`;
@@ -29,7 +28,7 @@ export default function ZarrDepthLegend({ layer }: { layer: Pick<RealWMSLayer, '
 
       <div
         role="img"
-        aria-label={`Flood depth colour scale: pale blue at 0 metres, darker blue to 5 metres and deeper`}
+        aria-label={`Flood depth colour scale: cyan-blue at 0 metres, through blue to purple at 5 metres and deeper`}
         className="h-4 rounded border border-white/10"
         style={{ background: depthScaleGradient() }}
         data-testid="zarr-depth-scale"

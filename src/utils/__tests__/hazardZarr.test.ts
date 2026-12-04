@@ -83,28 +83,22 @@ describe('hazardZarrEnabled', () => {
 });
 
 describe('depthToRgba', () => {
-  // red and green channels the server's own numpy code gives for these float32 depths
-  const VALUES = [0, 0.01, 0.1, 0.33, 1, 1.5, 2.5, 3.14159, 4.99, 5, 7, -1, 0.2, 4.2, 3.7];
-  const RED = [120, 119, 117, 112, 96, 84, 60, 44, 0, 0, 0, 120, 115, 19, 31];
-  const GREEN = [200, 199, 196, 186, 160, 140, 100, 74, 0, 0, 0, 200, 192, 32, 52];
-
-  it('gives the same colours as the server-drawn tiles', () => {
-    const rgba = depthToRgba(new Float32Array(VALUES), VALUES.length, 1, false);
-    VALUES.forEach((value, i) => {
-      expect([value, rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2], rgba[i * 4 + 3]]).toEqual([
-        value,
-        RED[i],
-        GREEN[i],
-        255,
-        190,
-      ]);
-    });
+  it('paints each depth in its ramp colour, opaque enough to read', () => {
+    const values = [0, 0.5, 2, 5, 7];
+    const rgba = depthToRgba(new Float32Array(values), values.length, 1, false);
+    expect(values.map((_, i) => Array.from(rgba.slice(i * 4, i * 4 + 4)))).toEqual([
+      [43, 179, 217, 240],
+      [37, 160, 215, 240],
+      [30, 103, 201, 240],
+      [74, 20, 134, 240],
+      [74, 20, 134, 240],
+    ]);
   });
 
   it('leaves cells with no data transparent', () => {
     const rgba = depthToRgba(new Float32Array([Number.NaN, 1]), 2, 1, false);
     expect(Array.from(rgba.slice(0, 4))).toEqual([0, 0, 0, 0]);
-    expect(rgba[7]).toBe(190);
+    expect(rgba[7]).toBe(240);
   });
 
   it('flips the rows when asked, so a south-to-north grid draws north-up', () => {
@@ -179,7 +173,7 @@ describe('loadHazardScenario', () => {
     expect([scenario.width, scenario.height]).toEqual([10, 6]);
     expect(scenario.wetCells).toBe(60);
     expect(scenario.maxDepth).toBeCloseTo(15.9, 4);
-    expect(Array.from(scenario.rgba.slice(0, 4))).toEqual([0, 0, 255, 190]); // deeper than 5 m
+    expect(Array.from(scenario.rgba.slice(0, 4))).toEqual([74, 20, 134, 240]); // deeper than 5 m
     expect(scenario.corners).toHaveLength(4);
     const [topLeft, topRight, bottomRight, bottomLeft] = scenario.corners;
     // pyproj, at the outer edges of the 10 x 6 grid
@@ -201,7 +195,7 @@ describe('loadHazardScenario', () => {
     expect(scenario.wetCells).toBe(60 - 15);
     // the top row of the picture is the north: array row 5, where columns 5-9 are NaN
     expect(scenario.rgba[5 * 4 + 3]).toBe(0);
-    expect(scenario.rgba[3]).toBe(190);
+    expect(scenario.rgba[3]).toBe(240);
   });
 
   it('finds the 0 m scenario, which a missing-data marker used to hide', async () => {
@@ -252,11 +246,21 @@ describe('storeFor', () => {
 
 describe('depthRgb', () => {
   it('is the colour of each depth on the legend and the picture alike', () => {
-    expect(depthRgb(0)).toEqual([120, 200, 255]);
-    expect(depthRgb(2.5)).toEqual([60, 100, 255]);
-    expect(depthRgb(5)).toEqual([0, 0, 255]);
-    expect(depthRgb(40)).toEqual([0, 0, 255]); // deeper than 5 m shares the darkest colour
-    expect(depthRgb(-3)).toEqual([120, 200, 255]);
+    expect(depthRgb(0)).toEqual([43, 179, 217]);
+    expect(depthRgb(2)).toEqual([30, 103, 201]);
+    expect(depthRgb(5)).toEqual([74, 20, 134]);
+    expect(depthRgb(40)).toEqual([74, 20, 134]); // deeper than 5 m shares the darkest colour
+    expect(depthRgb(-3)).toEqual([43, 179, 217]);
+  });
+
+  it('gets darker with every step deeper, so depth can be read as order', () => {
+    const luminance = (depth: number) => {
+      const [r, g, b] = depthRgb(depth).map(v => (v / 255) ** 2.2);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    for (let depth = 0.25; depth <= 5; depth += 0.25) {
+      expect(luminance(depth)).toBeLessThan(luminance(depth - 0.25));
+    }
   });
 
   it('is what depthToRgba draws', () => {

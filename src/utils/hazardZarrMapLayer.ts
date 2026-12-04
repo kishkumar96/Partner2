@@ -67,6 +67,9 @@ async function loadAndEncode(scenario: HazardScenarioRef): Promise<EncodedScenar
   return { dataUrl: encodePng(image), corners: image.corners };
 }
 
+/** The picture's opacity on the map; the legends paint their scale with it too */
+export const DEPTH_LAYER_OPACITY = 0.95;
+
 const CACHE_SIZE = 8;
 const finished = new Map<string, Promise<EncodedScenario>>();
 
@@ -111,16 +114,14 @@ function rememberRaster(scenario: HazardScenarioRef, image: ScenarioRaster) {
 }
 
 /**
- * How deep the water is at a point in a scenario. Uses the raster the picture was made from when it
- * is still held, and reads the scenario again when it is not.
+ * The raw depths of a scenario: the raster the picture was made from when it is still held, and read
+ * again when it is not.
  */
-export async function readScenarioDepth(
+export function readScenarioRaster(
   scenario: HazardScenarioRef,
-  longitude: number,
-  latitude: number,
   loadRaster: (scenario: HazardScenarioRef) => Promise<ScenarioRaster> = s =>
     loadHazardScenario(storeFor(s.storeUrl), s)
-): Promise<DepthReading> {
+): Promise<ScenarioRaster> {
   const key = keyOf(scenario);
   let raster = rasters.get(key);
   if (raster) {
@@ -130,7 +131,17 @@ export async function readScenarioDepth(
     keepRaster(key, raster);
     raster.catch(() => rasters.delete(key));
   }
-  return probeDepth(await raster, longitude, latitude);
+  return raster;
+}
+
+/** How deep the water is at a point in a scenario. */
+export async function readScenarioDepth(
+  scenario: HazardScenarioRef,
+  longitude: number,
+  latitude: number,
+  loadRaster?: (scenario: HazardScenarioRef) => Promise<ScenarioRaster>
+): Promise<DepthReading> {
+  return probeDepth(await readScenarioRaster(scenario, loadRaster), longitude, latitude);
 }
 
 /** Forget what was read (for tests, and after the store in the bucket is replaced). */
@@ -162,7 +173,7 @@ export async function addHazardZarrLayer(
     beforeId,
     isWanted,
     onFallback,
-    opacity = 0.85,
+    opacity = DEPTH_LAYER_OPACITY,
     load = loadAndEncode,
   } = options;
   if (map.getSource(sourceId) || map.getLayer(layerId)) return 'skipped';
