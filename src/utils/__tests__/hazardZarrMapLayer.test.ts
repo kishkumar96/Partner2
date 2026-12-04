@@ -65,7 +65,7 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('addHazardZarrLayer', () => {
-  it("adds the picture as an image source at its corners, and a raster layer with the tiles' look", async () => {
+  it('adds the picture as an image source at its corners, and a raster layer with its look', async () => {
     const map = fakeMap();
     expect(await addHazardZarrLayer(map, options())).toBe('added');
     expect(map.addedSources).toEqual([
@@ -77,7 +77,7 @@ describe('addHazardZarrLayer', () => {
       type: 'raster',
       source: 'wms-7',
       layout: { visibility: 'visible' },
-      paint: { 'raster-opacity': 0.85, 'raster-resampling': 'nearest' },
+      paint: { 'raster-opacity': 0.95, 'raster-resampling': 'nearest' },
     });
   });
 

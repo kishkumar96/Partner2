@@ -17,7 +17,7 @@ describe('depthScaleGradient', () => {
   it('is painted at the opacity the map draws it with, over a pale backdrop', () => {
     const gradient = depthScaleGradient();
     const alpha = Number(/, ([\d.]+)\) 0%/.exec(gradient)?.[1]);
-    expect(alpha).toBeCloseTo((DEPTH_ALPHA / 255) * 0.85, 3);
+    expect(alpha).toBeCloseTo((DEPTH_ALPHA / 255) * 0.95, 3);
     expect(gradient.endsWith(', #e2e8f0')).toBe(true);
     expect(gradient.startsWith('linear-gradient(to right,')).toBe(true);
   });

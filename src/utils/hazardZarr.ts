@@ -70,18 +70,36 @@ export interface HazardScenarioImage {
 
 /** Depths from 0 to this many metres are graded; anything deeper shares the darkest colour. */
 export const DEPTH_RAMP_MAX_M = 5;
-/** Opacity of every cell with a value, out of 255 (the server's tiles used the same). */
-export const DEPTH_ALPHA = 190;
+/** Opacity of every cell with a value, out of 255. */
+export const DEPTH_ALPHA = 240;
 
 /**
- * The colour of one depth, exactly as the server's tiles drew it: pale blue at 0 m, darker blue
- * towards 5 m. Arithmetic is kept to 32-bit floats so each channel lands on the same integer as the
- * server's. The picture and the legend both use this, so they cannot disagree.
+ * One colour per metre from 0 to 5, each darker than the one before: cyan-blue, through blue, to
+ * purple. Saturated enough to show on both the light and the dark basemap. The server's fallback
+ * tiles still use their own paler blues.
+ */
+const DEPTH_RAMP: ReadonlyArray<readonly [number, number, number]> = [
+  [43, 179, 217],
+  [31, 141, 212],
+  [30, 103, 201],
+  [45, 66, 183],
+  [66, 40, 156],
+  [74, 20, 134],
+];
+
+/**
+ * The colour of one depth. The picture and the legend both use this, so they cannot disagree.
  */
 export function depthRgb(depth: number): [number, number, number] {
-  const clipped = Math.fround(Math.min(Math.max(depth, 0), DEPTH_RAMP_MAX_M));
-  const shallow = Math.fround(1 - Math.fround(clipped / DEPTH_RAMP_MAX_M));
-  return [Math.trunc(Math.fround(120 * shallow)), Math.trunc(Math.fround(200 * shallow)), 255];
+  const clipped = Math.min(Math.max(depth, 0), DEPTH_RAMP_MAX_M);
+  const below = Math.min(Math.floor(clipped), DEPTH_RAMP_MAX_M - 1);
+  const part = clipped - below;
+  const [from, to] = [DEPTH_RAMP[below], DEPTH_RAMP[below + 1]];
+  return [0, 1, 2].map(i => Math.round(from[i] + (to[i] - from[i]) * part)) as [
+    number,
+    number,
+    number,
+  ];
 }
 
 /** Depths to RGBA pixels; cells with no value are transparent. `flipRows` turns a south-up grid north-up. */
