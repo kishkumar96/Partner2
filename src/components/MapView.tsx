@@ -19,6 +19,7 @@ import {
 } from '@/utils/colorSystem';
 import { debugLogger } from '@/utils/debugLogger';
 import { logger } from '@/utils/logger';
+import { whenStyleReady } from '@/utils/whenStyleReady';
 import type { CycloneForecastPoint } from '@/utils/cycloneAnimationLoader';
 import type { StoryBeat } from '@/utils/cycloneStory';
 import HazardScenarioBadge from './HazardScenarioBadge';
@@ -370,6 +371,11 @@ export default function MapView({
   const styleLoadAttemptsRef = useRef(0);
   const mapStyleRef = useRef(mapStyle);
   const appliedBasemapStyleRef = useRef<string | StyleSpecification | null>(null);
+  // For the effect that creates the map, which must not rerun on a basemap change
+  const basemapStyleRef = useRef(basemapStyle);
+  useEffect(() => {
+    basemapStyleRef.current = basemapStyle;
+  }, [basemapStyle]);
   const skipNextCountryFlyToRef = useRef(false);
   const lastFlownCountryRef = useRef<CountryCode | null>(null);
   // Opt-in (?regionalDebug=1) on localhost: always-on, it covers the forecast legend
@@ -669,7 +675,7 @@ export default function MapView({
     }
 
     createMapInstance({
-      styleUrl: basemapStyle,
+      styleUrl: basemapStyleRef.current,
       center: initialCenter as [number, number],
       zoom: initialZoom,
     });
@@ -681,7 +687,9 @@ export default function MapView({
         setMapInstance(null);
       }
     };
-  }, [basemapStyle, createMapInstance, getFallbackCenter, selectedCountry]);
+    // Not basemapStyle: this cleanup runs before the layer components' effects, so they would
+    // restart against a removed map and crash the page. The effect below changes the basemap.
+  }, [createMapInstance, getFallbackCenter, selectedCountry]);
 
   // Handle country-based map positioning when real data is enabled
   useEffect(() => {
@@ -1028,13 +1036,7 @@ export default function MapView({
       logger.log('[Districts] District layers added successfully');
     };
 
-    // If style already loaded, add layers immediately, otherwise wait for style.load
-    if (m.isStyleLoaded && m.isStyleLoaded()) {
-      addDistrictLayers();
-    } else {
-      logger.log('[Districts] Waiting for style.load event');
-      m.once('style.load', addDistrictLayers);
-    }
+    return whenStyleReady(m, addDistrictLayers);
   }, [mapLoaded, styleChangeCounter]); // Re-run when style changes
 
   // Update regional impacts 3D extrusion based on selected metric.

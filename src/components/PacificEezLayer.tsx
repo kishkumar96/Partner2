@@ -154,7 +154,8 @@ export default function PacificEezLayer({
     const draw = () => {
       if (!assets) return;
       try {
-        if (map.isStyleLoaded()) addToMap(map, assets, selectedCountry, dark);
+        // Not guarded by isStyleLoaded(): that is also false while tiles load (see whenStyleReady)
+        addToMap(map, assets, selectedCountry, dark);
       } catch {
         // Style not ready: the style.load listener below tries again
       }

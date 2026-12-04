@@ -27,7 +27,9 @@ function fakeMap(styleLoaded = true) {
     layers,
     handlers,
     isStyleLoaded: jest.fn(() => styleLoaded),
+    // As MapLibre does: a style that is still loading refuses changes
     addSource: jest.fn((id: string, spec) => {
+      if (!map.isStyleLoaded()) throw new Error('Style is not done loading.');
       sources[id] = spec;
     }),
     addLayer: jest.fn((spec: Spec) => {
