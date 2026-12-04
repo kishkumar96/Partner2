@@ -59,7 +59,7 @@ export default function DamagedBuildingsLayer({
       const damageP = document.createElement('p');
       damageP.className = 'text-xs';
       const damageStrong = document.createElement('strong');
-      damageStrong.textContent = 'Damage:';
+      damageStrong.textContent = 'Wind damage:';
       damageP.appendChild(damageStrong);
       damageP.appendChild(
         document.createTextNode(

@@ -39,3 +39,19 @@ export function noteComponentsAboveTotal<T extends GeoJSON.FeatureCollection>(co
   });
   return changed ? { ...collection, features } : collection;
 }
+
+/**
+ * A damaged-road collection with each road's loss under `Total_Loss`, the name the layer and its popup read.
+ * The model's road features carry it as `Loss` (the database route already names it `Total_Loss`). The value
+ * is copied as it is, including a missing or invalid one; nothing is computed.
+ */
+export function withRoadTotalLoss<T extends GeoJSON.FeatureCollection>(collection: T): T {
+  let changed = false;
+  const features = collection.features.map(feature => {
+    const props = (feature.properties ?? {}) as Record<string, unknown>;
+    if ('Total_Loss' in props || !('Loss' in props)) return feature;
+    changed = true;
+    return { ...feature, properties: { ...props, Total_Loss: props.Loss } };
+  });
+  return changed ? { ...collection, features } : collection;
+}

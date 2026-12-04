@@ -1,5 +1,6 @@
 'use client';
 
+import { withRoadTotalLoss } from '@/utils/lossTotals';
 import { formatLoss, readLossColumn } from '@/utils/lossValue';
 import { knownLossValue, whenLossKnown } from '@/utils/lossPaint';
 import { useEffect } from 'react';
@@ -269,7 +270,8 @@ export default function DamagedRoadsLayer({
     const applyData = () => {
       const source = map.getSource(sourceId) as maplibregl.GeoJSONSource | undefined;
       if (source && typeof source.setData === 'function') {
-        source.setData(data as GeoJSON.FeatureCollection);
+        // The model's road features name their loss `Loss`; the paint and popup read `Total_Loss`
+        source.setData(withRoadTotalLoss(data as GeoJSON.FeatureCollection));
       }
     };
 

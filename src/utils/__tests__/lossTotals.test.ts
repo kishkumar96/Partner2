@@ -1,4 +1,4 @@
-import { TOTAL_LOSS_NOTE, noteComponentsAboveTotal } from '@/utils/lossTotals';
+import { TOTAL_LOSS_NOTE, noteComponentsAboveTotal, withRoadTotalLoss } from '@/utils/lossTotals';
 
 // The areas' shapes don't matter here, so the geometry is a stand-in point
 const area = (props: Record<string, unknown>): GeoJSON.Feature => ({
@@ -53,5 +53,22 @@ describe('noteComponentsAboveTotal (TD-021C: the source total is never rebuilt f
     expect((out.features[0].properties as Record<string, unknown>)[TOTAL_LOSS_NOTE]).toMatch(
       /\(9\)/
     );
+  });
+});
+
+describe("withRoadTotalLoss (the model's road features carry the loss as `Loss`)", () => {
+  const props = (input: Record<string, unknown>) =>
+    withRoadTotalLoss(collection(area(input))).features[0].properties as Record<string, unknown>;
+
+  it('names the loss Total_Loss, keeping a zero as zero and a missing one missing', () => {
+    expect(props({ Loss: 86 }).Total_Loss).toBe(86);
+    expect(props({ Loss: 0 }).Total_Loss).toBe(0);
+    expect(props({ Loss: null }).Total_Loss).toBeNull();
+    expect(props({ Asset: 'Road' }).Total_Loss).toBeUndefined();
+  });
+
+  it('leaves a collection that already has Total_Loss untouched', () => {
+    const input = collection(area({ Total_Loss: 5, Loss: 9 }));
+    expect(withRoadTotalLoss(input)).toBe(input);
   });
 });
