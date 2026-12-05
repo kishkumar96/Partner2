@@ -35,6 +35,7 @@ const RULES: Rule[] = [
   { match: /^forecast-priority-casing$/, rank: 130 },
   { match: /^forecast-priority-line$/, rank: 131 },
   { match: /^forecast-priority-hit$/, rank: 132 },
+  { match: /^damaged-area-/, rank: 125 },
   { match: /^highlight-/, rank: 140 },
 
   // names of maritime zones: with the other names, and gone by zoom 7

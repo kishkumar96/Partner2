@@ -26,6 +26,7 @@ import type { StoryBeat } from '@/utils/cycloneStory';
 import HazardScenarioBadge from './HazardScenarioBadge';
 import FloodMapKey from './FloodMapKey';
 import RealDataLayers, { type HazardLayerIssue } from './RealDataLayers';
+import DamagedAreaLabels from './DamagedAreaLabels';
 import RegionalImpactsLayer, { type RegionalImpactsDebugState } from './RegionalImpactsLayer';
 import DamagedBuildingsLayer from './DamagedBuildingsLayer';
 import DamagedRoadsLayer from './DamagedRoadsLayer';
@@ -1487,6 +1488,15 @@ export default function MapView({
             layerOpacityScale={layerOpacity}
             forecastDanger={forecastDanger}
             onDebugStateChange={setRegionalImpactsDebug}
+          />
+          <DamagedAreaLabels
+            key={`damaged-labels-${selectedCountry}-${basemapStyle}-${styleChangeCounter}`}
+            map={mapInstance}
+            areas={
+              showImpactShading && mapStyle === 'loss' && !forecastDanger
+                ? regionalImpactsData
+                : null
+            }
           />
           <DamagedBuildingsLayer
             key={`damaged-buildings-${selectedCountry}-${basemapStyle}-${styleChangeCounter}`}
