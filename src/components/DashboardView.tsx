@@ -2106,6 +2106,29 @@ export default function DashboardView({
   // that names a view keeps it, and a run is framed once so panning is never undone.
   const framedForecastRef = useRef<string | null>(null);
   const respectUrlViewRef = useRef(Boolean(urlState.center && urlState.zoom));
+  // Every other mode is about the islands themselves: back to the country's own view when one
+  // is chosen. Coming from Forecast the map would otherwise stay on the storm, where scenario
+  // layers are too small to draw and the map opens blank.
+  // Declared before the forecast framing below: it clears framedForecastRef, which must happen first
+  const lastFramedModeRef = useRef<AnalysisMode | null>(null);
+  useEffect(() => {
+    // The first load settles the mode; that is not a choice, and a shared link's view stays
+    if (lastFramedModeRef.current === null) {
+      if (!isLoadingData) lastFramedModeRef.current = analysisMode;
+      return;
+    }
+    if (lastFramedModeRef.current === analysisMode) return;
+    lastFramedModeRef.current = analysisMode;
+    if (analysisMode === 'forecast') {
+      // Frame the storm again when Forecast is chosen again
+      framedForecastRef.current = null;
+      return;
+    }
+    const country = COUNTRIES[selectedCountry];
+    if (!mapInstance || !country) return;
+    mapInstance.flyTo({ center: country.center, zoom: country.zoom, duration: 900 });
+  }, [analysisMode, isLoadingData, mapInstance, selectedCountry]);
+
   useEffect(() => {
     if (!forecastExposure || isPlanningMode || !mapInstance) return;
     const focus = forecastFocusCollection(forecastExposure, regionalImpactsGeoJSON);
@@ -2125,28 +2148,6 @@ export default function DashboardView({
     regionalImpactsGeoJSON,
     zoomToData,
   ]);
-
-  // Every other mode is about the islands themselves: back to the country's own view when one
-  // is chosen. Coming from Forecast the map would otherwise stay on the storm, where scenario
-  // layers are too small to draw and the map opens blank.
-  const lastFramedModeRef = useRef<AnalysisMode | null>(null);
-  useEffect(() => {
-    // The first load settles the mode; that is not a choice, and a shared link's view stays
-    if (lastFramedModeRef.current === null) {
-      if (!isLoadingData) lastFramedModeRef.current = analysisMode;
-      return;
-    }
-    if (lastFramedModeRef.current === analysisMode) return;
-    lastFramedModeRef.current = analysisMode;
-    if (analysisMode === 'forecast') {
-      // Frame the storm again when Forecast is chosen again
-      framedForecastRef.current = null;
-      return;
-    }
-    const country = COUNTRIES[selectedCountry];
-    if (!mapInstance || !country) return;
-    mapInstance.flyTo({ center: country.center, zoom: country.zoom, duration: 900 });
-  }, [analysisMode, isLoadingData, mapInstance, selectedCountry]);
 
   // Post-disaster Assessment opens where the damage is, when the country's view would miss it.
   // Once per country and event; a shared link's or reload's view is left as it was.
