@@ -44,6 +44,8 @@ const RULES: Rule[] = [
   // context only, so under every data layer; ranked because they can load after the data
   { match: /^pacific-eez-outline$/, rank: 1 },
   { match: /^pacific-eez-selected$/, rank: 2 },
+  // the wind zones' faint tint, under the areas it would otherwise discolour
+  { match: /^forecast-wind-swaths-fill$/, rank: 9 },
   { match: /^regional-impacts-(extrusion|fill)$/, rank: 10 },
   { match: /^regional-impacts-line$/, rank: 11 },
   { match: /^intensity-heatmap$/, rank: 12 },

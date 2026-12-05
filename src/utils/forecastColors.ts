@@ -4,6 +4,10 @@ export const FACILITY_COLORS: Record<string, string> = {
   School: '#a78bfa',
   'Evacuation Centre': '#34d399',
 };
+/** A forecast with more facilities than this draws them only from FACILITY_MIN_ZOOM: at country
+ * scale a thousand dots cover the islands and the track */
+export const FACILITY_CLUTTER_COUNT = 200;
+export const FACILITY_MIN_ZOOM = 7;
 export const FLOODPLAIN_COLOR = '#2563eb';
 export const TRACK_COLOR = '#4c1d95';
 export const PRIORITY_COLORS: Record<string, string> = {
