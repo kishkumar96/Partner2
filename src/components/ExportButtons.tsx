@@ -506,6 +506,21 @@ export default function ExportButtons({
     }
   };
 
+  /** The brief's legend names the facilities, so its map draws them whatever the zoom */
+  const withAllFacilities = async <T,>(map: unknown, capture: () => Promise<T>): Promise<T> => {
+    const layers = map as {
+      getLayer(id: string): { minzoom?: number } | undefined;
+      setLayerZoomRange?(id: string, min: number, max: number): void;
+    };
+    const minZoom = layers.getLayer?.('forecast-facilities')?.minzoom ?? 0;
+    if (minZoom > 0) layers.setLayerZoomRange?.('forecast-facilities', 0, 24);
+    try {
+      return await capture();
+    } finally {
+      if (minZoom > 0) layers.setLayerZoomRange?.('forecast-facilities', minZoom, 24);
+    }
+  };
+
   // ─── Forecast brief (Rapid Exposure Forecast) ──────────────────────────────
   const openBriefPreview = async () => {
     if (!forecastExposure || !forecastBrief || pdfExportInFlightRef.current) return;
@@ -519,7 +534,7 @@ export default function ExportButtons({
           // Framed on the forecast for the capture, then the officer's own view is put back
           mapImageUrl = (
             await withMapFramedOn(mapInstance as never, getForecastFocusBounds?.() ?? null, () =>
-              captureMapCanvas(mapInstance)
+              withAllFacilities(mapInstance, () => captureMapCanvas(mapInstance))
             )
           )?.toDataURL('image/png');
         } catch (error) {

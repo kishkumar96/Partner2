@@ -7,7 +7,9 @@ import { getBeforeLayerId } from '@/utils/layerOrder';
 import { MAP_DANGER_NAMES, WIND_DANGER_ORDER, windDangerColor } from '@/utils/forecastExposure';
 import { RADIUS_OF_MAX_WINDS, windBandShortLabel } from '@/utils/windScale';
 import {
+  FACILITY_CLUTTER_COUNT,
   FACILITY_COLORS,
+  FACILITY_MIN_ZOOM,
   FLOODPLAIN_COLOR,
   PRIORITY_COLORS,
   ORIGIN_COLORS,
@@ -145,6 +147,28 @@ function addOverlay(
   }
 
   if (id === 'swaths') {
+    // A faint tint under the area shading, so a zone reads as an area and the islands stay clear.
+    // "Possible" zones are fainter and thinner than forecast ones; the uncertainty cone has no tint.
+    const danger = ['coalesce', ['get', 'Danger'], ''];
+    const possible = ['in', 'Possible', danger];
+    map.addLayer(
+      {
+        id: 'forecast-wind-swaths-fill',
+        type: 'fill',
+        source,
+        filter: ['!', ['in', 'Uncertainty', danger]] as unknown as maplibregl.FilterSpecification,
+        paint: {
+          'fill-color': dangerLineColor,
+          'fill-opacity': [
+            'case',
+            possible,
+            0.05,
+            0.13,
+          ] as unknown as maplibregl.ExpressionSpecification,
+        },
+      },
+      getBeforeLayerId(map, 'forecast-wind-swaths-line')
+    );
     map.addLayer(
       {
         id: 'forecast-wind-swaths-line',
@@ -152,7 +176,12 @@ function addOverlay(
         source,
         paint: {
           'line-color': dangerLineColor,
-          'line-width': 2.5,
+          'line-width': [
+            'case',
+            ['in', 'Possible', ['coalesce', ['get', 'Danger'], '']],
+            1,
+            2,
+          ] as unknown as maplibregl.ExpressionSpecification,
           'line-opacity': 0.9,
         },
       },
@@ -491,6 +520,7 @@ function addOverlay(
         id: 'forecast-facilities',
         type: 'circle',
         source,
+        minzoom: data.features.length > FACILITY_CLUTTER_COUNT ? FACILITY_MIN_ZOOM : 0,
         paint: {
           'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 3, 10, 6],
           'circle-color': [
@@ -545,7 +575,7 @@ function addOverlay(
 function removeOverlay(map: MapLibreMap, id: OverlayId) {
   const layers: Record<OverlayId, string[]> = {
     track: ['forecast-cyclone-track-line', 'forecast-cyclone-track-casing'],
-    swaths: ['forecast-wind-swaths-line'],
+    swaths: ['forecast-wind-swaths-line', 'forecast-wind-swaths-fill'],
     rings: ['forecast-track-distance-line'],
     facilities: ['forecast-facilities'],
     floodplain: ['forecast-floodplain-line', 'forecast-floodplain-fill'],
@@ -597,6 +627,16 @@ export default function ForecastLayers({
     []
   );
   const { shown, data } = controls;
+  const [belowFacilityZoom, setBelowFacilityZoom] = useState(false);
+  useEffect(() => {
+    if (!map) return;
+    const update = () => setBelowFacilityZoom(map.getZoom() < FACILITY_MIN_ZOOM);
+    update();
+    map.on('zoomend', update);
+    return () => {
+      map.off('zoomend', update);
+    };
+  }, [map]);
   // Drawn on the map: switched on AND this run has the data (a switch can be on for
   // a layer the run lacks, e.g. the REF input track)
   const available = new Set(
@@ -634,6 +674,11 @@ export default function ForecastLayers({
         timeZone={controls.timeZoneName}
         period={controls.period}
         status={status}
+        facilitiesNeedZoom={
+          active.facilities &&
+          (data.facilities?.features.length ?? 0) > FACILITY_CLUTTER_COUNT &&
+          belowFacilityZoom
+        }
       />
     </>
   );
@@ -645,7 +690,10 @@ export function ForecastLegend({
   timeZone,
   period,
   status,
+  facilitiesNeedZoom = false,
 }: {
+  /** Facilities are switched on but too many to draw at this scale */
+  facilitiesNeedZoom?: boolean;
   /** Which advisory this is, e.g. "Latest received advisory · issued ... · priorities unverified" */
   status?: string | null;
   active: Partial<Record<OverlayId, boolean>>;
@@ -687,6 +735,11 @@ export function ForecastLegend({
       {period && (
         <p className="px-2.5 pb-1.5 text-[10px] leading-snug text-slate-300">
           Peak forecast winds over {period}
+        </p>
+      )}
+      {facilitiesNeedZoom && (
+        <p className="px-2.5 pb-1.5 text-[10px] font-semibold leading-snug text-sky-200">
+          Zoom in to see facilities
         </p>
       )}
       {open && (

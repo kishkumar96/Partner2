@@ -29,6 +29,9 @@ import type { LegendSettings } from '@/data/realThreddsLayers';
 import { windDangerColorExpression } from '@/utils/forecastExposure';
 import { formatCount } from '@/utils/formatters';
 
+/** Forecast areas are small islands over the wind zones' tint, so they are drawn more strongly */
+const FORECAST_AREA_BOOST = 1.8;
+
 function escapePopupText(value: unknown): string {
   return String(value ?? '').replace(
     /[&<>"']/g,
@@ -457,7 +460,8 @@ export default function RegionalImpactsLayer({
                   'fill-opacity': createRegionalFillOpacity(
                     forecastDangerRef.current ? 'wind' : (currentMapStyle as 'wind' | 'loss'),
                     currentSelectedRegion,
-                    currentOpacityScale / 100
+                    (currentOpacityScale / 100) *
+                      (forecastDangerRef.current ? FORECAST_AREA_BOOST : 1)
                   ) as any,
                 },
               },
@@ -825,7 +829,7 @@ export default function RegionalImpactsLayer({
         const opacityExpression = createRegionalFillOpacity(
           forecastDanger ? 'wind' : (mapStyle as 'wind' | 'loss'),
           selectedRegion,
-          layerOpacityScale / 100
+          (layerOpacityScale / 100) * (forecastDanger ? FORECAST_AREA_BOOST : 1)
         );
 
         // Smoothly transition to new color scheme using setPaintProperty only
