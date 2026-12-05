@@ -119,6 +119,7 @@ import {
   mapExportCredits,
   mapExportFilename,
 } from '@/utils/mapExport';
+import { damageFrame } from '@/utils/damageFrame';
 import { showsScenarioDepths } from '@/utils/hazardZarrMapLayer';
 import { advisoryFreshness, forecastWindowLine, formatUtc } from '@/utils/forecastBrief';
 import { highlightPoint } from '@/utils/mapHighlight';
@@ -2146,6 +2147,42 @@ export default function DashboardView({
     if (!mapInstance || !country) return;
     mapInstance.flyTo({ center: country.center, zoom: country.zoom, duration: 900 });
   }, [analysisMode, isLoadingData, mapInstance, selectedCountry]);
+
+  // Post-disaster Assessment opens where the damage is, when the country's view would miss it.
+  // Once per country and event; a shared link's or reload's view is left as it was.
+  const keepLinkedViewRef = useRef(Boolean(urlState.center));
+  const framedDamageRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (analysisMode !== 'assessment') {
+      framedDamageRef.current = null;
+      return;
+    }
+    const country = COUNTRIES[selectedCountry];
+    if (isLoadingData || !mapInstance || !country || selectedRegion) return;
+    if (!regionalImpactsGeoJSON?.features?.length) return;
+    const key = `${selectedCountry}|${effectiveEventIds.join()}`;
+    if (framedDamageRef.current === key) return;
+    framedDamageRef.current = key;
+    if (keepLinkedViewRef.current) {
+      keepLinkedViewRef.current = false;
+      return;
+    }
+    const container = mapInstance.getContainer();
+    const bounds = damageFrame(regionalImpactsGeoJSON, country, {
+      width: container.clientWidth,
+      height: container.clientHeight,
+    });
+    if (bounds)
+      mapInstance.fitBounds(bounds, { padding: 60, maxZoom: country.zoom, duration: 900 });
+  }, [
+    analysisMode,
+    isLoadingData,
+    mapInstance,
+    selectedCountry,
+    selectedRegion,
+    regionalImpactsGeoJSON,
+    effectiveEventIds,
+  ]);
 
   // Choosing an area moves the map to it, so the click visibly does something
   const zoomedRegionRef = useRef<string | null>(null);
