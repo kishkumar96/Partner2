@@ -237,7 +237,11 @@ const AdvancedCharts = memo(function AdvancedCharts({
         <div>
           {regionalTotalData ? (
             <div className="h-56">
-              <Bar data={regionalTotalData} options={regionalTotalOptions} />
+              <Bar
+                aria-label="Bar chart: regional totals. The same figures are in the impact matrix."
+                data={regionalTotalData}
+                options={regionalTotalOptions}
+              />
             </div>
           ) : (
             <div className="text-xs text-slate-400">No regional totals available.</div>

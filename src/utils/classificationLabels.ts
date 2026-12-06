@@ -23,7 +23,7 @@ const ROAD_CLASSES: Record<string, string> = {
 };
 
 /** Underscores to spaces and a leading capital; other capitals are kept ("ECE", "VHF") */
-function tidy(value: string): string {
+export function tidy(value: string): string {
   const text = value
     .replace(/_/g, ' ')
     .replace(/\btrack grade(\d)/i, 'track, grade $1')

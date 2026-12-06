@@ -1021,6 +1021,7 @@ export default function SummaryPanel({
                       >
                         <div className="relative" style={{ height: '220px' }}>
                           <Doughnut
+                            aria-label="Doughnut chart: exposure by sector. The same figures are in the tables."
                             data={{
                               labels: exposureDoughnutData.labels,
                               datasets: exposureDoughnutData.datasets,
@@ -1113,6 +1114,7 @@ export default function SummaryPanel({
                       >
                         <div className="relative" style={{ height: '220px' }}>
                           <Doughnut
+                            aria-label="Doughnut chart: economic damage by sector. The same figures are in the tables."
                             data={{
                               labels: damageDoughnutData.labels,
                               datasets: damageDoughnutData.datasets,
@@ -1698,6 +1700,7 @@ export default function SummaryPanel({
               >
                 <div className="h-48">
                   <Bar
+                    aria-label="Bar chart: economic loss by administrative region. The same figures are in the tables."
                     data={regionalComparisonData}
                     options={{
                       responsive: true,
@@ -1751,6 +1754,7 @@ export default function SummaryPanel({
               >
                 <div className="h-40">
                   <Bar
+                    aria-label="Bar chart: exposed assets by type. The same figures are in the tables."
                     data={assetTypeChartData}
                     options={{
                       responsive: true,
@@ -1870,6 +1874,7 @@ export default function SummaryPanel({
               >
                 <div className="h-56">
                   <Bar
+                    aria-label="Bar chart: population by wind speed. The same figures are in the tables."
                     data={windIntensityData}
                     options={{
                       responsive: true,
@@ -1946,7 +1951,11 @@ export default function SummaryPanel({
               </h4>
               <PopoutVisualization title="Impact by Sector" subtitle="Sector damage comparison">
                 <div className="h-40 mb-4">
-                  <Bar data={realSectorChartData} options={chartOptions} />
+                  <Bar
+                    aria-label="Bar chart: damage by sector. The same figures are in the tables."
+                    data={realSectorChartData}
+                    options={chartOptions}
+                  />
                 </div>
               </PopoutVisualization>
             </div>
@@ -2010,6 +2019,7 @@ export default function SummaryPanel({
                   >
                     <div className="h-40 mb-4">
                       <Bar
+                        aria-label="Bar chart: buildings grouped by loss range. The same figures are in the tables."
                         data={lossRangeData}
                         options={{
                           ...chartOptions,
@@ -2108,7 +2118,11 @@ export default function SummaryPanel({
                     subtitle="Damaged, exposed, and unaffected buildings"
                   >
                     <div className="h-40">
-                      <Bar data={exposureData} options={chartOptions} />
+                      <Bar
+                        aria-label="Bar chart: damaged, exposed and unaffected buildings. The same figures are in the tables."
+                        data={exposureData}
+                        options={chartOptions}
+                      />
                     </div>
                   </PopoutVisualization>
                 </div>

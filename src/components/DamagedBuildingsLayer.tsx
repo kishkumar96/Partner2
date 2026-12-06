@@ -1,5 +1,6 @@
 'use client';
 
+import { tidy } from '@/utils/classificationLabels';
 import { asPointFeatures } from '@/utils/asPointFeatures';
 import { whenStyleReady } from '@/utils/whenStyleReady';
 import { formatLoss, readLossColumn } from '@/utils/lossValue';
@@ -106,7 +107,8 @@ export default function DamagedBuildingsLayer({
       const buildingTypeStrong = document.createElement('strong');
       buildingTypeStrong.textContent = 'Building Type:';
       buildingTypeP.appendChild(buildingTypeStrong);
-      const buildingTypeText = props.Building_Type || props.BTypeCat || 'Unknown';
+      const rawBuildingType = props.Building_Type || props.BTypeCat;
+      const buildingTypeText = rawBuildingType ? tidy(String(rawBuildingType)) : 'Unknown';
       buildingTypeP.appendChild(document.createTextNode(` ${buildingTypeText}`));
       container.appendChild(buildingTypeP);
 
@@ -115,7 +117,7 @@ export default function DamagedBuildingsLayer({
       const occupancyStrong = document.createElement('strong');
       occupancyStrong.textContent = 'Occupancy:';
       occupancyP.appendChild(occupancyStrong);
-      const occupancyText = props.Occupancy || 'Unknown';
+      const occupancyText = props.Occupancy ? tidy(String(props.Occupancy)) : 'Unknown';
       occupancyP.appendChild(document.createTextNode(` ${occupancyText}`));
       container.appendChild(occupancyP);
 
