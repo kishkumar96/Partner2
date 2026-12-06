@@ -236,7 +236,7 @@ const MapPanel = memo(function MapPanel({
   showOverlayRows = true,
 }: MapPanelProps) {
   const [expandedSections, setExpandedSections] = useState({
-    geographic: true,
+    geographic: false,
     basemap: false,
     shading: true,
     overlays: true,

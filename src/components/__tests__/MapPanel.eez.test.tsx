@@ -9,8 +9,11 @@ function setup(
     status: EezStatus;
     hasCountryEez: boolean;
     hasForecast: boolean;
+    /** Open the Geographic context section, which starts collapsed */
+    open: boolean;
   }> = {}
 ) {
+  const { open = true, ...rest } = over;
   const eez = {
     visible: true,
     status: 'ready' as EezStatus,
@@ -18,9 +21,10 @@ function setup(
     onVisibleChange: jest.fn(),
     onRetry: jest.fn(),
     onView: jest.fn(),
-    ...over,
+    ...rest,
   };
   render(<MapPanel eez={eez} />);
+  if (open) fireEvent.click(screen.getByRole('button', { name: /Geographic context/ }));
   return eez;
 }
 
@@ -89,5 +93,41 @@ describe('MapPanel Geographic context', () => {
   it('says outlines are loading', () => {
     setup({ status: 'loading' });
     expect(screen.getByRole('status')).toHaveTextContent(/Loading outlines/);
+  });
+
+  describe('starts collapsed, with its state still visible', () => {
+    const header = () => screen.getByRole('button', { name: /Geographic context/ });
+
+    it('is collapsed by default and says whether the outlines are on', () => {
+      setup({ open: false });
+      expect(header()).toHaveAttribute('aria-expanded', 'false');
+      expect(header()).toHaveTextContent('Pacific EEZ on');
+      expect(screen.queryByRole('checkbox', { name: /Pacific EEZ boundaries/ })).toBeNull();
+    });
+
+    it('says when the outlines are off', () => {
+      setup({ open: false, visible: false });
+      expect(header()).toHaveTextContent('Pacific EEZ off');
+    });
+
+    it('opens and closes without touching the outlines or the map view', () => {
+      const eez = setup({ open: false });
+      fireEvent.click(header());
+      expect(header()).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByRole('checkbox', { name: /Pacific EEZ boundaries/ })).toBeChecked();
+      fireEvent.click(header());
+      expect(header()).toHaveAttribute('aria-expanded', 'false');
+      expect(eez.onVisibleChange).not.toHaveBeenCalled();
+      expect(eez.onView).not.toHaveBeenCalled();
+      expect(eez.onRetry).not.toHaveBeenCalled();
+    });
+
+    it('is a real button that names the region it controls, so the keyboard and screen readers work', () => {
+      setup({ open: false });
+      expect(header().tagName).toBe('BUTTON');
+      expect(header()).toHaveAttribute('aria-controls', 'map-panel-section-geographic');
+      fireEvent.click(header());
+      expect(document.getElementById('map-panel-section-geographic')).not.toBeNull();
+    });
   });
 });
