@@ -202,6 +202,38 @@ function shortestDeltaLongitude(startLon: number, endLon: number): number {
   return ((endLon - startLon + 540) % 360) - 180;
 }
 
+type DeckControl = MapboxOverlay & { controlElement?: HTMLDivElement };
+
+/**
+ * Puts the deck.gl overlay on the map, remembering the element it hands MapLibre. In interleaved mode that
+ * is a fresh empty <div> that the overlay never removes itself (its onRemove only clears its own state).
+ */
+function attachDeckOverlay(map: maplibregl.Map, overlay: DeckControl): void {
+  if (typeof overlay.onAdd === 'function') {
+    const onAdd = overlay.onAdd.bind(overlay);
+    overlay.onAdd = (m: unknown) => {
+      const element = onAdd(m);
+      overlay.controlElement = element;
+      return element;
+    };
+  }
+  map.addControl(overlay as any);
+}
+
+/**
+ * Takes the deck.gl overlay off the map. MapLibre's removeControl calls onRemove but leaves the control's
+ * element in the map's control corner: each visit to the forecast left one more empty element behind.
+ */
+function detachDeckOverlay(map: maplibregl.Map, overlay: DeckControl): void {
+  const element = overlay.controlElement;
+  try {
+    map.removeControl(overlay as any);
+  } catch {
+    // the map may already be torn down
+  }
+  element?.parentNode?.removeChild(element);
+}
+
 export default function CycloneAnimationLayer({
   map,
   forecastTrack,
@@ -521,11 +553,7 @@ export default function CycloneAnimationLayer({
       const overlay = deckOverlayRef.current;
       deckOverlayRef.current = null;
       if (!overlay || !map) return;
-      try {
-        map.removeControl(overlay as any);
-      } catch {
-        // the map may already be torn down
-      }
+      detachDeckOverlay(map, overlay);
     };
   }, [map]);
 
@@ -671,7 +699,7 @@ export default function CycloneAnimationLayer({
     // Mount or update the deck.gl overlay
     if (!deckOverlayRef.current) {
       deckOverlayRef.current = new MapboxOverlay({ interleaved: true, layers: [] });
-      map.addControl(deckOverlayRef.current as any);
+      attachDeckOverlay(map, deckOverlayRef.current);
     }
     // Push frame-0 immediately
     updateDeckLayers(0);
@@ -1978,9 +2006,7 @@ export default function CycloneAnimationLayer({
       try {
         // Remove deck.gl overlay
         if (deckOverlayRef.current) {
-          try {
-            map.removeControl(deckOverlayRef.current as any);
-          } catch (_) {}
+          detachDeckOverlay(map, deckOverlayRef.current);
           deckOverlayRef.current = null;
         }
 
