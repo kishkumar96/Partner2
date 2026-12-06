@@ -5,7 +5,12 @@ import maplibregl, { Map as MapLibreMap } from 'maplibre-gl';
 import { ChevronDown, ChevronUp, Layers as LayersIcon } from 'lucide-react';
 import { getBeforeLayerId } from '@/utils/layerOrder';
 import { MAP_DANGER_NAMES, WIND_DANGER_ORDER, windDangerColor } from '@/utils/forecastExposure';
-import { RADIUS_OF_MAX_WINDS, windBandShortLabel } from '@/utils/windScale';
+import {
+  RADIUS_OF_MAX_WINDS,
+  WIND_CATEGORIES,
+  parseWindBand,
+  windBandShortLabel,
+} from '@/utils/windScale';
 import {
   FACILITY_CLUTTER_COUNT,
   FACILITY_COLORS,
@@ -684,6 +689,14 @@ export default function ForecastLayers({
   );
 }
 
+/** " 63–88 km/h" for the bands that are a wind category; nothing for the rest (core ring, uncertainty). */
+function bandRange(band: string): string {
+  const parsed = parseWindBand(band);
+  if (!parsed || parsed.possible) return '';
+  const { minKmph, maxKmph } = WIND_CATEGORIES[parsed.kind];
+  return maxKmph == null ? ` ${minKmph}+` : ` ${minKmph}–${maxKmph}`;
+}
+
 /** What everything drawn on the forecast map means. */
 export function ForecastLegend({
   active,
@@ -713,7 +726,7 @@ export function ForecastLegend({
     <div
       role="region"
       aria-label="Forecast legend"
-      className="absolute bottom-10 left-2 z-[5] w-[19rem] max-w-[calc(100%-1rem)] max-h-[calc(100%-3.5rem)] overflow-y-auto rounded-lg border border-slate-700/70 bg-slate-900/90 text-[10px] text-slate-200 shadow-lg backdrop-blur"
+      className="absolute bottom-10 left-2 z-[5] w-[19rem] max-w-[calc(100%-1rem)] max-h-[min(55%,24rem)] overflow-y-auto rounded-lg border border-slate-700/70 bg-slate-900/90 text-[10px] text-slate-200 shadow-lg backdrop-blur"
     >
       <button
         type="button"
@@ -746,7 +759,8 @@ export function ForecastLegend({
         <div className="space-y-2 border-t border-slate-700/60 px-2.5 py-1.5">
           <div>
             <p className="mb-0.5 text-slate-400">
-              Strongest forecast wind (area shading{active.swaths ? ' and swath outlines' : ''})
+              Strongest forecast wind, km/h (area shading
+              {active.swaths ? ' and swath outlines' : ''})
             </p>
             <ul className="grid grid-cols-2 gap-x-2 gap-y-0.5">
               {bands.map(band => (
@@ -759,6 +773,7 @@ export function ForecastLegend({
                   {/* "Winds" is implied by the heading; the full name stays as the tooltip */}
                   <span className="truncate" title={band}>
                     {windBandShortLabel(band)}
+                    {bandRange(band)}
                   </span>
                 </li>
               ))}
@@ -774,7 +789,12 @@ export function ForecastLegend({
               </p>
             )}
           </div>
-          {(active.facilities ||
+          {active.facilities && facilitiesNeedZoom && (
+            <p className="text-sky-200">
+              Facilities are hidden at this scale: zoom in to see them.
+            </p>
+          )}
+          {((active.facilities && !facilitiesNeedZoom) ||
             active.floodplain ||
             active.rings ||
             active.track ||
@@ -784,7 +804,7 @@ export function ForecastLegend({
             active.radii ||
             active.times) && (
             <ul className="space-y-1">
-              {active.facilities && (
+              {active.facilities && !facilitiesNeedZoom && (
                 <li>
                   <div className="flex flex-wrap gap-x-2.5 gap-y-0.5">
                     {Object.entries(FACILITY_COLORS).map(([asset, color]) => (
@@ -930,7 +950,7 @@ export function ForecastLegend({
                     style={{ backgroundColor: TRACK_COLOR }}
                     aria-hidden="true"
                   />
-                  Forecast track
+                  Selected advisory&apos;s forecast track
                 </li>
               )}
             </ul>

@@ -173,7 +173,7 @@ const isExposureUnknown = (area: ExposureArea) =>
   !isExposedArea(area) && (!isKnown(area.exposed.population) || !isKnown(area.exposed.buildings));
 
 /** The sentences about where winds are forecast or possible: the two most severe groups of areas. */
-function whereSentences(areas: InsightArea[]): string[] {
+function whereSentences(areas: InsightArea[], lastReceived = false): string[] {
   // The storm's core leads: the island inside it is the one to name first, with the wind it faces
   const core = areas.filter(area => area.core).sort((a, b) => (b.people ?? -1) - (a.people ?? -1));
   const sentences: string[] = [];
@@ -182,9 +182,9 @@ function whereSentences(areas: InsightArea[]): string[] {
     const speed = speeds.length > 0 ? Math.round(Math.max(...speeds) / 5) * 5 : null;
     const names = nameList(core.map(area => area.name));
     sentences.push(
-      `${names} ${core.length === 1 ? 'is' : 'are'} inside the cyclone’s core${
-        speed != null ? `, with winds near ${speed} km/h` : ''
-      }.`
+      `${lastReceived ? 'In the last received advisory, ' : ''}${names} ${
+        core.length === 1 ? 'is' : 'are'
+      } inside the cyclone’s core${speed != null ? `, with winds near ${speed} km/h` : ''}.`
     );
   }
   const groups = new Map<string, { kind: WindKind; possible: boolean; names: string[] }>();
@@ -198,9 +198,16 @@ function whereSentences(areas: InsightArea[]): string[] {
   const ordered = [...groups.values()].sort(
     (a, b) => windSeverity(b.kind) - windSeverity(a.kind) || Number(a.possible) - Number(b.possible)
   );
-  const others = ordered.slice(0, core.length > 0 ? 1 : 2).map(group => {
+  const others = ordered.slice(0, core.length > 0 ? 1 : 2).map((group, index) => {
     const winds = `${capitalise(WIND_CATEGORIES[group.kind].adjective)} winds`;
     const where = nameList(group.names);
+    if (lastReceived) {
+      const lower = winds.toLowerCase();
+      const subject = index === 0 && core.length === 0 ? 'The last received advisory' : 'It';
+      return group.possible
+        ? `${subject} indicated possible ${lower} in ${where}.`
+        : `${subject} forecast ${lower} in ${where}.`;
+    }
     return group.possible
       ? `${winds} are possible in ${where}.`
       : `${winds} are forecast in ${where}.`;
@@ -404,6 +411,10 @@ export function buildForecastInsight(input: InsightInput): ForecastInsight {
   const peopleText = isKnown(peopleExposed) ? approximate(peopleExposed) : '—';
   const pct = percentText(percent);
 
+  // The newest advisory, once it has aged, is described as what it said, not as a live forecast (an older one is already labelled so)
+  const status = buildAdvisoryStatus({ issuedAt, latestIssuedAt, timeline, newerCount, now });
+  const lastReceived = status.kind === 'latest-aging';
+
   let headline: string;
   let detail: string;
   if (level === 'unknown') {
@@ -411,7 +422,9 @@ export function buildForecastInsight(input: InsightInput): ForecastInsight {
     detail =
       'This is not the same as nothing being exposed. Check the source forecast before relying on it.';
   } else if (level === 'none') {
-    headline = `No area of ${countryName} is forecast to see gale-force winds.`;
+    headline = lastReceived
+      ? `The last received advisory forecast no gale-force winds in ${countryName}.`
+      : `No area of ${countryName} is forecast to see gale-force winds.`;
     detail =
       isKnown(trackUncertaintyPeople) && trackUncertaintyPeople > 0
         ? `${capitalise(approximate(trackUncertaintyPeople))} people are within the forecast track’s uncertainty: if the track shifts towards them, they could be affected.`
@@ -419,14 +432,20 @@ export function buildForecastInsight(input: InsightInput): ForecastInsight {
           ? `Nothing is under winds of ${WIND_CATEGORIES.gale.minKmph} km/h or more on the forecast track.`
           : `Nothing is under winds of ${WIND_CATEGORIES.gale.minKmph} km/h or more on the forecast track. The number of people within the track’s uncertainty is unavailable.`;
   } else {
-    const sentences = whereSentences(areas);
+    const sentences = whereSentences(areas, lastReceived);
     headline =
       sentences.length > 0
         ? sentences.join(' ')
-        : `Gale-force winds or stronger are forecast in ${countryName}.`;
+        : lastReceived
+          ? `The last received advisory forecast gale-force winds or stronger in ${countryName}.`
+          : `Gale-force winds or stronger are forecast in ${countryName}.`;
     if (isKnown(peopleExposed)) {
       const people = `${capitalise(peopleText)} ${peopleExposed === 1 ? 'person' : 'people'}`;
-      detail = `${people}${pct ? ` (${pct})` : ''} live in areas under these winds.`;
+      detail = `${people}${pct ? ` (${pct})` : ''} live ${
+        lastReceived
+          ? 'within the last received forecast wind footprint'
+          : 'in areas under these winds'
+      }.`;
     } else {
       detail = 'The number of people in areas under these winds is unavailable for this forecast.';
     }
@@ -442,8 +461,6 @@ export function buildForecastInsight(input: InsightInput): ForecastInsight {
   if (unavailableAreas.length > 0) {
     detail += ` Exposure figures are unavailable for ${nameList(unavailableAreas)}; ${unavailableAreas.length === 1 ? 'it is' : 'they are'} not counted here, and that does not mean ${unavailableAreas.length === 1 ? 'it is' : 'they are'} unaffected.`;
   }
-
-  const status = buildAdvisoryStatus({ issuedAt, latestIssuedAt, timeline, newerCount, now });
 
   const exposedNow = exposure.national?.exposed;
   const health = exposedNow ? exposedNow.healthFacilities : null;

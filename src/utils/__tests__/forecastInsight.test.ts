@@ -210,6 +210,21 @@ describe('buildForecastInsight, how current the advisory is', () => {
       now: NOW,
     });
     expect(insight.status.kind).toBe('latest-aging');
+    // An aged advisory is described as what it said, not as a live forecast
+    expect(insight.headline).toContain('The last received advisory');
+    expect(insight.headline).not.toMatch(/are forecast in/);
+    expect(insight.detail).toContain('within the last received forecast wind footprint');
+  });
+
+  it('keeps the live wording for a current advisory', () => {
+    const insight = buildForecastInsight({
+      exposure,
+      countryName: 'Cook Islands',
+      issuedAt: '2026-10-19T08:00:00Z',
+      latestIssuedAt: '2026-10-19T08:00:00Z',
+      now: NOW,
+    });
+    expect(insight.headline).not.toContain('last received');
   });
 
   it('copes when the times are missing: unknown time, no age, never "latest"', () => {

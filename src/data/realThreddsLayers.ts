@@ -38,22 +38,25 @@ export interface LegendSettings {
   roads: LegendThreshold[];
 }
 
+/** "$1M", "$100K"; a cent-sized floor is "$0" */
+const lossBound = (value: number): string =>
+  value >= 1e6 ? `$${value / 1e6}M` : value >= 1e3 ? `$${value / 1e3}K` : '$0';
+
+/** One loss class: "No loss" for the recorded zero, "> $0 - $1M" for the first positive class */
+function lossClassLabel(value: number, next: number | undefined): string {
+  if (value <= 0) return 'No loss (recorded $0)';
+  const from = value < 1 ? '> $0' : lossBound(value);
+  return next ? `${from} - ${lossBound(next)}` : `> ${from}`;
+}
+
 export const createDefaultLegendSettings = (countryCode?: CountryCode | null): LegendSettings => {
   const lossColors = getLossSequentialColors(countryCode);
 
   return {
     loss: lossColors.map((item: { threshold: number; color: string }, index: number) => {
       const nextValue = lossColors[index + 1]?.threshold;
-      return {
-        value: item.threshold,
-        label: nextValue
-          ? `$${item.threshold / 1e6}M - $${nextValue / 1e6}M`
-          : `> $${item.threshold / 1e6}M`,
-        rangeLabel: nextValue
-          ? `$${item.threshold / 1e6}M - $${nextValue / 1e6}M`
-          : `> $${item.threshold / 1e6}M`,
-        color: item.color,
-      };
+      const label = lossClassLabel(item.threshold, nextValue);
+      return { value: item.threshold, label, rangeLabel: label, color: item.color };
     }),
     wind: WIND_SEQUENTIAL_COLORS.map(
       (item: { threshold: number; color: string }, index: number) => {
