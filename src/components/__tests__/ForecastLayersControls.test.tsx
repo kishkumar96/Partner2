@@ -239,9 +239,13 @@ describe('ForecastLegend', () => {
     render(<ForecastLegend active={{ ...active, swaths: false, facilities: false }} />);
     openLegend();
     const legend = screen.getByRole('region', { name: 'Forecast legend' });
-    ['Hurricane', 'Possible Hurricane', 'Gale', 'Track Uncertainty', 'Not exposed'].forEach(band =>
-      expect(within(legend).getByText(band)).toBeInTheDocument()
-    );
+    [
+      /^Hurricane 118\+$/,
+      /^Possible Hurricane$/,
+      /^Gale 63–88$/,
+      /^Track Uncertainty$/,
+      /^Not exposed$/,
+    ].forEach(band => expect(within(legend).getByText(band)).toBeInTheDocument());
     expect(legend).toHaveTextContent('area shading');
     expect(legend).not.toHaveTextContent('swath outlines');
   });
@@ -255,11 +259,11 @@ describe('ForecastLegend', () => {
     expect(legend()).toHaveTextContent('Blue ring: facility in a floodplain');
     expect(legend()).not.toHaveTextContent('Floodplain exposure');
     expect(legend()).not.toHaveTextContent('25 km rings');
-    expect(legend()).not.toHaveTextContent('Forecast track');
+    expect(legend()).not.toHaveTextContent('forecast track');
     rerender(<ForecastLegend active={{ ...active, floodplain: true, rings: true, track: true }} />);
     expect(legend()).toHaveTextContent('Floodplain exposure');
     expect(legend()).toHaveTextContent('Distance from track (25 km rings)');
-    expect(legend()).toHaveTextContent('Forecast track');
+    expect(legend()).toHaveTextContent("Selected advisory's forecast track");
   });
 });
 
