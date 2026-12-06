@@ -2,6 +2,7 @@
  * Utility to load real data from the project data files
  */
 
+import { SharedLoadCache } from '@/utils/sharedLoadCache';
 import { buildAdvisoryReleases, type AdvisoryReleases } from '@/utils/advisoryReleases';
 import { Event, RegionalImpact } from '@/types';
 import type { RealDataLoadResult } from '@/types/realData';
@@ -2461,6 +2462,10 @@ async function loadPartnerApiCountryData(
   /** The start of every advisory's own track, to show how the forecast moved between releases */
   advisoryReleases?: AdvisoryReleases | null;
   /** Lazily builds (and memoises) a non-primary event's risk bundle. */
+  /** The event the bundle is for, once resolved: lets "no event chosen" and that event share one bundle */
+  activeEventId: string | null;
+  /** The event is a forecast (its newest advisory can change), as opposed to a past event */
+  activeEventIsForecast: boolean;
   getEventRiskData: (eventId: string) => PartnerRiskBundle | undefined;
 }> {
   if (!isPartnerApiEnabled() || !isPartnerApiCountryEnabled(countryCode)) {
@@ -2473,6 +2478,8 @@ async function loadPartnerApiCountryData(
       hazardLayers: [],
       forecastTrackUrl: null,
       forecastPoints: null,
+      activeEventId: null as string | null,
+      activeEventIsForecast: false,
       getEventRiskData: () => undefined,
     };
   }
@@ -2490,6 +2497,8 @@ async function loadPartnerApiCountryData(
         hazardLayers: [],
         forecastTrackUrl: null,
         forecastPoints: null,
+        activeEventId: null as string | null,
+        activeEventIsForecast: false,
         getEventRiskData: () => undefined,
       };
     }
@@ -2770,6 +2779,8 @@ async function loadPartnerApiCountryData(
       countryId: mapping.countryId,
       eventRecords,
       cycloneTrack,
+      activeEventId: activeEventRecord.id as string | null,
+      activeEventIsForecast: Boolean(activeEventRecord.isForecast),
       eventMeta: {
         name: activeEventRecord.name,
         date: activeEventRecord.date,
@@ -2799,106 +2810,96 @@ async function loadPartnerApiCountryData(
       hazardLayers: [],
       forecastTrackUrl: null,
       forecastPoints: null,
+      activeEventId: null as string | null,
+      activeEventIsForecast: false,
       getEventRiskData: () => undefined,
     };
   }
 }
 
-// loadAllRealData and loadSupplementaryRealData both need the same
-// country-scoped Partner API bundle and commonly run back-to-back for the
-// same (countryCode, selectedEventIds, dateRange) -dedupe so the second
-// caller reuses the first's in-flight/just-settled request instead of
-// re-issuing all four resource fetches. Falls back to a fresh fetch whenever
-// the params actually differ, so this never changes what data a caller sees.
-interface SharedPartnerLoad {
-  promise: ReturnType<typeof loadPartnerApiCountryData>;
-  /** Cancels the shared request. Its own controller, never a caller's signal (see below). */
-  controller: AbortController;
-  /** Callers still waiting on it, so one caller leaving does not cancel it for the others */
-  subscribers: number;
-  settled: boolean;
+type PartnerCountryData = Awaited<ReturnType<typeof loadPartnerApiCountryData>>;
+
+/** How long a live forecast's bundle is reused: a newer advisory must show up within moments */
+export const FORECAST_BUNDLE_REUSE_MS = 15_000;
+/** How long a past event's bundle is reused when going back to it: its data does not change under us */
+export const HISTORICAL_BUNDLE_REUSE_MS = 10 * 60_000;
+/** Finished bundles kept at once (each can hold tens of MB parsed) */
+export const MAX_KEPT_BUNDLES = 3;
+
+/** Whether the bundle is for a forecast, whose newest advisory can change at any time */
+export function isLiveForecastBundle(data: PartnerCountryData): boolean {
+  // By the event's own kind. Not by forecast-looking fields: a past event's bundle carries track URLs and
+  // points too, and treating it as live made every assessment expire after seconds
+  return data.activeEventIsForecast;
 }
 
-const inFlightPartnerApiCountryData = new Map<string, SharedPartnerLoad>();
+/**
+ * A bundle worth keeping. A failed load answers an empty bundle with no country (see
+ * loadPartnerApiCountryData's catch), and a cancelled one the same; neither is a result to hand out
+ * again, nor is "this run returned nothing for the country".
+ */
+export function isCompleteBundle(data: PartnerCountryData): boolean {
+  return data.countryId !== null && !data.riskData.noResultsForCountry;
+}
 
-/** How long a bundle that has finished loading is still handed to a caller asking for the same one */
-const SETTLED_BUNDLE_REUSE_MS = 15_000;
+// loadAllRealData and loadSupplementaryRealData both need the same country-scoped Partner API bundle and
+// commonly run back-to-back; going between the assessment and the forecast asks for the same ones again.
+// The bundle is shared while it loads and kept for a while after (see SharedLoadCache). The key names the
+// country, the selected events and the date range: the three things that decide it.
+const partnerBundles = new SharedLoadCache<PartnerCountryData>({
+  maxSettled: MAX_KEPT_BUNDLES,
+  retain: isCompleteBundle,
+  ttlMs: data =>
+    isLiveForecastBundle(data) ? FORECAST_BUNDLE_REUSE_MS : HISTORICAL_BUNDLE_REUSE_MS,
+});
+
+/** Forget kept bundles: all of them, or one country's */
+export function clearPartnerBundles(countryCode?: CountryCode): void {
+  resolvedBundleKeys.clear();
+  partnerBundles.clear(key => !countryCode || key.startsWith(`${countryCode}:`));
+}
 
 /**
- * The request is shared, so it must not run on any one caller's abort signal. The dashboard restarts a load
- * by aborting the old one and asking again (a new advisory picked, React's double mount in development): if
- * the shared request ran on the first caller's signal, the second caller joined a request that was already
- * aborted and got an empty answer, which the page reported as "this run returned no exposure results".
- * The shared request has its own controller instead, cancelled only once every caller has gone, and an
- * entry nobody is waiting on is dropped at once so the next caller starts a fresh request.
+ * A request for "no event chosen" and one for the event that resolves to are the same bundle: opening
+ * the assessment asks with no event, going back to it later asks for event 1 by name. The first asks
+ * under its own key; once it has loaded, its bundle is moved to the event's own key, and this
+ * remembers which key the first request really meant, for as long as that bundle is kept.
  */
+const resolvedBundleKeys = new Map<string, string>();
+
+const bundleKey = (
+  countryCode: CountryCode,
+  selectedEventIds: string[],
+  dateRange?: { start?: string; end?: string }
+) => `${countryCode}:${JSON.stringify(selectedEventIds)}:${JSON.stringify(dateRange ?? null)}`;
+
 function loadPartnerApiCountryDataDeduped(
   countryCode: CountryCode,
   signal?: AbortSignal,
   selectedEventIds: string[] = [],
   dateRange?: { start?: string; end?: string }
-): ReturnType<typeof loadPartnerApiCountryData> {
-  const cacheKey = `${countryCode}:${JSON.stringify(selectedEventIds)}:${JSON.stringify(dateRange ?? null)}`;
-  let shared = inFlightPartnerApiCountryData.get(cacheKey);
-  if (!shared) {
-    const controller = new AbortController();
-    const created: SharedPartnerLoad = {
-      promise: loadPartnerApiCountryData(
-        countryCode,
-        controller.signal,
-        selectedEventIds,
-        dateRange
-      ).then(
-        result => {
-          created.settled = true;
-          // Kept a moment: the second loader of a page start asks for the same bundle just after the
-          // first one finishes, and a bundle can hold a 30 MB damage file that took a minute to fetch
-          setTimeout(() => {
-            if (inFlightPartnerApiCountryData.get(cacheKey) === created) {
-              inFlightPartnerApiCountryData.delete(cacheKey);
-            }
-          }, SETTLED_BUNDLE_REUSE_MS);
-          return result;
-        },
-        error => {
-          created.settled = true;
-          if (inFlightPartnerApiCountryData.get(cacheKey) === created) {
-            inFlightPartnerApiCountryData.delete(cacheKey);
-          }
-          throw error;
+): Promise<PartnerCountryData> {
+  // Another country's bundles are not coming back soon, and each is large
+  partnerBundles.clear(key => !key.startsWith(`${countryCode}:`));
+  const requestedKey = bundleKey(countryCode, selectedEventIds, dateRange);
+  const resolved = resolvedBundleKeys.get(requestedKey);
+  const cacheKey = resolved && partnerBundles.has(resolved) ? resolved : requestedKey;
+  return partnerBundles
+    .load(
+      cacheKey,
+      loadSignal => loadPartnerApiCountryData(countryCode, loadSignal, selectedEventIds, dateRange),
+      signal
+    )
+    .then(data => {
+      if (isCompleteBundle(data) && data.activeEventId != null) {
+        const eventKey = bundleKey(countryCode, [String(data.activeEventId)], dateRange);
+        if (eventKey !== requestedKey) {
+          partnerBundles.rename(cacheKey, eventKey);
+          resolvedBundleKeys.set(requestedKey, eventKey);
         }
-      ),
-      controller,
-      subscribers: 0,
-      settled: false,
-    };
-    shared = created;
-    inFlightPartnerApiCountryData.set(cacheKey, shared);
-  }
-
-  const entry = shared;
-  entry.subscribers += 1;
-  let released = false;
-  const release = () => {
-    if (released) return;
-    released = true;
-    entry.subscribers -= 1;
-    if (entry.subscribers > 0 || entry.settled) return;
-    if (inFlightPartnerApiCountryData.get(cacheKey) === entry) {
-      inFlightPartnerApiCountryData.delete(cacheKey);
-    }
-    entry.controller.abort();
-  };
-  if (signal?.aborted) {
-    release();
-  } else if (signal) {
-    signal.addEventListener('abort', release, { once: true });
-    void entry.promise.then(
-      () => signal.removeEventListener('abort', release),
-      () => signal.removeEventListener('abort', release)
-    );
-  }
-  return entry.promise;
+      }
+      return data;
+    });
 }
 
 export async function fetchEventRecords(
