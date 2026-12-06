@@ -446,7 +446,13 @@ export default function UnifiedMapLegend({
 
             {/* Legend Items - cleaner spacing */}
             <div className="px-2 py-2 space-y-1 max-h-[min(280px,calc(100vh-300px))] overflow-y-auto custom-scrollbar">
-              {legendClasses.map((item, index) => (
+              {[
+                ...legendClasses,
+                // An area with no usable loss figure is grey, never the lowest class
+                ...(mode === 'loss'
+                  ? [{ label: 'Loss unavailable', range: undefined, color: UNAVAILABLE_LOSS_COLOR }]
+                  : []),
+              ].map((item, index) => (
                 <div
                   key={index}
                   className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-white/5 transition-colors"

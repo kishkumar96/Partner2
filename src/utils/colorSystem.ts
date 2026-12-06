@@ -43,15 +43,26 @@ export const HAZARD_CATEGORICAL_COLORS = {
  *
  * World-class design: Low saturation for better basemap visibility
  * Aligned with FEMA damage assessment categories:
- * - Minimal: < $1M (pale green)
+ * - No loss: a recorded $0 (barely tinted)
+ * - Small: any positive loss up to $1M (green)
  * - Low: $1M - $5M (pale yellow)
  * - Moderate: $5M - $10M (light yellow)
  * - High: $10M - $20M (muted orange)
  * - Severe: $20M - $50M (muted red)
  * - Catastrophic: > $50M (deep red)
  */
+/**
+ * A known loss of exactly zero is its own class, apart from every positive loss. The first class used to
+ * run from $0, so a US$34K loss and a recorded zero were painted the same near-white. Any positive loss
+ * (from one cent) now starts the first visible class; no figure is changed or rounded by this.
+ */
+export const SMALL_LOSS_FLOOR = 0.01;
+export const NO_LOSS_COLOR = '#f1f5f2'; // Known zero: barely tinted
+export const SMALL_LOSS_COLOR = '#a5d6a7'; // Smallest positive loss: clearly visible green
+
 export const LOSS_SEQUENTIAL_COLORS = [
-  { threshold: 0, color: '#e8f5e9' }, // Very pale green
+  { threshold: 0, color: NO_LOSS_COLOR, label: 'No loss' },
+  { threshold: SMALL_LOSS_FLOOR, color: SMALL_LOSS_COLOR, label: 'Small' }, // Any positive loss
   { threshold: 1000000, color: '#fff9c4' }, // Pale yellow
   { threshold: 5000000, color: '#ffe082' }, // Light yellow
   { threshold: 10000000, color: '#ffcc80' }, // Muted peach
@@ -62,7 +73,8 @@ export const LOSS_SEQUENTIAL_COLORS = [
 // Samoa (TC Gita) has much lower regional losses than the other country datasets.
 // Use tighter class breaks so the choropleth shows meaningful contrast.
 export const SAMOA_LOSS_SEQUENTIAL_COLORS = [
-  { threshold: 0, color: '#e8f5e9', label: 'Minimal' },
+  { threshold: 0, color: NO_LOSS_COLOR, label: 'No loss' },
+  { threshold: SMALL_LOSS_FLOOR, color: SMALL_LOSS_COLOR, label: 'Minimal' },
   { threshold: 100000, color: '#fff9c4', label: 'Low' },
   { threshold: 300000, color: '#ffe082', label: 'Moderate' },
   { threshold: 700000, color: '#ffcc80', label: 'High' },
