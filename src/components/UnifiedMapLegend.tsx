@@ -327,7 +327,7 @@ export default function UnifiedMapLegend({
         pointer-events-auto
         max-h-[calc(100%-3.5rem)]
         overflow-y-auto overflow-x-visible overscroll-contain
-        ${isExpanded ? 'w-[clamp(240px,calc(100%-1rem),340px)]' : 'w-14'}
+        ${isExpanded ? 'w-[clamp(240px,calc(100%-1rem),340px)]' : 'w-44'}
       `}
       role="region"
       aria-label="Map legend"
@@ -354,6 +354,11 @@ export default function UnifiedMapLegend({
             {isExpanded && (
               <span className="text-xs font-bold text-white uppercase tracking-wider">Legend</span>
             )}
+            {!isExpanded && (
+              <span className="text-[11px] font-semibold text-slate-200">
+                {mode === 'loss' ? 'Damage (US$)' : 'Wind (km/h)'}
+              </span>
+            )}
           </div>
           {isExpanded ? (
             <ChevronDown
@@ -367,6 +372,30 @@ export default function UnifiedMapLegend({
             />
           )}
         </button>
+
+        {/* Collapsed: a colour key that reads without opening the legend */}
+        {!isExpanded && legendClasses.length > 0 && (
+          <div className="px-3 pb-2" data-testid="legend-compact-key">
+            <div className="flex h-2 overflow-hidden rounded-sm">
+              {legendClasses.map((item, index) => (
+                <div
+                  key={index}
+                  className="flex-1"
+                  style={{
+                    backgroundColor:
+                      typeof item.color === 'string' && item.color.startsWith('#')
+                        ? item.color
+                        : undefined,
+                  }}
+                />
+              ))}
+            </div>
+            <div className="mt-0.5 flex justify-between text-[10px] text-slate-400">
+              <span>Lower</span>
+              <span>Higher</span>
+            </div>
+          </div>
+        )}
 
         {/* Expanded content */}
         {isExpanded && (
