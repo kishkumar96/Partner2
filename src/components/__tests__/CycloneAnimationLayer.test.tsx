@@ -14,6 +14,11 @@ jest.mock('@deck.gl/mapbox', () => ({
   MapboxOverlay: class MockMapboxOverlay {
     constructor(_props?: unknown) {}
     setProps = jest.fn();
+    // Like the real interleaved overlay: hands the map a fresh <div> it never removes itself
+    onAdd() {
+      return document.createElement('div');
+    }
+    onRemove() {}
   },
 }));
 
@@ -236,6 +241,24 @@ describe('CycloneAnimationLayer', () => {
     unmount();
     const removed = (mockMap.removeControl as jest.Mock).mock.calls.map(call => call[0]);
     for (const overlay of added) expect(removed).toContain(overlay);
+  });
+
+  it('leaves no empty control element behind in the map corner after unmount', () => {
+    (mockMap.addControl as jest.Mock).mockClear();
+    const corner = document.createElement('div');
+    // what MapLibre does: call onAdd, put the returned element in the corner
+    (mockMap.addControl as jest.Mock).mockImplementation(
+      (control: { onAdd: (m: unknown) => HTMLElement }) => {
+        corner.appendChild(control.onAdd(mockMap));
+      }
+    );
+    const { unmount } = render(
+      <CycloneAnimationLayer map={mockMap} forecastTrack={sampleForecast} />
+    );
+    expect(corner.children.length).toBeGreaterThan(0);
+    unmount();
+    expect(corner.children.length).toBe(0);
+    (mockMap.addControl as jest.Mock).mockReset();
   });
 
   it('calls onClose when close button is clicked', () => {
