@@ -2821,6 +2821,9 @@ interface SharedPartnerLoad {
 
 const inFlightPartnerApiCountryData = new Map<string, SharedPartnerLoad>();
 
+/** How long a bundle that has finished loading is still handed to a caller asking for the same one */
+const SETTLED_BUNDLE_REUSE_MS = 15_000;
+
 /**
  * The request is shared, so it must not run on any one caller's abort signal. The dashboard restarts a load
  * by aborting the old one and asking again (a new advisory picked, React's double mount in development): if
@@ -2845,12 +2848,26 @@ function loadPartnerApiCountryDataDeduped(
         controller.signal,
         selectedEventIds,
         dateRange
-      ).finally(() => {
-        created.settled = true;
-        if (inFlightPartnerApiCountryData.get(cacheKey) === created) {
-          inFlightPartnerApiCountryData.delete(cacheKey);
+      ).then(
+        result => {
+          created.settled = true;
+          // Kept a moment: the second loader of a page start asks for the same bundle just after the
+          // first one finishes, and a bundle can hold a 30 MB damage file that took a minute to fetch
+          setTimeout(() => {
+            if (inFlightPartnerApiCountryData.get(cacheKey) === created) {
+              inFlightPartnerApiCountryData.delete(cacheKey);
+            }
+          }, SETTLED_BUNDLE_REUSE_MS);
+          return result;
+        },
+        error => {
+          created.settled = true;
+          if (inFlightPartnerApiCountryData.get(cacheKey) === created) {
+            inFlightPartnerApiCountryData.delete(cacheKey);
+          }
+          throw error;
         }
-      }),
+      ),
       controller,
       subscribers: 0,
       settled: false,
