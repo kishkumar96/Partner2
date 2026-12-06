@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import { damagedAreaPoints } from '@/utils/damagedAreaPoints';
 import { whenStyleReady } from '@/utils/whenStyleReady';
@@ -29,6 +29,18 @@ export default function DamagedAreaLabels({
   /** The shaded areas; null when loss is not what the map shows */
   areas: GeoJSON.FeatureCollection | null;
 }) {
+  const [farOut, setFarOut] = useState(false);
+  const marked = damagedAreaPoints(areas).features.length > 0;
+  useEffect(() => {
+    if (!map || !marked) return;
+    const update = () => setFarOut(map.getZoom() < MAX_ZOOM);
+    update();
+    map.on('zoomend', update);
+    return () => {
+      map.off('zoomend', update);
+    };
+  }, [map, marked]);
+
   useEffect(() => {
     if (!map) return;
     const data = damagedAreaPoints(areas);
@@ -75,5 +87,10 @@ export default function DamagedAreaLabels({
     };
   }, [map, areas]);
 
-  return null;
+  // Overlapping areas are skipped, so the rings are not a ranking
+  return marked && farOut ? (
+    <p className="pointer-events-none absolute left-2 top-2 z-[5] max-w-[16rem] rounded bg-slate-900/85 px-2 py-1 text-left text-[10px] leading-snug text-slate-200">
+      Rings mark some of the hardest-hit areas. The table lists every area.
+    </p>
+  ) : null;
 }
