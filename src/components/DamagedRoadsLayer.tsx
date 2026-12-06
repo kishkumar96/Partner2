@@ -1,5 +1,6 @@
 'use client';
 
+import { assetTypeLabel, tidy } from '@/utils/classificationLabels';
 import { whenStyleReady } from '@/utils/whenStyleReady';
 import { withRoadTotalLoss } from '@/utils/lossTotals';
 import { formatLoss, readLossColumn } from '@/utils/lossValue';
@@ -75,7 +76,11 @@ export default function DamagedRoadsLayer({
       const roadTypeStrong = document.createElement('strong');
       roadTypeStrong.textContent = 'Road Type:';
       roadTypeP.appendChild(roadTypeStrong);
-      roadTypeP.appendChild(document.createTextNode(' ' + (props.road_type || 'Unknown')));
+      roadTypeP.appendChild(
+        document.createTextNode(
+          ' ' + (props.road_type ? assetTypeLabel(String(props.road_type), 'Road') : 'Unknown')
+        )
+      );
       popupContent.appendChild(roadTypeP);
 
       const surfaceP = document.createElement('p');
@@ -83,7 +88,9 @@ export default function DamagedRoadsLayer({
       const surfaceStrong = document.createElement('strong');
       surfaceStrong.textContent = 'Surface:';
       surfaceP.appendChild(surfaceStrong);
-      surfaceP.appendChild(document.createTextNode(' ' + (props.Surface || 'Unknown')));
+      surfaceP.appendChild(
+        document.createTextNode(' ' + (props.Surface ? tidy(String(props.Surface)) : 'Unknown'))
+      );
       popupContent.appendChild(surfaceP);
 
       new maplibregl.Popup().setLngLat(e.lngLat).setDOMContent(popupContent).addTo(map);
