@@ -34,6 +34,9 @@ export interface PartnerApiReplay {
 function pathOf(raw: string): string {
   try {
     const url = new URL(raw, 'http://localhost');
+    // The captures are of a server that predates this parameter and ignores it, so it does not change
+    // which capture answers
+    url.searchParams.delete('defer_geometry');
     return (url.pathname + url.search).replace(/^\/partner2/, '');
   } catch {
     return raw;
