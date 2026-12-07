@@ -129,6 +129,17 @@ interface PDFTemplateProps {
   personIconSrc?: string;
   buildingIconSrc?: string;
   situationNarrative?: string;
+  /** The assessment's own line under the map (what it is shaded by); the generic caption otherwise */
+  mapCaption?: string;
+  /** The assessment's last page: what the figures mean, what stands out, the map key, method and limits */
+  explanation?: {
+    definitions: ReadonlyArray<{ label: string; meaning: string }>;
+    interpretation: string[];
+    mapKey: string[];
+    methodRows: Array<{ label: string; value: string }>;
+    limitations: readonly string[];
+    about: string;
+  };
   qrCodeSrc?: string;
 }
 
@@ -154,6 +165,8 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
       personIconSrc,
       buildingIconSrc,
       situationNarrative,
+      mapCaption,
+      explanation,
       qrCodeSrc,
     },
     ref
@@ -338,7 +351,7 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
                     padding: `0 ${PDF_TEMPLATE_CONFIG.map.captionPaddingXmm}mm`,
                   }}
                 >
-                  {PDF_TEMPLATE_CONFIG.map.captionText}
+                  {mapCaption ?? PDF_TEMPLATE_CONFIG.map.captionText}
                 </div>
                 {mapKey && (
                   <div
@@ -564,7 +577,12 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
                 <p
                   style={{
                     color: PDF_TEXT_PRIMARY,
-                    fontSize: useTemplate ? '8.5pt' : '11pt',
+                    // The slot holds about 5 lines at 9.5pt; a longer overview (partial figures) keeps 8.5pt
+                    fontSize: useTemplate
+                      ? situationNarrative.length <= 380
+                        ? '9.5pt'
+                        : '8.5pt'
+                      : '11pt',
                     lineHeight: useTemplate ? '1.35' : '1.5',
                     // No line clamp here: the page capture drew a clamped paragraph with its last
                     // line cut in half. The slot above bounds the height.
@@ -717,7 +735,7 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
                             borderLeft: '0.35mm solid rgb(98, 211, 241)',
                           }}
                         >
-                          Damaged
+                          Modelled Damaged
                           <br />
                           Buildings
                         </th>
@@ -732,9 +750,9 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
                             borderLeft: '0.35mm solid rgb(98, 211, 241)',
                           }}
                         >
-                          Building Loss
+                          Est. Building
                           <br />
-                          (USD)
+                          Loss (USD)
                         </th>
                         <th
                           style={{
@@ -747,7 +765,9 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
                             borderLeft: '0.35mm solid rgb(98, 211, 241)',
                           }}
                         >
-                          Total Loss (USD)
+                          Est. Total Loss
+                          <br />
+                          (USD)
                         </th>
                       </tr>
                     </thead>
@@ -922,6 +942,140 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
             </div>
           );
         })}
+
+        {explanation && (
+          <div
+            className="relative bg-white"
+            style={{
+              width: `${PDF_TEMPLATE_CONFIG.page.widthMm}mm`,
+              height: `${PDF_TEMPLATE_CONFIG.page.heightMm}mm`,
+              fontFamily: 'Helvetica, Arial, sans-serif',
+              pageBreakBefore: 'always',
+              boxShadow: '0 18px 40px rgba(15, 23, 42, 0.18)',
+              overflow: 'hidden',
+              padding: `14mm ${PDF_TEMPLATE_CONFIG.page.horizontalMarginMm + 4}mm`,
+              color: PDF_TEXT_PRIMARY,
+              fontSize: '9.5pt',
+              lineHeight: 1.4,
+            }}
+          >
+            <h1
+              style={{
+                fontSize: '15pt',
+                fontWeight: 'bold',
+                color: PDF_TEXT_ACCENT,
+                textAlign: 'center',
+                margin: '0 0 5mm',
+              }}
+            >
+              ABOUT THESE FIGURES
+            </h1>
+
+            <h2
+              style={{
+                fontSize: '11pt',
+                fontWeight: 'bold',
+                color: PDF_TEXT_ACCENT,
+                margin: '0 0 2mm',
+              }}
+            >
+              What the figures mean
+            </h2>
+            <dl style={{ margin: '0 0 4mm' }}>
+              {explanation.definitions.map(item => (
+                <div
+                  key={item.label}
+                  style={{ display: 'flex', gap: '3mm', marginBottom: '1.2mm' }}
+                >
+                  <dt style={{ fontWeight: 'bold', flex: '0 0 52mm' }}>{item.label}</dt>
+                  <dd style={{ margin: 0 }}>{item.meaning}</dd>
+                </div>
+              ))}
+            </dl>
+
+            {explanation.interpretation.length > 0 && (
+              <>
+                <h2
+                  style={{
+                    fontSize: '11pt',
+                    fontWeight: 'bold',
+                    color: PDF_TEXT_ACCENT,
+                    margin: '0 0 2mm',
+                  }}
+                >
+                  What stands out
+                </h2>
+                <p style={{ margin: '0 0 4mm' }}>{explanation.interpretation.join(' ')}</p>
+              </>
+            )}
+
+            <h2
+              style={{
+                fontSize: '11pt',
+                fontWeight: 'bold',
+                color: PDF_TEXT_ACCENT,
+                margin: '0 0 2mm',
+              }}
+            >
+              Reading the map (Fig. 1)
+            </h2>
+            <ul style={{ margin: '0 0 4mm', paddingLeft: '5mm', listStyle: 'disc' }}>
+              {explanation.mapKey.map(line => (
+                <li key={line} style={{ marginBottom: '1mm' }}>
+                  {line}
+                </li>
+              ))}
+            </ul>
+
+            <div
+              style={{
+                border: '0.35mm solid rgb(98, 211, 241)',
+                backgroundColor: 'rgb(241, 248, 252)',
+                padding: '4mm 5mm',
+              }}
+            >
+              <h2
+                style={{
+                  fontSize: '11pt',
+                  fontWeight: 'bold',
+                  color: PDF_TEXT_ACCENT,
+                  margin: '0 0 2mm',
+                }}
+              >
+                Method and limitations
+              </h2>
+              <table style={{ borderCollapse: 'collapse', margin: '0 0 3mm', fontSize: '9pt' }}>
+                <tbody>
+                  {explanation.methodRows.map(row => (
+                    <tr key={row.label}>
+                      <td
+                        style={{
+                          fontWeight: 'bold',
+                          padding: '0.6mm 4mm 0.6mm 0',
+                          verticalAlign: 'top',
+                        }}
+                      >
+                        {row.label}
+                      </td>
+                      <td style={{ padding: '0.6mm 0' }}>{row.value}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <ul style={{ margin: 0, paddingLeft: '5mm', listStyle: 'disc', fontSize: '9pt' }}>
+                {explanation.limitations.map(line => (
+                  <li key={line} style={{ marginBottom: '0.8mm' }}>
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <p style={{ marginTop: '4mm', fontSize: '8pt', fontStyle: 'italic' }}>
+              {explanation.about}
+            </p>
+          </div>
+        )}
       </div>
     );
   }

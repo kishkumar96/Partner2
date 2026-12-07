@@ -302,7 +302,7 @@ export function situationNarrative(args: {
         : `Approximately ${args.formatInteger(totalAffectedPop)} people were exposed to hazard impacts. `
       : '') +
     (damagedBuildings !== null && damagedBuildings > 0
-      ? `${args.partial?.damaged ? 'At least ' : ''}${args.formatInteger(damagedBuildings)} buildings were damaged` +
+      ? `${args.partial?.damaged ? 'At least ' : ''}${args.formatInteger(damagedBuildings)} buildings are modelled as damaged` +
         (exposedBuildings !== null
           ? ` out of ${args.formatInteger(exposedBuildings)} in the exposed area. `
           : '. ')
@@ -366,9 +366,9 @@ export function lossSourceNote(
  * the "6 of 7 areas" is said in the overview sentence beside it.
  */
 const SHORT_TILE_LABELS: Record<string, string> = {
-  'People Affected': 'People',
-  'Total Economic Damage': 'Damage',
-  'Buildings Damaged': 'Damaged',
+  'People Exposed': 'People',
+  'Estimated Economic Damage': 'Damage',
+  'Modelled Damaged Buildings': 'Damaged',
   'Buildings Exposed': 'Exposed',
 };
 
