@@ -162,11 +162,21 @@ export default function SearchableEventSelector({
       </div>
 
       {/* Premium Event List */}
+      {/* The event on screen is picked in the header; this list only narrows the tables, and with
+          nothing ticked it narrows nothing. "Selected: 0" beside the event on screen read as a contradiction. */}
+      <p className="text-[11px] text-slate-400 px-1">
+        The event shown is chosen at the top of the page. Tick events here only to narrow the
+        tables.
+      </p>
       <div className="flex items-center justify-between text-xs text-slate-400 px-1">
         <span>
           Showing {paginatedEvents.length} of {filteredEvents.length}
         </span>
-        <span className="font-semibold text-slate-300">Selected: {selectedEvents.length}</span>
+        <span className="font-semibold text-slate-300">
+          {selectedEvents.length === 0
+            ? 'None ticked: all included'
+            : `Ticked: ${selectedEvents.length}`}
+        </span>
       </div>
       <div className="max-h-64 max-h-[min(16rem,calc(100vh-400px))] overflow-y-auto border-2 border-slate-700 rounded-xl bg-slate-900/30 backdrop-blur-sm custom-scrollbar">
         {paginatedEvents.length === 0 ? (
