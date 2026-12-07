@@ -12,6 +12,7 @@ import { BASEMAP_STYLES } from '@/utils/basemaps';
 import { SHARED_MOBILE_PANELS, type SharedMobilePanel } from '@/utils/mobilePanel';
 import { parseAdvisoryPin } from '@/utils/advisoryLink';
 import { HAZARD_PRODUCTS } from '@/utils/hazardZarr';
+import { MAP_LAYER_IDS, parseLayerTokens } from '@/utils/overlayLayers';
 
 /**
  * Map state that can be persisted in URL
@@ -306,8 +307,14 @@ export function inspectMapState(params: URLSearchParams): {
 
   const agg = word('agg', ['province', 'district'] as const);
   if (agg) state.aggregation = agg;
-  const layers = list('layers');
-  if (layers) state.layers = layers;
+  const layerItems = list('layers');
+  if (layerItems) {
+    const { tokens, unknown } = parseLayerTokens(layerItems);
+    for (const name of unknown) {
+      refuse('layers', name, `not an overlay this map has (${MAP_LAYER_IDS.join(', ')})`);
+    }
+    if (tokens) state.layers = tokens;
+  }
   const style = word('style', ['loss', 'wind'] as const);
   if (style) state.mapStyle = style;
 
