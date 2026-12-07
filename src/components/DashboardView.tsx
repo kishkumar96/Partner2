@@ -995,6 +995,12 @@ export default function DashboardView({
 
         if (controller.signal.aborted) return null;
 
+        // The row is known to exist and its geometry was only deferred, so no answer is a failed read, not
+        // "nothing to draw" (a recorded empty collection is not null). Say so instead of showing an empty layer.
+        if (partnerRowId && !data) {
+          throw new Error('the server did not return the geometry');
+        }
+
         if (type === 'buildings') {
           setDamagedBuildings(data);
         } else {
