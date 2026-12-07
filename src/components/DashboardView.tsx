@@ -107,6 +107,14 @@ import {
   serializeMapState,
   MapURLState,
 } from '@/utils/urlState';
+import {
+  applyLayerTokens,
+  ASSESSMENT_LAYER_IDS,
+  defaultLayerIds,
+  FORECAST_DEFAULT_LAYERS,
+  FORECAST_LAYER_IDS,
+  layerTokensToWrite,
+} from '@/utils/overlayLayers';
 import type { EezStatus, MapViewCommand } from '@/utils/pacificEez';
 import HazardLayerStatus from '@/components/HazardLayerStatus';
 import type { HazardLayerIssue } from '@/components/RealDataLayers';
@@ -297,21 +305,17 @@ export default function DashboardView({
     setMapViewCommand({ kind, nonce: mapViewNonceRef.current });
   }, []);
   const [showCompareModal, setShowCompareModal] = useState(false);
-  const initialHazards = new Set(normalizedUrlHazards);
-  const [showWindLayer, setShowWindLayer] = useState(
-    initialHazards.has('tropical-cyclone') || initialHazards.has('wind')
-  );
-  const [showInundationLayer, setShowInundationLayer] = useState(
-    initialHazards.size === 0 ||
-      initialHazards.has('flood') ||
-      initialHazards.has('inundation') ||
-      initialHazards.has('storm-surge')
-  );
+  // The overlays a shared link names (layers=...), else the page's own start from the hazard filter
+  // Fixed at the first render: later renders read the address again, and a rewritten address must not move it
+  const linkedLayersRef = useRef(urlState.layers);
+  const initialLayers = applyLayerTokens(defaultLayerIds(normalizedUrlHazards), urlState.layers);
+  const [showWindLayer, setShowWindLayer] = useState(initialLayers.has('wind'));
+  const [showInundationLayer, setShowInundationLayer] = useState(initialLayers.has('inundation'));
   // The scenario's own "Show on map" switch. Assessment's Maximum Inundation overlay is a
   // different thing; sharing one switch let a choice in one mode silently change the other.
   const [showScenarioLayer, setShowScenarioLayer] = useState(true);
-  const [showBuildingsLayer, setShowBuildingsLayer] = useState(false);
-  const [showRoadsLayer, setShowRoadsLayer] = useState(false);
+  const [showBuildingsLayer, setShowBuildingsLayer] = useState(initialLayers.has('buildings'));
+  const [showRoadsLayer, setShowRoadsLayer] = useState(initialLayers.has('roads'));
   const [layerOpacity, setLayerOpacity] = useState(82);
   const [activeWmsLayers, setActiveWmsLayers] = useState<RealWMSLayer[]>([]);
   const [partnerHazardLayers, setPartnerHazardLayers] = useState<RealWMSLayer[]>([]);
@@ -566,6 +570,9 @@ export default function DashboardView({
   // local-DB fallback path.
   const damagedBuildingsRowIdRef = useRef<string | null>(null);
   const damagedRoadsRowIdRef = useRef<string | null>(null);
+  // True once the country bundle has landed and the row ids above belong to it: a switched-on overlay (from a
+  // shared link or an earlier choice) must wait for this, or it would ask before it knows which row to read
+  const [damageRowsReady, setDamageRowsReady] = useState(false);
   const damageAutoLoadRequestedRef = useRef<{ buildings: boolean; roads: boolean }>({
     buildings: false,
     roads: false,
@@ -587,7 +594,8 @@ export default function DashboardView({
     forecastExposure,
     selectedCountry,
     responsePriority?.features ?? null,
-    forecastLayerExtras
+    forecastLayerExtras,
+    linkedLayersRef.current
   );
   const derivedRegions = useMemo(() => {
     if (regionalSummary.length === 0) {
@@ -721,6 +729,34 @@ export default function DashboardView({
           zoom = mapInstance.getZoom();
         }
 
+        // What differs from the page's own start. Forecast overlays are only known once a forecast has
+        // loaded; until then the link's own are kept, so rewriting the address never drops them.
+        const assessmentOn = new Set<string>(
+          [
+            showWindLayer && 'wind',
+            showInundationLayer && 'inundation',
+            showBuildingsLayer && 'buildings',
+            showRoadsLayer && 'roads',
+          ].filter((id): id is string => typeof id === 'string')
+        );
+        const forecastTokens = forecastLayerControls
+          ? layerTokensToWrite(
+              FORECAST_LAYER_IDS,
+              new Set(FORECAST_LAYER_IDS.filter(id => forecastLayerControls.shown[id])),
+              FORECAST_DEFAULT_LAYERS
+            )
+          : (linkedLayersRef.current ?? []).filter(token =>
+              (FORECAST_LAYER_IDS as readonly string[]).includes(token.replace(/^-/, ''))
+            );
+        const layerTokens = [
+          ...layerTokensToWrite(
+            ASSESSMENT_LAYER_IDS,
+            assessmentOn,
+            defaultLayerIds(filters.selectedHazards)
+          ),
+          ...forecastTokens,
+        ];
+
         const fullState: MapURLState = {
           center,
           zoom,
@@ -747,6 +783,7 @@ export default function DashboardView({
           hazardScenarioEvent: hazardScenarioSelection?.eventLabel ?? undefined,
           viewMode: viewModeChoice ?? undefined,
           eezVisible: showEez,
+          layers: layerTokens,
           // Merge with any partial updates
           ...state,
         };
@@ -806,6 +843,11 @@ export default function DashboardView({
       hazardScenarioSelection,
       viewModeChoice,
       showEez,
+      showWindLayer,
+      showInundationLayer,
+      showBuildingsLayer,
+      showRoadsLayer,
+      forecastLayerControls,
       pathname,
       router,
     ]
@@ -827,6 +869,11 @@ export default function DashboardView({
     hazardScenarioSelection,
     viewModeChoice,
     showEez,
+    showWindLayer,
+    showInundationLayer,
+    showBuildingsLayer,
+    showRoadsLayer,
+    forecastLayerControls?.shown,
     updateUrl,
   ]);
 
@@ -1101,6 +1148,7 @@ export default function DashboardView({
   useEffect(() => {
     if (
       showBuildingsLayer &&
+      damageRowsReady &&
       !damagedBuildings &&
       !isLoadingDamage.buildings &&
       !damageAutoLoadRequestedRef.current.buildings
@@ -1108,11 +1156,18 @@ export default function DashboardView({
       damageAutoLoadRequestedRef.current.buildings = true;
       void loadDamageLayer('buildings');
     }
-  }, [showBuildingsLayer, damagedBuildings, isLoadingDamage.buildings, loadDamageLayer]);
+  }, [
+    showBuildingsLayer,
+    damageRowsReady,
+    damagedBuildings,
+    isLoadingDamage.buildings,
+    loadDamageLayer,
+  ]);
 
   useEffect(() => {
     if (
       showRoadsLayer &&
+      damageRowsReady &&
       !damagedRoads &&
       !isLoadingDamage.roads &&
       !damageAutoLoadRequestedRef.current.roads
@@ -1120,7 +1175,7 @@ export default function DashboardView({
       damageAutoLoadRequestedRef.current.roads = true;
       void loadDamageLayer('roads');
     }
-  }, [showRoadsLayer, damagedRoads, isLoadingDamage.roads, loadDamageLayer]);
+  }, [showRoadsLayer, damageRowsReady, damagedRoads, isLoadingDamage.roads, loadDamageLayer]);
 
   /**
    * Zoom to specific asset coordinates (for table row clicks)
@@ -2933,6 +2988,10 @@ export default function DashboardView({
 
     setIsLoadingData(true);
     setDataLoadError(null);
+    // A read for the previous selection must not land on this one
+    damageLoadAbortRef.current.buildings?.abort('New data load requested');
+    damageLoadAbortRef.current.roads?.abort('New data load requested');
+    setDamageRowsReady(false);
     setDamagedBuildings(null);
     setDamagedRoads(null);
     setExposureData([]);
@@ -3102,6 +3161,7 @@ export default function DashboardView({
       if (realData.damagedBuildings) {
         setDamagedBuildings(realData.damagedBuildings);
       }
+      setDamageRowsReady(true);
 
       if (realData.advisoryReleases !== undefined) {
         setAdvisoryReleases(realData.advisoryReleases);

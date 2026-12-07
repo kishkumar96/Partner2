@@ -1,3 +1,4 @@
+import { applyLayerTokens, FORECAST_DEFAULT_LAYERS } from '@/utils/overlayLayers';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchPartnerRiskInformationGeometry } from '@/utils/realDataLoader';
 import type { ForecastExposure } from '@/utils/forecastExposure';
@@ -110,6 +111,15 @@ const DEFAULT_SHOWN: Record<ForecastOverlayId, boolean> = {
   radii: false,
 };
 
+/** Which overlays start on: the page's defaults, changed by what a shared link asked for */
+function shownFrom(linked: readonly string[] | undefined): Record<ForecastOverlayId, boolean> {
+  if (!linked) return DEFAULT_SHOWN;
+  const on = applyLayerTokens(FORECAST_DEFAULT_LAYERS, linked);
+  return Object.fromEntries(
+    (Object.keys(DEFAULT_SHOWN) as ForecastOverlayId[]).map(id => [id, on.has(id)])
+  ) as Record<ForecastOverlayId, boolean>;
+}
+
 /**
  * The state behind a Rapid Exposure Forecast's map overlays, shared by the
  * switches in Map Controls and the layers drawn on the map. The floodplain
@@ -120,11 +130,16 @@ export function useForecastLayers(
   countryCode: CountryCode,
   /** The areas with their operational priority, for the outline layer */
   priorityFeatures: GeoJSON.FeatureCollection | null = null,
-  extras: ForecastLayerExtras | null = null
+  extras: ForecastLayerExtras | null = null,
+  /** Overlay changes a shared link asked for (see applyLayerTokens), kept until the first forecast has loaded */
+  linkedLayers: readonly string[] | undefined = undefined
 ): ForecastLayerControls | null {
   const layers = exposure?.layers ?? null;
   const floodplainRowId = layers?.floodplainRowId ?? null;
-  const [shown, setShown] = useState(DEFAULT_SHOWN);
+  // A shared link's overlays: the start of the first forecast, before it is replaced by the page's defaults
+  const linkedLayersRef = useRef(linkedLayers);
+  const startShown = useCallback(() => shownFrom(linkedLayersRef.current), []);
+  const [shown, setShown] = useState(() => shownFrom(linkedLayers));
   const [floodplain, setFloodplain] = useState<GeoJSON.FeatureCollection | null>(null);
   const [floodplainState, setFloodplainState] = useState<'idle' | 'loading' | 'failed'>('idle');
   const floodplainRequested = useRef(false);
@@ -179,11 +194,13 @@ export function useForecastLayers(
   // previous forecast's multi-megabyte floodplain geometry.
   useEffect(() => {
     floodplainRequested.current = false;
-    setShown(DEFAULT_SHOWN);
+    setShown(startShown());
+    // Once a forecast with its floodplain row has loaded the link has been applied; later forecasts start plain
+    if (floodplainRowId) linkedLayersRef.current = undefined;
     setRadiiStep(0);
     setFloodplain(null);
     setFloodplainState('idle');
-  }, [countryCode, floodplainRowId]);
+  }, [countryCode, floodplainRowId, startShown]);
 
   useEffect(() => {
     if (!shown.floodplain || floodplainRequested.current || !floodplainRowId) return;
@@ -200,10 +217,10 @@ export function useForecastLayers(
     return () => controller.abort();
   }, [shown.floodplain, floodplainRowId, countryCode]);
 
-  const toggle = useCallback(
-    (id: ForecastOverlayId) => setShown(current => ({ ...current, [id]: !current[id] })),
-    []
-  );
+  const toggle = useCallback((id: ForecastOverlayId) => {
+    linkedLayersRef.current = undefined;
+    setShown(current => ({ ...current, [id]: !current[id] }));
+  }, []);
 
   return useMemo(() => {
     if (!exposure || !layers) return null;
