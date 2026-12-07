@@ -243,7 +243,12 @@ export default function EventPicker({
                           aria-current={run.id === activeId ? 'true' : undefined}
                           className={itemClass(run.id === activeId)}
                         >
-                          <span>Issued {utcStamp(run.issuedAt)}</span>
+                          {/* No recorded issue time read as "Issued an earlier advisory" */}
+                          <span>
+                            {run.issuedAt && !Number.isNaN(new Date(run.issuedAt).getTime())
+                              ? `Issued ${utcStamp(run.issuedAt)}`
+                              : 'Advisory (issue time not recorded)'}
+                          </span>
                           {run.isLatest && (
                             <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-200">
                               {group.active ? 'Latest' : 'Last received'}
