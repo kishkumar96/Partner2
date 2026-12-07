@@ -71,6 +71,7 @@ import {
   formatSummaryNumber,
   formatSummaryPercent,
   knownNumber,
+  knownTotal,
   scenarioTotalsOf,
 } from '@/utils/lossFigures';
 import { getFilteredData } from '../stores/filteredDataStore';
@@ -110,17 +111,6 @@ function areasWithKnownLoss<T extends { totalEconomicDamage: number | null }>(
   return areas.filter(
     (area): area is T & { totalEconomicDamage: number } => area.totalEconomicDamage !== null
   );
-}
-
-// Format number with at least 2 decimal places
-function formatDecimal(value: number, minDecimals: number = 1, maxDecimals: number = 2): string {
-  if (!Number.isFinite(value)) {
-    return '0.00';
-  }
-  return value.toLocaleString('en-US', {
-    minimumFractionDigits: minDecimals,
-    maximumFractionDigits: maxDecimals,
-  });
 }
 
 interface SummaryPanelProps {
@@ -1040,7 +1030,7 @@ export default function SummaryPanel({
                                       const total = exposureDoughnutData.total;
                                       const percentage =
                                         total > 0 ? formatPercent((value / total) * 100) : '0.00';
-                                      return `${label}: $${formatDecimal(value)}M (${percentage}%)`;
+                                      return `${label}: ${formatCurrency(value * 1e6)} (${percentage}%)`;
                                     },
                                   },
                                 },
@@ -1049,7 +1039,7 @@ export default function SummaryPanel({
                           />
                           <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                             <span className="text-3xl font-bold text-white">
-                              ${formatDecimal(exposureDoughnutData.total)}M
+                              {formatCurrency(exposureDoughnutData.total * 1e6)}
                             </span>
                             <span className="text-xs text-slate-400 mt-1">Total Exposed</span>
                           </div>
@@ -1078,7 +1068,7 @@ export default function SummaryPanel({
                                   </div>
                                   <div className="flex items-baseline gap-1.5">
                                     <span className="text-slate-300 font-semibold">
-                                      ${formatDecimal(value)}M
+                                      {formatCurrency(value * 1e6)}
                                     </span>
                                     <span className="text-slate-400 text-[10px]">•</span>
                                     <span className="text-cyan-400 font-bold">{percentage}%</span>
@@ -1133,7 +1123,7 @@ export default function SummaryPanel({
                                       const total = damageDoughnutData.total;
                                       const percentage =
                                         total > 0 ? formatPercent((value / total) * 100) : '0.00';
-                                      return `${label}: $${formatDecimal(value)}M (${percentage}%)`;
+                                      return `${label}: ${formatCurrency(value * 1e6)} (${percentage}%)`;
                                     },
                                   },
                                 },
@@ -1142,7 +1132,7 @@ export default function SummaryPanel({
                           />
                           <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                             <span className="text-3xl font-bold text-white">
-                              ${formatDecimal(damageDoughnutData.total)}M
+                              {formatCurrency(damageDoughnutData.total * 1e6)}
                             </span>
                             <span className="text-xs text-slate-400 mt-1">Total Damage</span>
                           </div>
@@ -1171,7 +1161,7 @@ export default function SummaryPanel({
                                   </div>
                                   <div className="flex items-baseline gap-1.5">
                                     <span className="text-slate-300 font-semibold">
-                                      ${formatDecimal(value)}M
+                                      {formatCurrency(value * 1e6)}
                                     </span>
                                     <span className="text-slate-400 text-[10px]">•</span>
                                     <span className="text-cyan-400 font-bold">{percentage}%</span>
@@ -2047,29 +2037,33 @@ export default function SummaryPanel({
           {filteredImpactBySector &&
             filteredImpactBySector.length > 0 &&
             (() => {
-              const totalBuildings = filteredImpactBySector.reduce(
-                (sum: number, s: any) => sum + (Number(s.Total_Number_Buildings) || 0),
-                0
+              // Unknown figures are left out, never read as 0 (TD-021). Without a building inventory the
+              // shares cannot be worked out: they read "—", not 0%, and the total is "—", not 0.
+              const inventory = knownTotal(
+                filteredImpactBySector.map((s: any) => s.Total_Number_Buildings)
               );
-              const exposedBuildings = filteredImpactBySector.reduce(
-                (sum: number, s: any) => sum + (Number(s.Number_Exposed_Buildings) || 0),
-                0
-              );
-              const damagedBuildings = filteredImpactBySector.reduce(
-                (sum: number, s: any) => sum + (Number(s.Number_Damaged_Buildings) || 0),
-                0
-              );
-              const unaffectedBuildings = totalBuildings - exposedBuildings;
+              const totalBuildings = inventory !== null && inventory > 0 ? inventory : null;
+              const exposedBuildings =
+                knownTotal(filteredImpactBySector.map((s: any) => s.Number_Exposed_Buildings)) ?? 0;
+              const damagedBuildings =
+                knownTotal(filteredImpactBySector.map((s: any) => s.Number_Damaged_Buildings)) ?? 0;
+              const shareOfBuildings = (part: number) =>
+                totalBuildings === null ? '—' : `${formatPercent((part / totalBuildings) * 100)}%`;
+              const unaffectedBuildings =
+                totalBuildings === null ? null : Math.max(0, totalBuildings - exposedBuildings);
 
               const exposureData = {
-                labels: ['Damaged', 'Exposed (Undamaged)', 'Unaffected'],
+                labels:
+                  unaffectedBuildings === null
+                    ? ['Damaged', 'Exposed (Undamaged)']
+                    : ['Damaged', 'Exposed (Undamaged)', 'Unaffected'],
                 datasets: [
                   {
                     label: 'Buildings',
                     data: [
                       damagedBuildings,
-                      exposedBuildings - damagedBuildings,
-                      unaffectedBuildings,
+                      Math.max(0, exposedBuildings - damagedBuildings),
+                      ...(unaffectedBuildings === null ? [] : [unaffectedBuildings]),
                     ],
                     backgroundColor: [
                       SECTOR_COLORS.residential, // Red for damaged
@@ -2093,7 +2087,7 @@ export default function SummaryPanel({
                         {formatNumber(damagedBuildings)}
                       </div>
                       <div className="text-xs text-slate-400">
-                        {formatPercent((damagedBuildings / totalBuildings) * 100)}%
+                        {shareOfBuildings(damagedBuildings)}
                       </div>
                     </div>
                     <div className="bg-slate-800/50 rounded-lg p-3 border border-slate-700/50">
@@ -2102,17 +2096,25 @@ export default function SummaryPanel({
                         {formatNumber(exposedBuildings)}
                       </div>
                       <div className="text-xs text-slate-400">
-                        {formatPercent((exposedBuildings / totalBuildings) * 100)}%
+                        {shareOfBuildings(exposedBuildings)}
                       </div>
                     </div>
                     <div className="bg-slate-800/50 rounded-lg p-3 border border-slate-700/50">
-                      <div className="text-xs text-slate-400 mb-1">Total</div>
+                      <div className="text-xs text-slate-400 mb-1">Total inventory</div>
                       <div className="text-lg font-bold text-slate-300">
-                        {formatNumber(totalBuildings)}
+                        {totalBuildings === null ? '—' : formatNumber(totalBuildings)}
                       </div>
-                      <div className="text-xs text-slate-400">100%</div>
+                      <div className="text-xs text-slate-400">
+                        {totalBuildings === null ? 'not in the data' : '100%'}
+                      </div>
                     </div>
                   </div>
+                  {totalBuildings === null && (
+                    <p className="text-[11px] text-slate-400 mb-3">
+                      Shares of the building stock need the total inventory, which this data does
+                      not include.
+                    </p>
+                  )}
                   <PopoutVisualization
                     title="Building Exposure Status"
                     subtitle="Damaged, exposed, and unaffected buildings"
@@ -2133,24 +2135,34 @@ export default function SummaryPanel({
           {filteredImpactBySector &&
             filteredImpactBySector.length > 0 &&
             (() => {
-              const totalValue = filteredImpactBySector.reduce(
-                (sum: number, s: any) => sum + (Number(s.Total_Value) || 0),
-                0
+              // Unknown figures are left out, never read as 0 (TD-021). A share of a zero or unknown
+              // total is undefined: it reads "—", not 0%.
+              const knownValue = knownTotal(filteredImpactBySector.map((s: any) => s.Total_Value));
+              const totalValue = knownValue !== null && knownValue > 0 ? knownValue : null;
+              const exposedValue = knownTotal(
+                filteredImpactBySector.map((s: any) => s.Total_Exposed_Value)
               );
-              const exposedValue = filteredImpactBySector.reduce(
-                (sum: number, s: any) => sum + (Number(s.Total_Exposed_Value) || 0),
-                0
-              );
-              const totalLoss = filteredImpactBySector.reduce(
-                (sum: number, s: any) => sum + (Number(s.Total_Loss) || 0),
-                0
-              );
+              const totalLoss = knownTotal(filteredImpactBySector.map((s: any) => s.Total_Loss));
+              const shareText = (part: number | null, whole: number | null) =>
+                part === null || whole === null || whole <= 0
+                  ? '—'
+                  : `${formatPercent((part / whole) * 100)}%`;
+              const barWidth = (part: number | null, whole: number | null) =>
+                part === null || whole === null || whole <= 0
+                  ? '0%'
+                  : `${Math.min(100, (part / whole) * 100)}%`;
 
               return (
                 <div>
                   <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-3">
                     Asset Value Analysis
                   </h4>
+                  {totalValue === null && (
+                    <p className="text-[11px] text-slate-400 mb-3">
+                      The total value of all assets is not in this data, so shares of it cannot be
+                      worked out.
+                    </p>
+                  )}
                   <div className="space-y-3">
                     <div className="bg-slate-800/50 rounded-lg p-3 border border-slate-700/50">
                       <div className="flex items-center justify-between mb-2">
@@ -2175,12 +2187,12 @@ export default function SummaryPanel({
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
-                        <span>{formatPercent((exposedValue / totalValue) * 100)}% of total</span>
+                        <span>{shareText(exposedValue, totalValue)} of total</span>
                       </div>
                       <div className="w-full bg-slate-700 rounded-full h-2">
                         <div
                           className="bg-amber-500 h-2 rounded-full transition-all"
-                          style={{ width: `${(exposedValue / totalValue) * 100}%` }}
+                          style={{ width: barWidth(exposedValue, totalValue) }}
                         ></div>
                       </div>
                     </div>
@@ -2193,13 +2205,13 @@ export default function SummaryPanel({
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
-                        <span>{formatPercent((totalLoss / totalValue) * 100)}% of total</span>
-                        <span>{formatPercent((totalLoss / exposedValue) * 100)}% of exposed</span>
+                        <span>{shareText(totalLoss, totalValue)} of total</span>
+                        <span>{shareText(totalLoss, exposedValue)} of exposed</span>
                       </div>
                       <div className="w-full bg-slate-700 rounded-full h-2">
                         <div
                           className="bg-red-500 h-2 rounded-full transition-all"
-                          style={{ width: `${(totalLoss / totalValue) * 100}%` }}
+                          style={{ width: barWidth(totalLoss, totalValue) }}
                         ></div>
                       </div>
                     </div>

@@ -297,9 +297,14 @@ export default function FilterPanel({
               <h2 aria-label="Filters" className="text-sm font-bold text-white tracking-tight">
                 Data Filters
               </h2>
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold bg-cyan-500/15 text-cyan-200 rounded border border-cyan-500/30">
+              {/* Where the data comes from, not how fresh it is: "LIVE" read as real-time data on a
+                  past event's page */}
+              <span
+                title="Figures are read from the SPC Pacific Disaster API. This names the source; it does not mean the data is real time."
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold bg-cyan-500/15 text-cyan-200 rounded border border-cyan-500/30"
+              >
                 <span className="w-1 h-1 rounded-full bg-cyan-300"></span>
-                LIVE
+                API DATA
               </span>
             </div>
             <button
