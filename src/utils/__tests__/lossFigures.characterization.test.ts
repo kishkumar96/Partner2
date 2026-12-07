@@ -282,9 +282,9 @@ describe('PDF figures and narrative (TD-021C)', () => {
   });
 
   it('leaves out an unavailable figure instead of writing 0, and names the exposed count only when known', () => {
-    expect(narrative({ damagedBuildings: 12 })).toMatch(/12 buildings were damaged\. /);
+    expect(narrative({ damagedBuildings: 12 })).toMatch(/12 buildings are modelled as damaged\. /);
     expect(narrative({ damagedBuildings: 12, exposedBuildings: 500 })).toMatch(
-      /12 buildings were damaged out of 500 in the exposed area/
+      /12 buildings are modelled as damaged out of 500 in the exposed area/
     );
     expect(narrative({ totalAffectedPop: null })).not.toMatch(/people were exposed/);
     expect(narrative({ totalAffectedPop: 3000 })).toMatch(/3,000 people were exposed/);
@@ -437,8 +437,8 @@ describe('one view of the loss (found in the browser review: the export held it 
 
 describe('partial figures in the report (found with an incomplete-data PDF)', () => {
   it('labels, total rows and sentences say when a figure adds only some', () => {
-    expect(partialLabel('Total Economic Damage', '5 of 6')).toBe('Damage (partial)');
-    expect(partialLabel('Total Economic Damage', undefined)).toBe('Total Economic Damage');
+    expect(partialLabel('Estimated Economic Damage', '5 of 6')).toBe('Damage (partial)');
+    expect(partialLabel('Estimated Economic Damage', undefined)).toBe('Estimated Economic Damage');
     expect(totalRowLabel([{ Total_Loss: 1 }, { Total_Loss: '' }])).toBe('PARTIAL TOTAL (1 of 2)');
     expect(totalRowLabel([{ Total_Loss: 0 }])).toBe('TOTAL');
     const text = situationNarrative({

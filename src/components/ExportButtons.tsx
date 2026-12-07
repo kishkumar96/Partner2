@@ -1,6 +1,15 @@
 'use client';
 
 import {
+  ASSESSMENT_FIGURE_DEFINITIONS,
+  ASSESSMENT_LIMITATIONS,
+  assessmentInterpretation,
+  assessmentMapCaption,
+  assessmentMapKey,
+  assessmentMethodRows,
+  namedAreaCount,
+} from '@/utils/assessmentReport';
+import {
   csvCells,
   coverageOf,
   partialLabel,
@@ -167,6 +176,17 @@ interface ExportButtonsProps {
   cycloneEventName?: string;
   impactBySector?: any[];
   nationalSummary?: any[];
+  /** One row per area, for the report's "what stands out" sentences */
+  regionalSummary?: Array<Record<string, unknown>>;
+  /** What the map is shaded by, for the report's map caption and key */
+  mapStyle?: 'loss' | 'wind';
+  /** For the report's method box; anything missing is printed as not stated */
+  assessmentMeta?: {
+    eventDate?: string | null;
+    dataSource?: string | null;
+    modelRunDate?: string | null;
+    areaWord?: string;
+  };
   mapInstance?: MapLike;
   reportLocale?: string;
   includeMapInPdf?: boolean;
@@ -217,6 +237,9 @@ export interface ExportMenuAction {
 
 export default function ExportButtons({
   lossSources,
+  regionalSummary,
+  mapStyle,
+  assessmentMeta,
   events,
   exposureData,
   economicDamageData,
@@ -799,14 +822,11 @@ export default function ExportButtons({
 
       const keyFigures = [
         {
-          label: partialLabel(
-            'People Affected',
-            coverageOf(ns, 'Population_Exposed_To_Any_Hazard')
-          ),
+          label: partialLabel('People Exposed', coverageOf(ns, 'Population_Exposed_To_Any_Hazard')),
           value: pdfFigure(totalAffectedPop, integerFormatter.format),
         },
         {
-          label: partialLabel('Buildings Damaged', coverageOf(ns, 'Damaged_Buildings')),
+          label: partialLabel('Modelled Damaged Buildings', coverageOf(ns, 'Damaged_Buildings')),
           value: pdfFigure(damagedBuildings, integerFormatter.format),
         },
         {
@@ -817,7 +837,7 @@ export default function ExportButtons({
           value: pdfFigure(exposedBuildings, integerFormatter.format),
         },
         {
-          label: partialLabel('Total Economic Damage', coverageOf(ns, 'Total_Loss')),
+          label: partialLabel('Estimated Economic Damage', coverageOf(ns, 'Total_Loss')),
           value: pdfFigure(totalLoss, formatCompactUsd),
         },
         {
@@ -825,30 +845,57 @@ export default function ExportButtons({
           value: pdfFigure(knownNumber(ns.Total_Evacuation_Centres), integerFormatter.format),
         },
         {
-          label: 'Max Wind (km/h)',
+          label: 'Max Modelled Wind (km/h)',
           value: pdfFigure(knownNumber(ns.Max_Wind_Gusts), String),
         },
       ];
 
-      // Generate situation narrative
-      const situationNarrative =
-        situationText({
-          eventName,
-          country: cFull,
-          totalAffectedPop,
-          damagedBuildings,
-          exposedBuildings,
-          totalLoss,
-          formatInteger: integerFormatter.format,
+      // Page 1 keeps the short overview; definitions, interpretation, map key and method are on the last page
+      const situationNarrative = situationText({
+        eventName,
+        country: cFull,
+        totalAffectedPop,
+        damagedBuildings,
+        exposedBuildings,
+        totalLoss,
+        formatInteger: integerFormatter.format,
+        formatUsd: formatCompactUsd,
+        partial: {
+          people: coverageOf(ns, 'Population_Exposed_To_Any_Hazard'),
+          damaged: coverageOf(ns, 'Damaged_Buildings'),
+          loss: coverageOf(ns, 'Total_Loss'),
+        },
+      }).trim();
+      const regions = regionalSummary ?? [];
+      const areaWord = assessmentMeta?.areaWord ?? 'area';
+      const explanation = {
+        definitions: ASSESSMENT_FIGURE_DEFINITIONS,
+        interpretation: assessmentInterpretation({
+          regions,
+          sectors: impactBySector ?? [],
           formatUsd: formatCompactUsd,
-          partial: {
-            people: coverageOf(ns, 'Population_Exposed_To_Any_Hazard'),
-            damaged: coverageOf(ns, 'Damaged_Buildings'),
-            loss: coverageOf(ns, 'Total_Loss'),
-          },
-        }) +
-        `This Situation Report was generated from the Pacific Disaster Impact & Exposure (PDIE) ` +
-        `Dashboard using satellite-derived and modelled hazard and exposure data provided by SPC.`;
+          areaWord,
+        }),
+        mapKey: assessmentMapKey(mapStyle),
+        methodRows: assessmentMethodRows({
+          eventName,
+          eventDate: assessmentMeta?.eventDate,
+          // The tables' own origin when the event record names none
+          dataSource:
+            assessmentMeta?.dataSource ??
+            (Object.values(lossSources ?? {}).some(source => source.startsWith('partner_api'))
+              ? 'SPC Pacific Disaster API'
+              : null),
+          modelRunDate: assessmentMeta?.modelRunDate,
+          areaCount: namedAreaCount(regions) || null,
+          areaWord,
+          country: cFull,
+          generated: reportDate,
+        }),
+        limitations: ASSESSMENT_LIMITATIONS,
+        about:
+          'Generated from the Pacific Disaster Impact & Exposure (PDIE) Dashboard using modelled hazard and exposure data provided by SPC.',
+      };
 
       const countrySlug = countryCode ? getCountrySlugFromCode(countryCode) : null;
       const dashboardUrl = countrySlug
@@ -894,6 +941,8 @@ export default function ExportButtons({
         personIconSrc,
         buildingIconSrc,
         situationNarrative,
+        mapCaption: scenarioCaption ? undefined : assessmentMapCaption(cFull, mapStyle),
+        explanation: scenarioCaption ? undefined : explanation,
         qrCodeSrc,
         tableFooterBannerSrc,
       });
@@ -1323,11 +1372,11 @@ export default function ExportButtons({
 
       const figures: Array<{ label: string; value: string }> = [
         {
-          label: 'People Affected',
+          label: 'People Exposed',
           value: pdfFigure(totalAffectedPop, formatInteger),
         },
         {
-          label: 'Buildings Damaged',
+          label: 'Modelled Damaged Buildings',
           value: pdfFigure(damagedBuildings, formatInteger),
         },
         {
@@ -1335,7 +1384,7 @@ export default function ExportButtons({
           value: pdfFigure(exposedBuildings, formatInteger),
         },
         {
-          label: 'Total Economic Damage',
+          label: 'Estimated Economic Damage',
           value: pdfFigure(totalLoss, formatCompactUsd),
         },
         {
@@ -1344,7 +1393,7 @@ export default function ExportButtons({
         },
         {
           // The wind speed when the model supplied one above zero, otherwise the schools exposed
-          label: (maxWindKmph ?? 0) > 0 ? 'Max Wind (km/h)' : 'Schools Exposed',
+          label: (maxWindKmph ?? 0) > 0 ? 'Max Modelled Wind (km/h)' : 'Schools Exposed',
           value:
             (maxWindKmph ?? 0) > 0
               ? pdfFigure(maxWindKmph, v => v.toFixed(0))
@@ -2189,6 +2238,8 @@ export default function ExportButtons({
             personIconSrc={previewData.personIconSrc}
             buildingIconSrc={previewData.buildingIconSrc}
             situationNarrative={previewData.situationNarrative}
+            mapCaption={previewData.mapCaption}
+            explanation={previewData.explanation}
             qrCodeSrc={previewData.qrCodeSrc}
           />
         </PDFPreviewModal>

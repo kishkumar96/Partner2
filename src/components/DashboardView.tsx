@@ -3728,6 +3728,18 @@ export default function DashboardView({
                   }
                   impactBySector={scopedRisk.impactBySector}
                   nationalSummary={scopedRisk.nationalSummary}
+                  regionalSummary={scopedRisk.regionalSummary}
+                  mapStyle={mapStyle}
+                  assessmentMeta={{
+                    eventDate: activeEventRecord?.date ?? null,
+                    dataSource: activeEventRecord?.dataSource ?? null,
+                    modelRunDate:
+                      activeEventRecord?.modelRunFinishedAt ??
+                      activeEventRecord?.modelRunCreatedAt ??
+                      null,
+                    // The regional summary is the broader area (Vanuatu: province)
+                    areaWord: COUNTRY_CONFIGS[selectedCountry].ui.broaderAreaSingular.toLowerCase(),
+                  }}
                   lossSources={lossSources}
                   mapInstance={mapInstance}
                   hazardScenario={

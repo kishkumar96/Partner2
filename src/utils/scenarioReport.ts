@@ -158,9 +158,22 @@ export function buildScenarioReport(input: {
         ? 'A past event reconstructed with a model. These are not observed damage or a damage survey.'
         : 'A hypothetical scenario for planning. It is not an actual disaster or a forecast.',
       'Damage and exposure figures are national totals for this selection.',
+      ...(scenario.returnPeriodYears !== null && scenario.returnPeriodYears > 0
+        ? [returnPeriodNote(scenario.returnPeriodYears)]
+        : []),
       ...(totals && tables.length === 0
         ? ['No breakdown by sector or asset type is available for this selection.']
         : []),
     ],
   };
+}
+
+/**
+ * A return period in plain words. "100 years" is a chance per year, not a schedule: about 1 in 100 (1%) in any
+ * one year, and it can happen twice in a decade or not at all in a century.
+ */
+export function returnPeriodNote(years: number): string {
+  const pct = 100 / years;
+  const shown = pct >= 1 ? `${Number(pct.toFixed(1))}%` : `${Number(pct.toFixed(2))}%`;
+  return `A ${years}-year return period means an event at least this large has about a 1 in ${years} (${shown}) chance of happening in any one year. It does not mean once every ${years} years.`;
 }
