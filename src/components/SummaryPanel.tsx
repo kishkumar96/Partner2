@@ -450,6 +450,7 @@ export default function SummaryPanel({
     () => new Set(filteredEvents.map(e => e.districtId || e.provinceId || e.id)).size,
     [filteredEvents]
   );
+  const populationAreaCount = csvTotals?.districtCount ?? filteredAreaCount;
 
   // Define sector colors using the centralized theme system
   // These colors complement the application's blue/purple/slate aesthetic
@@ -938,7 +939,9 @@ export default function SummaryPanel({
                       ? `${scopePopulationPrefix}Partial: ${csvTotals.populationCoverage} have a population figure`
                       : csvTotals && (csvTotals.totalPopulation ?? 0) > 0
                         ? `${scopePopulationPrefix}${formatSummaryPercent(csvTotals.affectedPopulation, csvTotals.totalPopulation)} of total population`
-                        : `${filteredEvents.length} ${filteredEvents.length !== 1 ? areaLabelPlural.toLowerCase() : areaLabelSingular.toLowerCase()} affected`
+                        : // The same areas as the damage card above: counting rows (one per area and sector)
+                          // said "31 provinces affected" beside "Across 6 provinces"
+                          `${scopePopulationPrefix}Across ${populationAreaCount} ${populationAreaCount !== 1 ? areaLabelPlural.toLowerCase() : areaLabelSingular.toLowerCase()}`
                 }
                 icon={Users}
                 color="orange"
