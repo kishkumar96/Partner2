@@ -2159,6 +2159,17 @@ export async function fetchHazardScenarioBreakdown(
  * The shown event's risk rows, read one by one: the only way to ask the shared API for
  * some rows without the whole table. Other events' rows are read when they are shown.
  */
+/**
+ * One risk_information row by id, without the damaged-buildings / damaged-roads / floodplain geometry.
+ * That geometry is tens of MB (Vanuatu's buildings: 51,756 features, 34 MB of JSON) and is only drawn
+ * once its overlay is switched on, which fetches the row again in full (fetchPartnerRiskInformationGeometry,
+ * a plain read of the same row). A server that does not know the parameter ignores it and sends everything,
+ * as before.
+ */
+export function riskRowByIdUrl(riskInformationUrl: string, rowId: string | number): string {
+  return `${riskInformationUrl}${rowId}/?defer_geometry=true`;
+}
+
 async function fetchEventRiskRowsById(
   riskInformationUrl: string,
   eventRecords: EventRecord[],
@@ -2173,7 +2184,7 @@ async function fetchEventRiskRowsById(
   const rows = await mapWithConcurrency(
     active.backendRiskIds ?? [],
     PARTNER_BY_ID_CONCURRENCY,
-    rowId => fetchPartnerCollection(`${riskInformationUrl}${rowId}/`, signal, shouldRead)
+    rowId => fetchPartnerCollection(riskRowByIdUrl(riskInformationUrl, rowId), signal, shouldRead)
   );
   return rows.flatMap(asDetailRow);
 }
