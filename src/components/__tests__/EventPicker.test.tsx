@@ -164,3 +164,30 @@ describe('EventPicker', () => {
     });
   });
 });
+
+describe('EventPicker advisory without an issue time', () => {
+  it('says the issue time is not recorded instead of "Issued an earlier advisory"', () => {
+    const undated: ForecastRun[] = [
+      {
+        id: '8',
+        storm: 'Lola',
+        issuedAt: null,
+        status: 'complete',
+        isLatest: true,
+      } as unknown as ForecastRun,
+    ];
+    render(
+      <EventPicker
+        label="TC Lola"
+        stormGroups={groupForecastRuns(undated, Date.parse('2026-12-08T00:00:00Z'))}
+        observedEvents={[]}
+        activeId="8"
+        onPick={jest.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /TC Lola/ }));
+    const storms = screen.getByRole('region', { name: 'Forecast storms' });
+    expect(storms).toHaveTextContent('Advisory (issue time not recorded)');
+    expect(storms).not.toHaveTextContent('Issued an earlier advisory');
+  });
+});
