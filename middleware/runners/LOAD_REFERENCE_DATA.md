@@ -79,6 +79,19 @@ rsync -a --partial --info=progress2 $D/hazard_catalog.zarr/historical_tcs/ $T/ha
 rsync -a --partial --info=progress2 $D/hazard_catalog.zarr/synthetic_tcs/ $T/hazard_catalog.zarr/synthetic_tcs/
 rsync -a --partial --info=progress2 $D/hazard_catalog.zarr/swell_driven/ $T/hazard_catalog.zarr/swell_driven/
 ```
+If the hazard store is published to Wasabi (`HAZARD_CATALOG_STORE=s3://...`) rather than read from a folder,
+the same two groups are completed there with `--group`, which never deletes anything and uploads only what is
+missing, so it can be run again after a dropped connection:
+
+```bash
+set -a; . ./wasabi.env; set +a        # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, WASABI_ENDPOINT_URL (never commit it)
+python manage.py publish_hazard_catalog s3://spc-zarr-file/hazard_catalog.zarr \
+  --source /home/kishank/middleware_partner_api/data/hazard_catalog.zarr \
+  --group synthetic_tcs --group swell_driven --dry-run   # converts, verifies byte-for-byte, lists the plan
+# then the same command without --dry-run (about 7.5 GB; needs the same again free in $TMPDIR)
+```
+After it, run `populate_hazard_catalog` again so the API has rows for the two groups.
+
 `rsync` continues where it stopped if the connection drops: run the same command again. If your
 VPN drops mid-copy ("Network is unreachable"), reconnect first. Run it inside `tmux` or `screen`
 so closing the terminal does not stop it.

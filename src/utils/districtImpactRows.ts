@@ -1,14 +1,17 @@
+import { readLoss } from '@/utils/lossValue';
+
 export interface DistrictImpactRow {
   id: string;
   name: string;
   totalEvents: number;
-  totalAffectedPopulation: number;
-  totalEconomicDamage: number;
+  /** null when the file has no figure for this area (never 0 for unavailable) */
+  totalAffectedPopulation: number | null;
+  totalEconomicDamage: number | null;
 }
 
-const num = (value: unknown): number => {
-  const parsed = typeof value === 'number' ? value : Number(value);
-  return Number.isFinite(parsed) ? parsed : 0;
+const num = (value: unknown): number | null => {
+  const read = readLoss(value);
+  return read.status === 'known' ? read.value : null;
 };
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
@@ -36,5 +39,6 @@ export function districtImpactRows(
       totalEconomicDamage: num(props.Total_Loss),
     });
   }
-  return rows.sort((a, b) => b.totalEconomicDamage - a.totalEconomicDamage);
+  // Biggest known loss first; an unknown loss sorts last and is shown as a dash
+  return rows.sort((a, b) => (b.totalEconomicDamage ?? -1) - (a.totalEconomicDamage ?? -1));
 }

@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { useNow } from '@/utils/useNow';
+import { issueTimeOf } from '@/utils/forecastRuns';
 import {
   AlertTriangle,
   Building2,
@@ -16,6 +18,7 @@ import {
 import HeroMetric from './HeroMetric';
 import {
   formatCurrency,
+  formatMeasure,
   formatNumber,
   formatPercent,
   formatQuantity,
@@ -23,6 +26,7 @@ import {
 } from '@/utils/formatters';
 import {
   isExposedDanger,
+  isKnown,
   windDangerColor,
   findExposureArea,
   type ExposureBand,
@@ -30,6 +34,7 @@ import {
   type ExposureTotals,
   type ForecastExposure,
 } from '@/utils/forecastExposure';
+import { describeCoverage, sumMeasures } from '@/utils/exposureCoverage';
 import type { EventRecord } from '@/data/eventRecords';
 import { FORECAST_SIGNAL, advisoryAge, operationalPriorities } from '@/utils/forecastBriefing';
 import ResponsePriorityPanel from './ResponsePriorityPanel';
@@ -37,7 +42,7 @@ import AdvisoryStatusBanner from './AdvisoryStatusBanner';
 import ForecastSummaryView from './ForecastSummaryView';
 import { buildForecastInsight } from '@/utils/forecastInsight';
 import { strongestBandLabel, type TimelinePoint } from '@/utils/forecastTimeline';
-import { parseWindBand, windAreaLabel, windRange } from '@/utils/windScale';
+import { isCoreBand, parseWindBand, windAreaLabel, windRange } from '@/utils/windScale';
 import { compareForecasts } from '@/utils/forecastComparison';
 import type { ResponsePriority } from '@/utils/useResponsePriority';
 
@@ -46,6 +51,16 @@ import type { ResponsePriority } from '@/utils/useResponsePriority';
  * forecast winds. REF models exposure, not damage, so these panels replace
  * the loss summary and tables rather than showing every loss as $0.
  */
+
+/** "up to gale winds (63–88 km/h)", or for the core "cyclone core (about 120 km/h)" */
+function windsSubtitle(winds: string, coreSpeedKmph: number | null): string {
+  if (isCoreBand(winds)) {
+    return coreSpeedKmph != null
+      ? `cyclone core (about ${Math.round(coreSpeedKmph / 5) * 5} km/h)`
+      : 'cyclone core (strongest winds)';
+  }
+  return `${parseWindBand(winds) ? 'up to ' : ''}${windAreaLabel(winds)}`;
+}
 
 const PANEL_CLASSES =
   'w-full max-w-full h-full min-h-0 glass-panel border-l border-white/10 flex flex-col flex-shrink-0 overflow-hidden z-50 md:w-80 md:max-w-[min(320px,calc(100vw-40px))]';
@@ -70,7 +85,7 @@ function ForecastNote() {
 
 export function ForecastFreshness({ event }: { event: EventRecord | null }) {
   if (!event) return null;
-  const issued = event.trackIssuedTime || event.date;
+  const issued = issueTimeOf(event); // never the event's date (TD-013)
   const status = event.modelRunStatus?.replace(/_/g, ' ') || 'imported result';
   const statusLabel = status.charAt(0).toUpperCase() + status.slice(1);
   const superseded = event.modelRunStatus === 'superseded';
@@ -95,7 +110,7 @@ export function ForecastFreshness({ event }: { event: EventRecord | null }) {
         Source:{' '}
         {event.dataSource === 'rapid_exposure_forecast' ? 'Rapid Exposure Forecast' : 'Partner API'}
       </p>
-      {issued && <p>Track issued: {formatUtcDateTime(issued)}</p>}
+      {issued && <p>Advisory issued: {formatUtcDateTime(issued)}</p>}
       {event.modelRunFinishedAt && (
         <p>Run completed: {formatUtcDateTime(event.modelRunFinishedAt)}</p>
       )}
@@ -112,7 +127,22 @@ export function ForecastFreshness({ event }: { event: EventRecord | null }) {
   );
 }
 
-function runOutcome(event: EventRecord | null): { title: string; detail: string } {
+/** The run finished with results, but none for this dashboard's country (see countryScope) */
+export interface OutOfCountry {
+  country: string;
+  others: string[];
+}
+
+function joinNames(names: string[]): string {
+  return names.length <= 1
+    ? (names[0] ?? '')
+    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+function runOutcome(
+  event: EventRecord | null,
+  outOfCountry?: OutOfCountry | null
+): { title: string; detail: string } {
   switch (event?.modelRunStatus) {
     case 'queued':
     case 'running':
@@ -131,6 +161,18 @@ function runOutcome(event: EventRecord | null): { title: string; detail: string 
         detail: event.modelRunError || 'This run was skipped before it started.',
       };
     default:
+      if (outOfCountry) {
+        const others = joinNames(outOfCountry.others);
+        return {
+          title: `This advisory has no results for ${outOfCountry.country}`,
+          detail:
+            (others
+              ? `The run has results for ${others}, but none for ${outOfCountry.country}. `
+              : 'The run has results, but none for this country. ') +
+            'Nothing from another country is shown here: use that country’s own dashboard. ' +
+            `If ${outOfCountry.country} should be in this run, the country names in it may not match what this dashboard expects, so check the run before relying on this.`,
+        };
+      }
       return {
         title: 'This run returned no exposure results',
         detail:
@@ -144,8 +186,14 @@ function runOutcome(event: EventRecord | null): { title: string; detail: string 
  * (pending, failed, superseded, or finished empty). It says which, and keeps
  * the run picker so another advisory is one click away.
  */
-export function ForecastRunStatusPanel({ event }: { event: EventRecord | null }) {
-  const outcome = runOutcome(event);
+export function ForecastRunStatusPanel({
+  event,
+  outOfCountry,
+}: {
+  event: EventRecord | null;
+  outOfCountry?: OutOfCountry | null;
+}) {
+  const outcome = runOutcome(event, outOfCountry);
   return (
     <div className={PANEL_CLASSES} data-testid="forecast-run-status-panel">
       <div className="p-4 border-b border-borderGlow bg-surface/95 backdrop-blur-sm flex-shrink-0">
@@ -169,7 +217,9 @@ export function ForecastRunStatusPanel({ event }: { event: EventRecord | null })
   );
 }
 
-function signed(value: number, format: (n: number) => string): string {
+function signed(value: number | null, format: (n: number) => string): string {
+  // A change between two advisories needs both figures; an unavailable one is not "no change" (TD-016)
+  if (value === null) return 'not comparable (a figure is unavailable)';
   if (value === 0) return 'no change';
   return `${value > 0 ? '+' : '−'}${format(Math.abs(value))}`;
 }
@@ -258,6 +308,8 @@ export interface ForecastSummaryContext {
   timeline?: TimelinePoint[];
   /** Issue time of the newest advisory with results */
   latestIssuedAt?: string | null;
+  /** How many newer advisories of the storm exist, counted from the run list */
+  newerCount?: number;
   /** The page already shows the "not the latest forecast" notice above, so the panel leaves it out */
   statusShownAbove?: boolean;
   onSwitchToLatest?: () => void;
@@ -296,11 +348,18 @@ export function ForecastExposureSummary({
   const area = region ?? exposure.national;
   const totals = area?.exposed;
   const exposedDanger = exposure.byWindDanger.filter(band => isExposedDanger(band.label));
-  const exposedPopulation = exposedDanger.reduce((sum, band) => sum + band.totals.population, 0);
+  // The bands' people, with what is left out: a sum over bands with an unavailable figure says so
+  const bandCoverage = sumMeasures(exposedDanger.map(band => band.totals.population));
+  const exposedPopulation = bandCoverage.total;
   // An area's own band; for the whole country the strongest band anywhere (the national row can lag it)
   const headerWinds = region
     ? region.overallWinds
     : (strongestBandLabel(exposure) ?? area?.overallWinds);
+  // Inside the core the strength is the storm's own maximum wind: the area's, else the strongest core area's
+  const coreSpeeds = (region ? [region] : exposure.regions)
+    .filter(a => isCoreBand(a.overallWinds) && a.maxWindKmph != null)
+    .map(a => a.maxWindKmph as number);
+  const coreSpeedKmph = coreSpeeds.length > 0 ? Math.max(...coreSpeeds) : null;
 
   const [view, setView] = useState<ForecastView>('summary');
   useEffect(() => {
@@ -311,7 +370,8 @@ export function ForecastExposureSummary({
     setView(next);
     saveViewPreference(next);
   };
-  const issuedAt = event?.trackIssuedTime || event?.date || null;
+  const issuedAt = event ? issueTimeOf(event) : null; // no issue time means no age, never the event's date
+  const now = useNow();
   const insight = useMemo(
     () =>
       summary
@@ -321,9 +381,11 @@ export function ForecastExposureSummary({
             issuedAt,
             latestIssuedAt: summary.latestIssuedAt ?? null,
             timeline: summary.timeline ?? [],
+            newerCount: summary.newerCount,
+            now,
           })
         : null,
-    [summary, exposure, countryName, issuedAt]
+    [summary, exposure, countryName, issuedAt, now]
   );
   // An area picked on the map is a question about detail, so it shows the details
   const showSummary = Boolean(insight) && view === 'summary' && !region;
@@ -354,9 +416,7 @@ export function ForecastExposureSummary({
         </div>
         <p className="text-xs text-slate-400 mt-1">
           {area ? area.name : 'National'}
-          {headerWinds
-            ? ` · ${parseWindBand(headerWinds) ? 'up to ' : ''}${windAreaLabel(headerWinds)}`
-            : ''}
+          {headerWinds ? ` · ${windsSubtitle(headerWinds, coreSpeedKmph)}` : ''}
         </p>
         {region && onRegionClear && (
           <button
@@ -432,32 +492,39 @@ export function ForecastExposureSummary({
             <p className="text-xs font-medium text-sky-200/90" data-testid="forecast-signal-short">
               {FORECAST_SIGNAL}
             </p>
-            {showInfo && <ForecastInfo event={event} />}
+            {showInfo && (
+              <ForecastInfo event={event} neighbouringCountries={exposure.neighbouringCountries} />
+            )}
             {!bannerShown && !statusShownAbove && <AdvisoryAgeLine event={event} />}
             {previous && <AdvisoryChange exposure={exposure} previous={previous} />}
             {totals ? (
               <>
                 <HeroMetric
                   label="People exposed to forecast winds"
-                  value={formatNumber(totals.population)}
+                  value={formatMeasure(totals.population)}
                   subtitle={
-                    area && area.totalPopulation > 0
+                    area &&
+                    isKnown(area.totalPopulation) &&
+                    area.totalPopulation > 0 &&
+                    isKnown(totals.population)
                       ? `${formatPercent((totals.population / area.totalPopulation) * 100, 0)} of ${formatNumber(area.totalPopulation)} people`
-                      : 'Under gale-force winds or stronger'
+                      : isKnown(totals.population)
+                        ? 'Under gale-force winds or stronger'
+                        : 'Data unavailable for this forecast: not zero'
                   }
                   icon={Users}
                   color="orange"
                 />
                 <HeroMetric
                   label="Buildings in forecast wind zones"
-                  value={formatNumber(totals.buildings)}
-                  subtitle={`${formatNumber(totals.residentialBuildings)} residential`}
+                  value={formatMeasure(totals.buildings)}
+                  subtitle={`${formatMeasure(totals.residentialBuildings)} residential`}
                   icon={Home}
                   color="amber"
                 />
                 <HeroMetric
                   label="Building value potentially exposed"
-                  value={formatCurrency(totals.buildingValue)}
+                  value={isKnown(totals.buildingValue) ? formatCurrency(totals.buildingValue) : '—'}
                   subtitle="Replacement value, not expected loss"
                   icon={DollarSign}
                   color="purple"
@@ -467,7 +534,7 @@ export function ForecastExposureSummary({
                   <Facility icon={GraduationCap} label="Schools" value={totals.schools} />
                   <Facility
                     icon={Building2}
-                    label="Evac. centres"
+                    label="Evacuation centres"
                     value={totals.evacuationCentres}
                   />
                 </div>
@@ -489,13 +556,30 @@ export function ForecastExposureSummary({
                   <DangerBar
                     key={band.label}
                     band={band}
-                    share={exposedPopulation > 0 ? band.totals.population / exposedPopulation : 0}
+                    share={
+                      exposedPopulation > 0 && isKnown(band.totals.population)
+                        ? band.totals.population / exposedPopulation
+                        : 0
+                    }
                   />
                 ))}
-                {area && area.populationInTrackUncertainty > 0 && (
+                {!bandCoverage.complete && (
+                  <p className="text-xs text-slate-400 leading-snug" data-testid="band-coverage">
+                    {describeCoverage(bandCoverage, 'wind band')}. A dash means the value is
+                    unavailable, not zero.
+                  </p>
+                )}
+                {area &&
+                  isKnown(area.populationInTrackUncertainty) &&
+                  area.populationInTrackUncertainty > 0 && (
+                    <p className="text-xs text-slate-400 leading-snug">
+                      A further {formatNumber(area.populationInTrackUncertainty)} people are within
+                      the track’s uncertainty.
+                    </p>
+                  )}
+                {area && !isKnown(area.populationInTrackUncertainty) && (
                   <p className="text-xs text-slate-400 leading-snug">
-                    A further {formatNumber(area.populationInTrackUncertainty)} people are within
-                    the track’s uncertainty.
+                    People within the track’s uncertainty: unavailable.
                   </p>
                 )}
               </div>
@@ -519,7 +603,7 @@ function OperationalPriorities({ exposure }: { exposure: ForecastExposure }) {
       <ul className="space-y-1 text-xs text-slate-300">
         <li className="flex items-center gap-2">
           <Waves className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
-          {formatNumber(p.populationInFloodplains)} people in mapped floodplains
+          {formatMeasure(p.populationInFloodplains)} people in mapped floodplains
         </li>
         {p.facilitiesInFloodplain > 0 && (
           <li className="flex items-center gap-2">
@@ -529,12 +613,20 @@ function OperationalPriorities({ exposure }: { exposure: ForecastExposure }) {
         )}
         <li className="flex items-center gap-2">
           <Route className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
-          {formatQuantity(p.roadKm)} km of road under forecast winds
+          {p.roadKm === null ? '—' : formatQuantity(p.roadKm)} km of road under forecast winds
         </li>
       </ul>
-      {p.topAreas.length > 0 && (
+      {p.topAreas.length > 0 && p.topAreas.every(area => area.people === 0) && (
+        <p className="mt-1 text-xs text-slate-300" data-testid="no-wind-exposure">
+          No people are inside forecast wind zones in this run. Areas the track could still reach
+          are listed under track uncertainty.
+        </p>
+      )}
+      {p.topAreas.some(area => isKnown(area.people) && area.people > 0) && (
         <div>
-          <p className="mt-1 text-xs font-medium text-slate-400">Most people exposed</p>
+          <p className="mt-1 text-xs font-medium text-slate-400">
+            Most people in forecast wind zones
+          </p>
           <ol className="mt-1 space-y-0.5 text-xs text-slate-300">
             {p.topAreas.map(area => (
               <li key={area.name} className="flex justify-between gap-2">
@@ -542,7 +634,7 @@ function OperationalPriorities({ exposure }: { exposure: ForecastExposure }) {
                   {area.name}
                   {area.winds ? ` · ${area.winds}` : ''}
                 </span>
-                <span className="tabular-nums">{formatNumber(area.people)}</span>
+                <span className="tabular-nums">{formatMeasure(area.people)}</span>
               </li>
             ))}
           </ol>
@@ -599,9 +691,10 @@ function HowToRead() {
 
 /** How old the advisory is, always on show: a stale forecast must not look current. */
 function AdvisoryAgeLine({ event }: { event: EventRecord | null }) {
+  const now = useNow();
   if (!event) return null;
-  const issued = event.trackIssuedTime || event.date;
-  const age = advisoryAge(issued);
+  const issued = issueTimeOf(event); // never the event's date: no issue time means no age (TD-013)
+  const age = advisoryAge(issued, now);
   if (!age) return null;
   return (
     <p
@@ -619,8 +712,35 @@ function AdvisoryAgeLine({ event }: { event: EventRecord | null }) {
   );
 }
 
+/**
+ * A storm's footprint crosses borders, so the model output can also name another country's areas. They are
+ * left out of every figure here; this says so, so nobody wonders where they went.
+ */
+export function NeighbourNote({ countries }: { countries: string[] }) {
+  if (countries.length === 0) return null;
+  const names =
+    countries.length === 1
+      ? countries[0]
+      : `${countries.slice(0, -1).join(', ')} and ${countries[countries.length - 1]}`;
+  return (
+    <p
+      className="rounded-lg border border-slate-700/60 bg-slate-800/60 p-3 text-xs text-slate-300"
+      data-testid="neighbour-note"
+    >
+      This forecast also reaches {names}. Their areas are not shown or counted here; use that
+      country’s own dashboard.
+    </p>
+  );
+}
+
 /** What sits behind the (i) button: the explanation, the run's provenance, and how to read it. */
-function ForecastInfo({ event }: { event: EventRecord | null }) {
+function ForecastInfo({
+  event,
+  neighbouringCountries = [],
+}: {
+  event: EventRecord | null;
+  neighbouringCountries?: string[];
+}) {
   return (
     <div
       id="forecast-info"
@@ -631,6 +751,7 @@ function ForecastInfo({ event }: { event: EventRecord | null }) {
     >
       <ForecastNote />
       <ForecastFreshness event={event} />
+      <NeighbourNote countries={neighbouringCountries} />
       <WindScaleKey />
       <HowToRead />
     </div>
@@ -644,12 +765,18 @@ function Facility({
 }: {
   icon: typeof Users;
   label: string;
-  value: number;
+  /** null when unavailable: shown as a dash, never 0 */
+  value: number | null;
 }) {
   return (
     <div className="rounded-lg border border-slate-700/50 bg-slate-800/80 p-2">
       <Icon className="mx-auto h-4 w-4 text-sky-300" aria-hidden="true" />
-      <div className="mt-1 text-sm font-semibold text-slate-100">{formatNumber(value)}</div>
+      <div
+        className="mt-1 text-sm font-semibold text-slate-100"
+        title={value === null ? 'Data unavailable for this forecast' : undefined}
+      >
+        {formatMeasure(value)}
+      </div>
       <div className="text-xs text-slate-400">{label}</div>
     </div>
   );
@@ -667,7 +794,7 @@ function DangerBar({ band, share }: { band: ExposureBand; share: number }) {
           />
           {band.label}
         </span>
-        <span>{formatNumber(band.totals.population)}</span>
+        <span>{formatMeasure(band.totals.population)}</span>
       </div>
       <div className="mt-1 h-1.5 rounded bg-slate-700/60">
         <div
@@ -692,7 +819,7 @@ const COLUMNS: Array<{ key: keyof ExposureTotals; label: string; money?: boolean
   { key: 'cropValue', label: 'Crop value', money: true },
   { key: 'healthFacilities', label: 'Health' },
   { key: 'schools', label: 'Schools' },
-  { key: 'evacuationCentres', label: 'Evac. centres' },
+  { key: 'evacuationCentres', label: 'Evacuation centres' },
 ];
 
 export function ForecastExposureTables({

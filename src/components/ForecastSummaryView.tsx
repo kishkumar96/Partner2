@@ -9,6 +9,7 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
+import { noNewerParts } from '@/utils/advisoryWording';
 import AdvisoryStatusBanner from './AdvisoryStatusBanner';
 import ForecastTrendChart from './ForecastTrendChart';
 import { windAreaLabel } from '@/utils/windScale';
@@ -32,9 +33,13 @@ const AREAS_SHOWN = 3;
 
 /** "possible gale", "storm" */
 function windsShort(area: InsightArea): string {
+  if (area.core) return area.kind ? `core, ${area.kind} winds` : 'core';
   if (!area.kind) return windAreaLabel(area.winds) ?? '';
   return `${area.possible ? 'possible ' : ''}${area.kind}`;
 }
+
+/** A count for the facilities line: a dash when unavailable, never 0 */
+const count = (n: number | null) => (n === null ? '—' : String(n));
 
 /** "14K" for 14,000, "2.6K" for 2,600; the panel is too narrow for five-digit tiles */
 function compact(n: number): string {
@@ -101,7 +106,9 @@ export default function ForecastSummaryView({
   onAbout?: () => void;
 }) {
   const none = insight.level === 'none';
-  const accent = none ? '#34d399' : windDangerColor(strongestBand(insight));
+  const unknown = insight.level === 'unknown';
+  // Green only for "known nothing exposed"; neutral grey for "cannot tell"
+  const accent = none ? '#34d399' : unknown ? '#94a3b8' : windDangerColor(strongestBand(insight));
   const shown = insight.areas.slice(0, AREAS_SHOWN);
   const hidden = insight.areas.length - shown.length;
   const people = tileValue(insight.people.text);
@@ -144,11 +151,23 @@ export default function ForecastSummaryView({
             data-testid="summary-advisory-age"
             className="mt-1 text-sm font-semibold leading-snug text-amber-200"
           >
-            {insight.status.kind === 'older'
-              ? 'Not the latest advisory'
-              : 'Latest advisory we have'}
-            {insight.status.issuedAt ? `, issued ${utcStamp(insight.status.issuedAt)}` : ''}
-            {insight.status.age?.label ? ` (${insight.status.age.label})` : ''}.
+            {insight.status.kind === 'unknown-time' ? (
+              <>Advisory issue time unavailable: its age cannot be verified.</>
+            ) : insight.status.kind === 'older' ? (
+              <>
+                Not the latest advisory
+                {insight.status.issuedAt ? `, issued ${utcStamp(insight.status.issuedAt)}` : ''}
+                {insight.status.age?.label ? ` (${insight.status.age.label})` : ''}.
+              </>
+            ) : (
+              `${
+                noNewerParts(
+                  insight.status.age?.hours,
+                  insight.status.issuedAt ? utcStamp(insight.status.issuedAt) : null,
+                  insight.status.age?.label
+                ).headline
+              }.`
+            )}
           </p>
         )}
         <p data-testid="summary-detail" className="mt-2 text-sm leading-relaxed text-slate-300">
@@ -176,8 +195,10 @@ export default function ForecastSummaryView({
                   </span>
                 </span>
                 <span className="flex-shrink-0 text-right text-sm tabular-nums text-slate-200">
-                  {approximate(area.people)}
-                  <span className="block text-xs text-slate-400">people</span>
+                  {area.people === null ? '—' : approximate(area.people)}
+                  <span className="block text-xs text-slate-400">
+                    {area.people === null ? 'people: data unavailable' : 'people'}
+                  </span>
                 </span>
               </li>
             ))}
@@ -198,11 +219,29 @@ export default function ForecastSummaryView({
           <div className="mt-2 grid grid-cols-3 gap-2">
             <Stat icon={Users} value={people.value} label="people" title={people.full} />
             <Stat icon={Home} value={buildings.value} label="buildings" title={buildings.full} />
-            <Stat icon={Building2} value={String(total)} label="key facilities" />
+            <Stat
+              icon={Building2}
+              value={total === null ? '—' : String(total)}
+              label="key facilities"
+            />
           </div>
-          {total > 0 && (
+          {(total === null || total > 0) && (
             <p className="mt-2 text-xs text-slate-400">
-              {health} health · {schools} schools · {evacuationCentres} evacuation centres
+              {count(health)} health · {count(schools)} schools · {count(evacuationCentres)}{' '}
+              evacuation centres
+            </p>
+          )}
+          {(insight.dataGaps.length > 0 || insight.unavailableAreas.length > 0) && (
+            <p
+              role="note"
+              className="mt-2 rounded border border-slate-600/60 bg-slate-800/60 p-2 text-xs leading-snug text-slate-300"
+              data-testid="summary-data-gaps"
+            >
+              A dash means the value is unavailable, not zero.
+              {insight.dataGaps.length > 0 &&
+                ` Unavailable in this forecast’s data: ${insight.dataGaps.join(', ')}.`}
+              {insight.unavailableAreas.length > 0 &&
+                ` No exposure figures for: ${insight.unavailableAreas.join(', ')}.`}
             </p>
           )}
         </section>

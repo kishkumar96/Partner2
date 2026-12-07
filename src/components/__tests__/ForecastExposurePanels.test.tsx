@@ -113,12 +113,33 @@ describe('Forecast run (track issue time) selector', () => {
     },
   ];
 
+  it('says "Last received", not "Latest", once the newest advisory has been quiet for days', () => {
+    render(
+      <ForecastRunSelector
+        runs={runs}
+        activeRunId="131"
+        onSelect={jest.fn()}
+        now={Date.parse('2026-10-23T00:00:00Z')}
+      />
+    );
+    expect(screen.getByTestId('forecast-run-selector')).toHaveTextContent('Last received');
+    expect(screen.getByTestId('forecast-run-selector')).not.toHaveTextContent('Latest');
+  });
+
   it('lists each issue time, marks the active and latest runs, and reports a pick', () => {
     const onSelect = jest.fn();
-    render(<ForecastRunSelector runs={runs} activeRunId="131" onSelect={onSelect} />);
+    render(
+      <ForecastRunSelector
+        runs={runs}
+        activeRunId="131"
+        onSelect={onSelect}
+        now={Date.parse('2026-10-18T00:00:00Z')}
+      />
+    );
     const selector = screen.getByTestId('forecast-run-selector');
     expect(selector).toHaveTextContent('2026-10-17 18:00 UTC');
     expect(selector).toHaveTextContent('Latest');
+    expect(selector).not.toHaveTextContent('Last received');
     const buttons = screen.getAllByRole('button', { pressed: true });
     expect(buttons).toHaveLength(1);
     expect(buttons[0]).toHaveTextContent('18:00');
@@ -134,9 +155,9 @@ describe('Forecast run (track issue time) selector', () => {
 
   it('shows a visible title as a card, but only a screen-reader title inside a section', () => {
     const { rerender } = render(<ForecastRunSelector runs={runs} onSelect={jest.fn()} />);
-    expect(screen.getByText('Track issue time')).not.toHaveClass('sr-only');
+    expect(screen.getByText('Advisory issue time')).not.toHaveClass('sr-only');
     rerender(<ForecastRunSelector runs={runs} onSelect={jest.fn()} variant="plain" />);
-    expect(screen.getByText('Track issue time')).toHaveClass('sr-only');
+    expect(screen.getByText('Advisory issue time')).toHaveClass('sr-only');
   });
 
   it('is no longer part of the right-hand summary panel', () => {
@@ -165,6 +186,33 @@ describe('Forecast run status panel', () => {
     render(<ForecastRunStatusPanel event={withStatus('failed', 'model dropped the track')} />);
     expect(screen.getByRole('status')).toHaveTextContent('The model run for this advisory failed');
     expect(screen.getByRole('status')).toHaveTextContent('model dropped the track');
+  });
+
+  it('says the run has results for other countries only, and shows none of them', () => {
+    render(
+      <ForecastRunStatusPanel
+        event={withStatus('complete')}
+        outOfCountry={{ country: 'Vanuatu', others: ['Cook Islands', 'Samoa', 'Tonga'] }}
+      />
+    );
+    const note = screen.getByRole('status');
+    expect(note).toHaveTextContent('This advisory has no results for Vanuatu');
+    expect(note).toHaveTextContent(
+      'results for Cook Islands, Samoa and Tonga, but none for Vanuatu'
+    );
+    expect(note).toHaveTextContent(/use that country’s own dashboard/);
+    // Not the "model did not read the track" wording: the run is fine, it is another country’s
+    expect(note).not.toHaveTextContent(/did not read the track/);
+  });
+
+  it('still reports a failed or running run as such, even if some country is out of scope', () => {
+    render(
+      <ForecastRunStatusPanel
+        event={withStatus('failed', 'model dropped the track')}
+        outOfCountry={{ country: 'Vanuatu', others: ['Samoa'] }}
+      />
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('The model run for this advisory failed');
   });
 
   it('does not call a finished-but-empty run "no exposure"', () => {
@@ -331,7 +379,7 @@ describe('Information button', () => {
     );
     expect(info).toHaveTextContent(/not a probability of damage/i);
     expect(info).toHaveTextContent('Forecast data status');
-    expect(info).toHaveTextContent('Track issued: 2020-01-01 00:00 UTC');
+    expect(info).toHaveTextContent('Advisory issued: 2020-01-01 00:00 UTC');
     expect(info).toHaveTextContent('How to read this forecast');
     expect(screen.getByTestId('wind-scale-key')).toBeInTheDocument();
     open();

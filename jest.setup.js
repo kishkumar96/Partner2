@@ -81,3 +81,10 @@ afterEach(() => {
     jest.restoreAllMocks();
   }
 });
+
+// Async assertions (findBy*, waitFor) wait up to 5 s instead of the default 1 s. The PDF and map-export tests do
+// real asynchronous work, and on a busy machine (CI, or a laptop doing something else) 1 s is not enough: they
+// failed about one full run in three under CPU load and never in isolation (TD-011). A longer wait does not
+// weaken what is asserted; it only stops a slow machine looking like a broken test.
+const { configure } = require('@testing-library/react');
+configure({ asyncUtilTimeout: 5000 });

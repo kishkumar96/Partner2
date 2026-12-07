@@ -8,8 +8,8 @@ import type { TimelinePoint } from '@/utils/forecastTimeline';
  *
  * Plain HTML bars rather than a chart library: nothing to load, readable at any width, and each bar
  * is a real button, so a person can step through the advisories from here with a finger or a key.
- * The height is scaled to the biggest advisory, and a zero keeps a thin stub so it reads as "none",
- * not "missing".
+ * The height is scaled to the biggest advisory. A known zero keeps a thin solid stub ("none"); an advisory whose
+ * figure is unavailable is a dashed outline instead ("no value"), so the two can never be mistaken for each other.
  */
 export default function ForecastTrendChart({
   points,
@@ -21,7 +21,7 @@ export default function ForecastTrendChart({
   onSelect?: (id: string) => void;
 }) {
   if (points.length < 2) return null;
-  const max = Math.max(...points.map(point => point.people), 1);
+  const max = Math.max(...points.map(point => point.people ?? 0), 1);
   const first = points[0];
   const last = points[points.length - 1];
 
@@ -34,11 +34,16 @@ export default function ForecastTrendChart({
       >
         {points.map(point => {
           const current = point.id === currentId;
-          const label = `${utcStamp(point.issuedAt)}: ${
-            point.people === 0 ? 'no one' : `${approximate(point.people)} people`
-          } under forecast winds${current ? ' (shown now)' : ''}`;
+          const people = point.people;
+          const unavailable = people === null;
+          const label =
+            people === null
+              ? `${utcStamp(point.issuedAt)}: people under forecast winds unavailable for this advisory${current ? ' (shown now)' : ''}`
+              : `${utcStamp(point.issuedAt)}: ${
+                  people === 0 ? 'no one' : `${approximate(people)} people`
+                } under forecast winds${current ? ' (shown now)' : ''}`;
           const height =
-            point.people === 0 ? 3 : Math.max(8, Math.round((point.people / max) * 100));
+            people === null ? 30 : people === 0 ? 3 : Math.max(8, Math.round((people / max) * 100));
           return (
             <button
               key={point.id}
@@ -51,10 +56,13 @@ export default function ForecastTrendChart({
               className="group flex h-full min-w-[8px] flex-1 items-end rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 disabled:cursor-default"
             >
               <span
+                data-unavailable={unavailable ? 'true' : undefined}
                 className={`block w-full rounded-t-sm transition-colors ${
-                  current
-                    ? 'bg-sky-400'
-                    : 'bg-slate-500 group-hover:bg-slate-400 group-disabled:group-hover:bg-slate-500'
+                  unavailable
+                    ? 'border border-dashed border-slate-400 bg-transparent'
+                    : current
+                      ? 'bg-sky-400'
+                      : 'bg-slate-500 group-hover:bg-slate-400 group-disabled:group-hover:bg-slate-500'
                 }`}
                 style={{ height: `${height}%` }}
               />

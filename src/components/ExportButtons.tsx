@@ -1,11 +1,36 @@
 'use client';
 
+import {
+  ASSESSMENT_FIGURE_DEFINITIONS,
+  ASSESSMENT_LIMITATIONS,
+  assessmentInterpretation,
+  assessmentMapCaption,
+  assessmentMapKey,
+  assessmentMethodRows,
+  namedAreaCount,
+} from '@/utils/assessmentReport';
+import {
+  csvCells,
+  coverageOf,
+  partialLabel,
+  totalRowLabel,
+  isAssetRecord,
+  oneViewOfLoss,
+  lossSourceNote,
+  knownNumber,
+  knownTotal,
+  pdfFigure,
+  pdfHeadlineTotals,
+  situationNarrative as situationText,
+} from '@/utils/lossFigures';
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { createPortal } from 'react-dom';
 import { menuPlacement } from '@/utils/menuPlacement';
 import { ChevronDown, Download, FileDown, FileSpreadsheet, Loader2 } from 'lucide-react';
 import type { ForecastExposure } from '@/utils/forecastExposure';
 import { forecastCsvRows, type ForecastExportMeta } from '@/utils/forecastBriefing';
+import { briefDashboardLink } from '@/utils/briefLink';
+import { withMapFramedOn } from '@/utils/briefMapFrame';
 import { buildForecastBrief, type ForecastBriefContext } from '@/utils/forecastBrief';
 import REFPDFTemplate from './REFPDFTemplate';
 import { Event, ExposureData, EconomicDamageData, Hazard, Sector } from '@/types';
@@ -14,6 +39,12 @@ import { getCountrySlugFromCode } from '@/utils/countrySlug';
 import { logger } from '@/utils/logger';
 import { HazardScenarioSelection, describeHazardScenario } from '@/data/realThreddsLayers';
 import PDFPreviewModal, { PDFTemplate } from './PDFPreviewModal';
+import { depthLegendItems } from '@/utils/mapExport';
+import { mapShowsScenario, scenarioCsvRows } from '@/utils/scenarioExport';
+import ScenarioPDFTemplate from './ScenarioPDFTemplate';
+import { buildScenarioReport, type ScenarioReport } from '@/utils/scenarioReport';
+import type { HazardScenarioBreakdown } from '@/utils/realDataLoader';
+import { showsScenarioDepths } from '@/utils/hazardZarrMapLayer';
 import {
   PDF_TEMPLATE_CONFIG,
   getPdfContentBottomMm,
@@ -130,6 +161,8 @@ const getContainRect = (
 };
 
 interface ExportButtonsProps {
+  /** Where each loss table came from: the repository's files, or the partner API (TD-021) */
+  lossSources?: Record<string, 'file' | 'partner_api' | 'partner_api_derived'>;
   events: Event[];
   exposureData: ExposureData[];
   economicDamageData: EconomicDamageData[];
@@ -143,6 +176,17 @@ interface ExportButtonsProps {
   cycloneEventName?: string;
   impactBySector?: any[];
   nationalSummary?: any[];
+  /** One row per area, for the report's "what stands out" sentences */
+  regionalSummary?: Array<Record<string, unknown>>;
+  /** What the map is shaded by, for the report's map caption and key */
+  mapStyle?: 'loss' | 'wind';
+  /** For the report's method box; anything missing is printed as not stated */
+  assessmentMeta?: {
+    eventDate?: string | null;
+    dataSource?: string | null;
+    modelRunDate?: string | null;
+    areaWord?: string;
+  };
   mapInstance?: MapLike;
   reportLocale?: string;
   includeMapInPdf?: boolean;
@@ -153,12 +197,26 @@ interface ExportButtonsProps {
   // captureMapCanvas) that can't include the HTML overlay, so this is drawn
   // as its own text block rather than relying on the screenshot to carry it.
   hazardScenario?: HazardScenarioSelection | null;
+  /** In Scenarios and Historical Events: the PDF is this scenario's report, not the event's */
+  scenarioReport?: {
+    scenario: HazardScenarioSelection;
+    /** Whether the flood layer is switched on */
+    floodLayerOn: boolean;
+    /** False while the figures on screen are still those of the previous selection */
+    ready: boolean;
+    riskSummary: Record<string, unknown> | null;
+    breakdown: HazardScenarioBreakdown | null;
+    /** The captured map carries no attribution of its own */
+    credits: string;
+  } | null;
   /** A Rapid Exposure Forecast is showing: CSV exports its exposure tables (framed as a
    * planning signal) and the damage-based PDF report is unavailable. */
   forecastExposure?: ForecastExposure | null;
   forecastMeta?: ForecastExportMeta;
   /** With a forecast showing, the PDF is the two-page exposure brief built from this */
   forecastBrief?: ForecastBriefContext;
+  /** Where the brief's map should be framed: the islands and the part of the track near them */
+  getForecastFocusBounds?: () => unknown;
   /** 'inline' is the row of buttons; 'menu' folds them into one "Export" menu */
   layout?: 'inline' | 'menu';
   /** Further actions for the menu layout (for example the map image), each closing the menu on use */
@@ -178,6 +236,10 @@ export interface ExportMenuAction {
 }
 
 export default function ExportButtons({
+  lossSources,
+  regionalSummary,
+  mapStyle,
+  assessmentMeta,
   events,
   exposureData,
   economicDamageData,
@@ -194,9 +256,11 @@ export default function ExportButtons({
   reportLocale,
   includeMapInPdf = true,
   hazardScenario = null,
+  scenarioReport = null,
   forecastExposure = null,
   forecastMeta,
   forecastBrief,
+  getForecastFocusBounds,
   layout = 'inline',
   extraActions = [],
 }: ExportButtonsProps) {
@@ -216,6 +280,13 @@ export default function ExportButtons({
     mapImageUrl?: string;
     qrCodeSrc?: string;
     activeLayers: string[];
+  } | null>(null);
+  const scenarioTemplateRef = useRef<HTMLDivElement>(null);
+  const [scenarioPreview, setScenarioPreview] = useState<{
+    report: ScenarioReport;
+    mapImageUrl?: string;
+    mapNote?: string;
+    legend: Array<{ label: string; color: string }>;
   } | null>(null);
   const pdfExportInFlightRef = useRef(false);
   const csvExportInFlightRef = useRef(false);
@@ -458,6 +529,21 @@ export default function ExportButtons({
     }
   };
 
+  /** The brief's legend names the facilities, so its map draws them whatever the zoom */
+  const withAllFacilities = async <T,>(map: unknown, capture: () => Promise<T>): Promise<T> => {
+    const layers = map as {
+      getLayer(id: string): { minzoom?: number } | undefined;
+      setLayerZoomRange?(id: string, min: number, max: number): void;
+    };
+    const minZoom = layers.getLayer?.('forecast-facilities')?.minzoom ?? 0;
+    if (minZoom > 0) layers.setLayerZoomRange?.('forecast-facilities', 0, 24);
+    try {
+      return await capture();
+    } finally {
+      if (minZoom > 0) layers.setLayerZoomRange?.('forecast-facilities', minZoom, 24);
+    }
+  };
+
   // ─── Forecast brief (Rapid Exposure Forecast) ──────────────────────────────
   const openBriefPreview = async () => {
     if (!forecastExposure || !forecastBrief || pdfExportInFlightRef.current) return;
@@ -468,20 +554,30 @@ export default function ExportButtons({
       let mapImageUrl: string | undefined;
       if (includeMapInPdf && mapInstance) {
         try {
-          mapImageUrl = (await captureMapCanvas(mapInstance))?.toDataURL('image/png');
+          // Framed on the forecast for the capture, then the officer's own view is put back
+          mapImageUrl = (
+            await withMapFramedOn(mapInstance as never, getForecastFocusBounds?.() ?? null, () =>
+              withAllFacilities(mapInstance, () => captureMapCanvas(mapInstance))
+            )
+          )?.toDataURL('image/png');
         } catch (error) {
           logger.warn('Map capture skipped for forecast brief:', error);
         }
       }
-      const dashboardUrl = typeof window !== 'undefined' ? window.location.href : undefined;
+      const dashboardUrl =
+        typeof window !== 'undefined' ? briefDashboardLink(window.location.href) : undefined;
       const qrCodeSrc = dashboardUrl
         ? await QRCode.toDataURL(dashboardUrl, { width: 256, margin: 1 })
         : undefined;
+      const generatedAt = new Date();
+      const { priorityAt, ...briefContext } = forecastBrief;
       setBriefPreview({
         model: buildForecastBrief({
-          ...forecastBrief,
+          ...briefContext,
+          // Evaluated now, at the moment of export (TD-015), not as of the last time the screen ticked
+          ...(priorityAt ? { priority: priorityAt(generatedAt.getTime()) } : {}),
           exposure: forecastExposure,
-          generatedAt: new Date(),
+          generatedAt,
           dashboardUrl,
         }),
         mapImageUrl,
@@ -517,7 +613,102 @@ export default function ExportButtons({
   };
 
   // ─── Open PDF Preview Modal ────────────────────────────────────────────────
+  // The selection on screen now, to catch a change made while an export was being drawn
+  const latestScenarioRef = useRef(scenarioReport?.scenario);
+  useEffect(() => {
+    latestScenarioRef.current = scenarioReport?.scenario;
+  }, [scenarioReport?.scenario]);
+
+  const refuseExport = (message: string) => {
+    setExportError(message);
+    setTimeout(() => setExportError(null), 5000);
+  };
+  const STILL_LOADING = 'The figures for this scenario are still loading. Try again in a moment.';
+
+  // ─── Flood scenario report ─────────────────────────────────────────────────
+  const openScenarioPreview = async () => {
+    if (!scenarioReport || pdfExportInFlightRef.current) return;
+    if (!scenarioReport.ready) {
+      refuseExport(STILL_LOADING);
+      return;
+    }
+    const { scenario, floodLayerOn } = scenarioReport;
+    const map = mapInstance as unknown as Parameters<typeof mapShowsScenario>[0] | null | undefined;
+    const withMap = includeMapInPdf && !!map;
+    const mapNotReady =
+      'The map is not showing this scenario yet. Try again in a moment, or switch off the flood layer.';
+    if (withMap && floodLayerOn && !mapShowsScenario(map, scenario)) {
+      refuseExport(mapNotReady);
+      return;
+    }
+    pdfExportInFlightRef.current = true;
+    setIsExportingPDF(true);
+    try {
+      setExportError(null);
+      let mapImageUrl: string | undefined;
+      let legend: Array<{ label: string; color: string }> = [];
+      if (withMap) {
+        try {
+          mapImageUrl = (await captureMapCanvas(mapInstance!))?.toDataURL('image/png');
+          if (floodLayerOn) legend = depthLegendItems();
+        } catch (error) {
+          logger.warn('Map capture skipped for the scenario report:', error);
+        }
+        // the selection or the map may have moved on during the capture
+        if (latestScenarioRef.current !== scenario) {
+          refuseExport(STILL_LOADING);
+          return;
+        }
+        if (floodLayerOn && !mapShowsScenario(map, scenario)) {
+          refuseExport(mapNotReady);
+          return;
+        }
+      }
+      setScenarioPreview({
+        report: buildScenarioReport({
+          countryName: countryName ?? fullCountryName ?? 'Country',
+          ...scenarioReport,
+          generatedAt: new Date(),
+        }),
+        mapImageUrl,
+        mapNote: !mapImageUrl
+          ? 'No map is included in this report.'
+          : floodLayerOn
+            ? undefined
+            : 'The flood layer was switched off: this map does not show flood depths.',
+        legend,
+      });
+    } catch (error) {
+      logger.error('Failed to build the scenario report:', error);
+      refuseExport('Failed to build the scenario report. Please try again.');
+    } finally {
+      setIsExportingPDF(false);
+      pdfExportInFlightRef.current = false;
+    }
+  };
+
+  const downloadScenarioReport = async () => {
+    const safeCountry = (countryName ?? 'country').replace(/[^A-Za-z0-9]+/g, '-');
+    setIsExportingPDF(true);
+    try {
+      const done = await downloadPDFFromPreview(
+        scenarioTemplateRef,
+        `${scenarioPreview?.report.title.replace(/ /g, '-') ?? 'Hazard-Report'}-${safeCountry}-${new Date().toISOString().split('T')[0]}.pdf`
+      );
+      if (!done) {
+        setExportError('Failed to download the scenario report. Please try again.');
+        setTimeout(() => setExportError(null), 5000);
+      }
+    } finally {
+      setIsExportingPDF(false);
+    }
+  };
+
   const openPDFPreview = async () => {
+    if (scenarioReport) {
+      await openScenarioPreview();
+      return;
+    }
     if (isForecastBrief) {
       await openBriefPreview();
       return;
@@ -624,52 +815,87 @@ export default function ExportButtons({
 
       // Prepare key figures
       const ns: Record<string, string> = nationalSummary?.[0] ?? {};
-      const totalAffectedPop = Number(ns.Population_Exposed_To_Any_Hazard) || 0;
-      const exposedBuildings = Number(ns.Buildings_Exposed_To_Any_Hazard) || 0;
-      const damagedBuildings = Number(ns.Damaged_Buildings) || 0;
-      const totalLoss = Number(ns.Total_Loss) || 0;
+      const totalAffectedPop = knownNumber(ns.Population_Exposed_To_Any_Hazard);
+      const exposedBuildings = knownNumber(ns.Buildings_Exposed_To_Any_Hazard);
+      const damagedBuildings = knownNumber(ns.Damaged_Buildings);
+      const totalLoss = knownNumber(ns.Total_Loss);
 
       const keyFigures = [
         {
-          label: 'People Affected',
-          value: totalAffectedPop > 0 ? integerFormatter.format(totalAffectedPop) : 'N/A',
+          label: partialLabel('People Exposed', coverageOf(ns, 'Population_Exposed_To_Any_Hazard')),
+          value: pdfFigure(totalAffectedPop, integerFormatter.format),
         },
         {
-          label: 'Buildings Damaged',
-          value: damagedBuildings > 0 ? integerFormatter.format(damagedBuildings) : 'N/A',
+          label: partialLabel('Modelled Damaged Buildings', coverageOf(ns, 'Damaged_Buildings')),
+          value: pdfFigure(damagedBuildings, integerFormatter.format),
         },
         {
-          label: 'Buildings Exposed',
-          value: exposedBuildings > 0 ? integerFormatter.format(exposedBuildings) : 'N/A',
+          label: partialLabel(
+            'Buildings Exposed',
+            coverageOf(ns, 'Buildings_Exposed_To_Any_Hazard')
+          ),
+          value: pdfFigure(exposedBuildings, integerFormatter.format),
         },
         {
-          label: 'Total Economic Damage',
-          value: totalLoss > 0 ? formatCompactUsd(totalLoss) : 'N/A',
+          label: partialLabel('Estimated Economic Damage', coverageOf(ns, 'Total_Loss')),
+          value: pdfFigure(totalLoss, formatCompactUsd),
         },
         {
           label: 'Evacuation Centres',
-          value: integerFormatter.format(Number(ns.Total_Evacuation_Centres) || 0),
+          value: pdfFigure(knownNumber(ns.Total_Evacuation_Centres), integerFormatter.format),
         },
         {
-          label: 'Max Wind (km/h)',
-          value: `${Number(ns.Max_Wind_Gusts) || 0}`,
+          label: 'Max Modelled Wind (km/h)',
+          value: pdfFigure(knownNumber(ns.Max_Wind_Gusts), String),
         },
       ];
 
-      // Generate situation narrative
-      const situationNarrative =
-        `${eventName} impacted ${cFull}, resulting in widespread damage across multiple sectors. ` +
-        (totalAffectedPop > 0
-          ? `Approximately ${integerFormatter.format(totalAffectedPop)} people were exposed to hazard impacts. `
-          : '') +
-        (damagedBuildings > 0
-          ? `${integerFormatter.format(damagedBuildings)} buildings were damaged out of ${integerFormatter.format(exposedBuildings)} in the exposed area. `
-          : '') +
-        (totalLoss > 0
-          ? `Total estimated economic losses amount to ${formatCompactUsd(totalLoss)}. `
-          : '') +
-        `This Situation Report was generated from the Pacific Disaster Impact & Exposure (PDIE) ` +
-        `Dashboard using satellite-derived and modelled hazard and exposure data provided by SPC.`;
+      // Page 1 keeps the short overview; definitions, interpretation, map key and method are on the last page
+      const situationNarrative = situationText({
+        eventName,
+        country: cFull,
+        totalAffectedPop,
+        damagedBuildings,
+        exposedBuildings,
+        totalLoss,
+        formatInteger: integerFormatter.format,
+        formatUsd: formatCompactUsd,
+        partial: {
+          people: coverageOf(ns, 'Population_Exposed_To_Any_Hazard'),
+          damaged: coverageOf(ns, 'Damaged_Buildings'),
+          loss: coverageOf(ns, 'Total_Loss'),
+        },
+      }).trim();
+      const regions = regionalSummary ?? [];
+      const areaWord = assessmentMeta?.areaWord ?? 'area';
+      const explanation = {
+        definitions: ASSESSMENT_FIGURE_DEFINITIONS,
+        interpretation: assessmentInterpretation({
+          regions,
+          sectors: impactBySector ?? [],
+          formatUsd: formatCompactUsd,
+          areaWord,
+        }),
+        mapKey: assessmentMapKey(mapStyle),
+        methodRows: assessmentMethodRows({
+          eventName,
+          eventDate: assessmentMeta?.eventDate,
+          // The tables' own origin when the event record names none
+          dataSource:
+            assessmentMeta?.dataSource ??
+            (Object.values(lossSources ?? {}).some(source => source.startsWith('partner_api'))
+              ? 'SPC Pacific Disaster API'
+              : null),
+          modelRunDate: assessmentMeta?.modelRunDate,
+          areaCount: namedAreaCount(regions) || null,
+          areaWord,
+          country: cFull,
+          generated: reportDate,
+        }),
+        limitations: ASSESSMENT_LIMITATIONS,
+        about:
+          'Generated from the Pacific Disaster Impact & Exposure (PDIE) Dashboard using modelled hazard and exposure data provided by SPC.',
+      };
 
       const countrySlug = countryCode ? getCountrySlugFromCode(countryCode) : null;
       const dashboardUrl = countrySlug
@@ -681,8 +907,23 @@ export default function ExportButtons({
         color: { dark: '#000000', light: '#ffffff' },
       });
 
+      const scenarioCaption = formatHazardScenarioCaption(hazardScenario);
+      const mapKey = scenarioCaption
+        ? {
+            caption: scenarioCaption,
+            legend:
+              mapInstance &&
+              showsScenarioDepths(
+                mapInstance as unknown as Parameters<typeof showsScenarioDepths>[0]
+              )
+                ? depthLegendItems()
+                : [],
+          }
+        : undefined;
+
       // Set preview data and open modal
       setPreviewData({
+        mapKey,
         countryHeaderSrc,
         countryFlagSrc,
         templatePage1Src,
@@ -691,6 +932,7 @@ export default function ExportButtons({
         fullCountryName: cFull,
         cycloneEventName: eventName,
         mapImageUrl,
+        sourceNote: lossSourceNote(lossSources) ?? undefined,
         keyFigures,
         impactBySector,
         nationalSummary,
@@ -699,6 +941,8 @@ export default function ExportButtons({
         personIconSrc,
         buildingIconSrc,
         situationNarrative,
+        mapCaption: scenarioCaption ? undefined : assessmentMapCaption(cFull, mapStyle),
+        explanation: scenarioCaption ? undefined : explanation,
         qrCodeSrc,
         tableFooterBannerSrc,
       });
@@ -877,7 +1121,8 @@ export default function ExportButtons({
         sectorTotalsById.set(exp.sectorId, existing);
       });
 
-      economicDamageData.forEach(damage => {
+      // One view only: the asset records are the same loss again and would double the sector rows
+      oneViewOfLoss(economicDamageData).forEach(damage => {
         const existing = sectorTotalsById.get(damage.sectorId) ?? {
           exposedBuildings: 0,
           damagedBuildings: 0,
@@ -904,45 +1149,12 @@ export default function ExportButtons({
       const sectorRows =
         impactBySector && impactBySector.length > 0 ? impactBySector : derivedSectorRows;
 
-      const totalAffectedFromEvents = events.reduce(
-        (sum, event) => sum + (event.totalAffectedPopulation || 0),
-        0
+      const { totalAffectedPop, damagedBuildings, exposedBuildings, totalLoss } = pdfHeadlineTotals(
+        { events, economicDamageData, exposureData, sectorRows, nationalSummary: ns }
       );
-      const totalLossFromEconomic = economicDamageData.reduce(
-        (sum, damage) => sum + (damage.totalLoss || 0),
-        0
-      );
-      const totalLossFromEvents = events.reduce(
-        (sum, event) => sum + (event.totalEconomicDamage || 0),
-        0
-      );
-      const exposedBuildingsFromExposure = exposureData.reduce(
-        (sum, exposure) => sum + (exposure.buildingCount || 0),
-        0
-      );
-      const exposedBuildingsFromSectorRows = sectorRows.reduce(
-        (sum, row: Record<string, string | number>) =>
-          sum + (Number(row.Number_Exposed_Buildings) || 0),
-        0
-      );
-      const damagedBuildingsFromSectorRows = sectorRows.reduce(
-        (sum, row: Record<string, string | number>) =>
-          sum + (Number(row.Number_Damaged_Buildings) || 0),
-        0
-      );
-
-      const totalAffectedPop =
-        totalAffectedFromEvents || Number(ns.Population_Exposed_To_Any_Hazard) || 0;
-      const damagedBuildings = damagedBuildingsFromSectorRows || Number(ns.Damaged_Buildings) || 0;
-      const exposedBuildings =
-        exposedBuildingsFromSectorRows ||
-        exposedBuildingsFromExposure ||
-        Number(ns.Buildings_Exposed_To_Any_Hazard) ||
-        0;
-      const totalLoss = totalLossFromEconomic || totalLossFromEvents || Number(ns.Total_Loss) || 0;
-      const evacuationCentres = Number(ns.Total_Evacuation_Centres) || 0;
-      const schoolsExposed = Number(ns.Exposed_Schools) || 0;
-      const maxWindKmph = Number(ns.Max_Wind_Gusts) || 0;
+      const evacuationCentres = knownNumber(ns.Total_Evacuation_Centres);
+      const schoolsExposed = knownNumber(ns.Exposed_Schools);
+      const maxWindKmph = knownNumber(ns.Max_Wind_Gusts);
 
       // Footer removed for PDF export.
       const drawFooter = (_page: number, _total: number) => {};
@@ -1160,33 +1372,32 @@ export default function ExportButtons({
 
       const figures: Array<{ label: string; value: string }> = [
         {
-          label: 'People Affected',
-          value: totalAffectedPop > 0 ? formatInteger(totalAffectedPop) : 'N/A',
+          label: 'People Exposed',
+          value: pdfFigure(totalAffectedPop, formatInteger),
         },
         {
-          label: 'Buildings Damaged',
-          value: damagedBuildings > 0 ? formatInteger(damagedBuildings) : 'N/A',
+          label: 'Modelled Damaged Buildings',
+          value: pdfFigure(damagedBuildings, formatInteger),
         },
         {
           label: 'Buildings Exposed',
-          value: exposedBuildings > 0 ? formatInteger(exposedBuildings) : 'N/A',
+          value: pdfFigure(exposedBuildings, formatInteger),
         },
         {
-          label: 'Total Economic Damage',
-          value: totalLoss > 0 ? formatCompactUsd(totalLoss) : 'N/A',
+          label: 'Estimated Economic Damage',
+          value: pdfFigure(totalLoss, formatCompactUsd),
         },
         {
           label: 'Evacuation Centres',
-          value: evacuationCentres > 0 ? evacuationCentres.toString() : 'N/A',
+          value: pdfFigure(evacuationCentres, String),
         },
         {
-          label: maxWindKmph > 0 ? 'Max Wind (km/h)' : 'Schools Exposed',
+          // The wind speed when the model supplied one above zero, otherwise the schools exposed
+          label: (maxWindKmph ?? 0) > 0 ? 'Max Modelled Wind (km/h)' : 'Schools Exposed',
           value:
-            maxWindKmph > 0
-              ? maxWindKmph.toFixed(0)
-              : schoolsExposed > 0
-                ? schoolsExposed.toString()
-                : 'N/A',
+            (maxWindKmph ?? 0) > 0
+              ? pdfFigure(maxWindKmph, v => v.toFixed(0))
+              : pdfFigure(schoolsExposed, String),
         },
       ];
 
@@ -1281,16 +1492,16 @@ export default function ExportButtons({
       y += 9;
 
       const narrative =
-        `${eventName} impacted ${cFull}, resulting in widespread damage across multiple sectors. ` +
-        (totalAffectedPop > 0
-          ? `Approximately ${formatInteger(totalAffectedPop)} people were exposed to hazard impacts. `
-          : '') +
-        (damagedBuildings > 0
-          ? `${formatInteger(damagedBuildings)} buildings were damaged out of ${formatInteger(exposedBuildings)} in the exposed area. `
-          : '') +
-        (totalLoss > 0
-          ? `Total estimated economic losses amount to ${formatUsd(totalLoss)}. `
-          : '') +
+        situationText({
+          eventName,
+          country: cFull,
+          totalAffectedPop,
+          damagedBuildings,
+          exposedBuildings,
+          totalLoss,
+          formatInteger,
+          formatUsd,
+        }) +
         `This Situation Report was generated from the Pacific Disaster Impact & Exposure (PDIE) ` +
         `Dashboard using satellite-derived and modelled hazard and exposure data provided by SPC.`;
 
@@ -1397,11 +1608,13 @@ export default function ExportButtons({
       drawSectorTableTitle();
       drawSectorTableHeader();
 
-      let totalSectorLoss = 0;
+      // Figures are unavailable (a dash) when the row has none; the TOTAL adds the known ones only (TD-021F)
+      const totalSectorLoss = knownTotal(
+        sectorRows.map((row: Record<string, string>) => row.Total_Loss)
+      );
 
       sectorRows.forEach((row: Record<string, string>, idx: number) => {
-        const sLoss = Number(row.Total_Loss) || 0;
-        totalSectorLoss += sLoss;
+        const sLoss = knownNumber(row.Total_Loss);
 
         if (y + ROW_H + 2 > CONTENT_BOTTOM) {
           y = addReportPage();
@@ -1423,11 +1636,11 @@ export default function ExportButtons({
 
         const cells = [
           row.Sector || '—',
-          formatInteger(Number(row.Number_Exposed_Buildings || 0)),
-          formatInteger(Number(row.Number_Damaged_Buildings || 0)),
+          pdfFigure(knownNumber(row.Number_Exposed_Buildings), formatInteger),
+          pdfFigure(knownNumber(row.Number_Damaged_Buildings), formatInteger),
           // Cleared to null when a single hazard is selected (not split by hazard)
-          row.Building_Loss == null ? '—' : formatUsd(Number(row.Building_Loss) || 0),
-          formatUsd(sLoss),
+          pdfFigure(knownNumber(row.Building_Loss), formatUsd),
+          pdfFigure(sLoss, formatUsd),
         ];
         cells.forEach((cell, i) => {
           if (i === 0) {
@@ -1456,8 +1669,8 @@ export default function ExportButtons({
         doc.setFontSize(7);
         doc.setFont('helvetica', 'bold');
         doc.setTextColor(...OCHA_DARK);
-        doc.text('TOTAL', TCOL_X[0] + CELL_PAD_X, y);
-        doc.text(formatUsd(totalSectorLoss), TCOL_X[4] + CELL_PAD_X, y);
+        doc.text(totalRowLabel(sectorRows), TCOL_X[0] + CELL_PAD_X, y);
+        doc.text(pdfFigure(totalSectorLoss, formatUsd), TCOL_X[4] + CELL_PAD_X, y);
         y += ROW_H + -2;
       }
 
@@ -1469,6 +1682,11 @@ export default function ExportButtons({
       doc.text(PDF_TEMPLATE_CONFIG.labels.dataSourceNote, PW / 2, y + 0.6, {
         align: 'center',
       });
+      const pdfSourceNote = lossSourceNote(lossSources);
+      if (pdfSourceNote) {
+        y += 4;
+        doc.text(pdfSourceNote, PW / 2, y + 0.6, { align: 'center' });
+      }
       y += 10;
 
       // ── QR CODE ───────────────────────────────────────────────────────────
@@ -1526,11 +1744,31 @@ export default function ExportButtons({
       return;
     }
     if (csvExportInFlightRef.current) return;
+    // In Scenarios and Historical Events the data is the selection's, not the event's
+    if (scenarioReport && !scenarioReport.ready) {
+      refuseExport(STILL_LOADING);
+      return;
+    }
     csvExportInFlightRef.current = true;
     setIsExportingCSV(true);
     try {
       setExportError(null);
       const { saveAs } = await import('file-saver');
+
+      if (scenarioReport) {
+        const csv = scenarioCsvRows({
+          countryName: countryName ?? fullCountryName ?? 'Country',
+          ...scenarioReport,
+          exportedAt: new Date().toISOString(),
+        })
+          .map(row => row.map(cell => toCsvCell(cell as string)).join(','))
+          .join('\n');
+        saveAs(
+          new Blob([csv], { type: 'text/csv;charset=utf-8' }),
+          `hazard-scenario-${(countryCode ?? 'country').toLowerCase()}-${scenarioReport.scenario.product}.csv`
+        );
+        return;
+      }
 
       if (forecastExposure) {
         const forecastRows = forecastCsvRows(forecastExposure, {
@@ -1555,87 +1793,130 @@ export default function ExportButtons({
           'hazard',
           'sector',
           'severity',
+          'severity_basis',
           'affected_population',
           'economic_damage_usd',
           'latitude',
           'longitude',
           'assets_at_risk_usd',
           'infrastructure_units',
-          'direct_loss_usd',
-          'indirect_loss_usd',
+          'wind_loss_usd',
+          'flood_loss_usd',
           'total_loss_usd',
           'year',
+          'data_unavailable',
         ],
       ];
 
       events.forEach(event => {
         rows.push(
-          [
-            'event',
-            event.name,
-            event.date,
-            getHazardName(event.hazardId),
-            '',
-            event.severity,
-            event.totalAffectedPopulation || 0,
-            event.totalEconomicDamage || 0,
-            event.location.lat,
-            event.location.lng,
-            '',
-            '',
-            '',
-            '',
-            '',
-            '',
-          ].map(value => String(value))
+          csvCells(
+            [
+              'event',
+              event.name,
+              event.date,
+              getHazardName(event.hazardId),
+              '',
+              event.severity,
+              event.severityBasis ?? '',
+              event.totalAffectedPopulation,
+              event.totalEconomicDamage,
+              event.location.lat,
+              event.location.lng,
+              '',
+              '',
+              '',
+              '',
+              '',
+              '',
+            ],
+            {
+              affected_population: event.totalAffectedPopulation,
+              economic_damage_usd: event.totalEconomicDamage,
+            }
+          )
         );
       });
 
       exposureData.forEach(exp => {
         rows.push(
-          [
-            'exposure',
-            '',
-            '',
-            getHazardName(exp.hazardId),
-            getSectorName(exp.sectorId),
-            '',
-            exp.population,
-            '',
-            '',
-            '',
-            exp.assets,
-            exp.infrastructure,
-            '',
-            '',
-            '',
-            '',
-          ].map(value => String(value))
+          csvCells(
+            [
+              'exposure',
+              '',
+              '',
+              getHazardName(exp.hazardId),
+              getSectorName(exp.sectorId),
+              '',
+              '',
+              exp.population,
+              '',
+              '',
+              '',
+              exp.assets,
+              exp.infrastructure,
+              '',
+              '',
+              '',
+              '',
+            ],
+            {
+              affected_population: exp.population,
+              assets_at_risk_usd: exp.assets,
+              infrastructure_units: exp.infrastructure,
+            }
+          )
         );
       });
 
       economicDamageData.forEach(damage => {
         rows.push(
-          [
-            'economic_damage',
-            '',
-            '',
-            getHazardName(damage.hazardId),
-            getSectorName(damage.sectorId),
-            '',
-            '',
-            '',
-            '',
-            '',
-            '',
-            '',
-            damage.directLoss,
-            damage.indirectLoss,
-            damage.totalLoss,
-            damage.year,
-          ].map(value => String(value))
+          csvCells(
+            [
+              isAssetRecord(damage) ? 'economic_damage_by_asset' : 'economic_damage_by_sector',
+              '',
+              '',
+              getHazardName(damage.hazardId),
+              getSectorName(damage.sectorId),
+              '',
+              '',
+              '',
+              '',
+              '',
+              '',
+              '',
+              '',
+              damage.directLoss,
+              damage.indirectLoss,
+              damage.totalLoss,
+              damage.year,
+            ],
+            {
+              wind_loss_usd: damage.directLoss,
+              flood_loss_usd: damage.indirectLoss,
+              total_loss_usd: damage.totalLoss,
+              year: damage.year,
+            }
+          )
         );
       });
+
+      // Notes a reader needs before adding a column up. Padded to the header's width.
+      const notes = [
+        lossSourceNote(lossSources),
+        economicDamageData.length > 0
+          ? 'economic_damage_by_sector and economic_damage_by_asset are two views of the same loss: do not add them together.'
+          : null,
+        events.some(event => event.parentEventId)
+          ? 'event rows for sectors come from the by-area sector map, which may not carry every sector: they are not the national total.'
+          : null,
+      ];
+      for (const note of notes) {
+        if (note) {
+          const cells = ['metadata', note, ...Array(rows[0].length - 3).fill('')];
+          rows.push(csvCells(cells));
+        }
+      }
 
       const csvContent = rows.map(row => row.map(cell => toCsvCell(cell)).join(',')).join('\n');
 
@@ -1774,7 +2055,9 @@ export default function ExportButtons({
                         ? 'Not available for a forecast'
                         : isForecastBrief
                           ? 'Two-page exposure brief'
-                          : 'Damage and loss report'}
+                          : scenarioReport
+                            ? 'Scenario impact report'
+                            : 'Damage and loss report'}
                     </span>
                   </span>
                 </button>
@@ -1903,6 +2186,25 @@ export default function ExportButtons({
         </PDFPreviewModal>
       )}
 
+      {scenarioPreview && (
+        <PDFPreviewModal
+          isOpen
+          onClose={() => setScenarioPreview(null)}
+          onDownload={downloadScenarioReport}
+          title={`${scenarioPreview.report.title} Preview`}
+          isGenerating={isExportingPDF}
+        >
+          <ScenarioPDFTemplate
+            ref={scenarioTemplateRef}
+            report={scenarioPreview.report}
+            mapImageUrl={scenarioPreview.mapImageUrl}
+            mapNote={scenarioPreview.mapNote}
+            legend={scenarioPreview.legend}
+            credits={scenarioReport?.credits ?? ''}
+          />
+        </PDFPreviewModal>
+      )}
+
       {/* PDF Preview Modal */}
       {showPreview && previewData && (
         <PDFPreviewModal
@@ -1925,7 +2227,9 @@ export default function ExportButtons({
             reportDate={previewData.reportDate}
             fullCountryName={previewData.fullCountryName}
             cycloneEventName={previewData.cycloneEventName}
+            sourceNote={previewData.sourceNote}
             mapImageUrl={previewData.mapImageUrl}
+            mapKey={previewData.mapKey}
             keyFigures={previewData.keyFigures}
             impactBySector={previewData.impactBySector}
             nationalSummary={previewData.nationalSummary}
@@ -1934,6 +2238,8 @@ export default function ExportButtons({
             personIconSrc={previewData.personIconSrc}
             buildingIconSrc={previewData.buildingIconSrc}
             situationNarrative={previewData.situationNarrative}
+            mapCaption={previewData.mapCaption}
+            explanation={previewData.explanation}
             qrCodeSrc={previewData.qrCodeSrc}
           />
         </PDFPreviewModal>

@@ -2,6 +2,8 @@
  * Utility to load real data from the project data files
  */
 
+import { SharedLoadCache } from '@/utils/sharedLoadCache';
+import { buildAdvisoryReleases, type AdvisoryReleases } from '@/utils/advisoryReleases';
 import { Event, RegionalImpact } from '@/types';
 import type { RealDataLoadResult } from '@/types/realData';
 import {
@@ -12,6 +14,8 @@ import {
 import { parseCSV } from './csvParser';
 import { loadGeoJSON, loadTextData, type DataLoaderOptions } from './dataLoader';
 import { COUNTRIES, CountryCode } from '@/types/thredds';
+import { scopeBundleToCountry } from '@/utils/countryScope';
+import { withoutProxyTrailingSlash } from '@/utils/partnerProxyPath';
 import {
   createPartnerEventId,
   type EventRecord,
@@ -30,7 +34,11 @@ import { getAreaId, getAreaName } from '@/utils/adminNormalization';
 import { getConfiguredBasePath, prependBasePath } from '@/utils/basePath';
 import type { HazardScenarioSelection, RealWMSLayer } from '@/data/realThreddsLayers';
 import { MULTI_HAZARD_ID } from '@/utils/hazardLossScope';
-import { withTotalLossFromParts } from '@/utils/lossTotals';
+import { noteComponentsAboveTotal } from '@/utils/lossTotals';
+import { knownTotal } from '@/utils/lossFigures';
+import { readLoss } from '@/utils/lossValue';
+import { lossSeverity, overallSeverity, windSeverity } from '@/utils/severity';
+import { coordinateProblem } from '@/utils/geojsonCoordinates';
 import { legacyAssetFeatures, withLegacyImpactNames } from '@/utils/pdieOutputs';
 import { buildForecastExposure } from '@/utils/forecastExposure';
 import { previousAdvisory } from '@/utils/forecastComparison';
@@ -49,6 +57,7 @@ import {
 } from '@/utils/partnerEvents';
 import { listCountryCodes } from '@/config/registry';
 import { loadZarrHazardLayers, mergeHazardLayers, zarrStoreUrls } from '@/utils/hazardZarrCatalog';
+import type { DataSource } from '@/utils/dataSourceLabel';
 import { hazardZarrEnabled, parseHazardTileUrl } from '@/utils/hazardZarr';
 import {
   loadBreakdownRows,
@@ -626,15 +635,7 @@ export function convertRegionalImpactsToRegionalImpacts(
       const centroid = calculateCentroid(feature.geometry);
       const regionId = props['Region.ID'] || props.Region_ID || props.Region || `region-${index}`;
 
-      const maxWindGusts = Number(props.Max_Wind_Gusts) || 0;
-      const severity: 'low' | 'medium' | 'high' | 'critical' =
-        maxWindGusts > 200
-          ? 'critical'
-          : maxWindGusts > 150
-            ? 'high'
-            : maxWindGusts > 100
-              ? 'medium'
-              : 'low';
+      const severity = windSeverity(props.Max_Wind_Gusts);
 
       return {
         id: `${eventId}-${regionId}`,
@@ -647,12 +648,48 @@ export function convertRegionalImpactsToRegionalImpacts(
           lng: centroid.lng,
         },
         severity,
-        affectedPopulation: Number(props.Population_Exposed_To_Any_Hazard) || 0,
-        economicDamage: Number(props.Total_Loss) || 0,
+        severityBasis: 'wind',
+        affectedPopulation: knownOrNull(props.Population_Exposed_To_Any_Hazard),
+        economicDamage: knownOrNull(props.Total_Loss),
       } as RegionalImpact;
     });
 
   return regionalImpacts;
+}
+
+/** Features of a regional-impacts collection that cannot be drawn because they have no geometry */
+export interface UnmappedFeatures {
+  /** All features without geometry */
+  count: number;
+  /** With an area name: probably an area whose shape is missing, or a total row (the file does not say) */
+  named: string[];
+  /** With no area name or id: kept for validation, never added to area sums */
+  unnamed: number;
+  /** The sum of their known losses; null when none is known */
+  knownLoss: number | null;
+}
+
+/**
+ * Statistical records are separate from spatial ones. A feature without geometry cannot be mapped and is not
+ * added to the area totals (it may be a national total row, which would double-count), but it is not dropped
+ * silently: this reports how many there are, whether they are named, and the loss they carry, so the tables
+ * and exports can say "N records could not be mapped" (TD-021C; shown in TD-021E).
+ */
+export function summariseUnmappedFeatures(geojson: unknown): UnmappedFeatures {
+  const features = (geojson as { features?: unknown[] } | null)?.features;
+  const result: UnmappedFeatures = { count: 0, named: [], unnamed: 0, knownLoss: null };
+  const losses: Array<number | null> = [];
+  for (const feature of Array.isArray(features) ? features : []) {
+    const f = feature as { geometry?: unknown; properties?: Record<string, unknown> } | null;
+    if (!f || !f.properties || f.geometry) continue;
+    result.count += 1;
+    const name = String(f.properties['Region.Region'] ?? f.properties.Region ?? '').trim();
+    if (name) result.named.push(name);
+    else result.unnamed += 1;
+    losses.push(knownOrNull(f.properties.Total_Loss));
+  }
+  result.knownLoss = knownTotal(losses);
+  return result;
 }
 
 /**
@@ -739,18 +776,12 @@ export function convertRegionalImpactsToEvents(
           lat: centroid.lat,
           lng: centroid.lng,
         },
-        severity:
-          props.Max_Wind_Gusts > 200
-            ? 'critical'
-            : props.Max_Wind_Gusts > 150
-              ? 'high'
-              : props.Max_Wind_Gusts > 100
-                ? 'medium'
-                : 'low',
-        affectedPopulation: Number(props.Population_Exposed_To_Any_Hazard) || 0,
-        economicDamage: Number(props.Total_Loss) || 0,
-        totalAffectedPopulation: Number(props.Population_Exposed_To_Any_Hazard) || 0,
-        totalEconomicDamage: Number(props.Total_Loss) || 0,
+        severity: windSeverity(props.Max_Wind_Gusts),
+        severityBasis: 'wind',
+        affectedPopulation: knownOrNull(props.Population_Exposed_To_Any_Hazard),
+        economicDamage: knownOrNull(props.Total_Loss),
+        totalAffectedPopulation: knownOrNull(props.Population_Exposed_To_Any_Hazard),
+        totalEconomicDamage: knownOrNull(props.Total_Loss),
         affectedRegions: 1,
         countryCode,
       } as Event;
@@ -775,17 +806,16 @@ export function convertRegionalImpactsBySectorToEvents(
   const cycloneConfig = COUNTRY_CYCLONE_CONFIG[countryCode] ?? COUNTRY_CYCLONE_CONFIG.VU;
   const cycloneLabel = cycloneConfig.eventName.replace(/^Tropical\s+/i, '');
 
-  const sectors = [
-    'Education',
-    'Infrastructure',
-    'Productive',
-    'Public',
-    'Residential',
-    'Health',
-    'Emergency management',
-    'Other',
-    'Unknown',
-  ];
+  // Every sector the file names, in the order it first appears: a name this code has never seen is kept,
+  // not dropped (TD-021D). "Unknown" is a sector like any other here (the model's own classification).
+  const sectors: string[] = [];
+  const sectorColumn = /^Sector\.(.+)\.(Loss|Number_Exposed_Buildings|Number_Damaged_Buildings)$/;
+  for (const feature of geojson.features) {
+    for (const key of Object.keys(feature?.properties ?? {})) {
+      const name = sectorColumn.exec(key)?.[1];
+      if (name && !sectors.includes(name)) sectors.push(name);
+    }
+  }
   const events: Event[] = [];
 
   geojson.features.forEach((feature: any, regionIndex: number) => {
@@ -804,18 +834,13 @@ export function convertRegionalImpactsBySectorToEvents(
       const sectorExposedKey = `Sector.${sector}.Number_Exposed_Buildings`;
       const sectorDamagedKey = `Sector.${sector}.Number_Damaged_Buildings`;
 
-      const loss = Number(props[sectorLossKey]) || 0;
-      const exposedBuildings = Number(props[sectorExposedKey]) || 0;
-      const damagedBuildings = Number(props[sectorDamagedKey]) || 0;
+      // null when the file has no figure; never 0 for unavailable (TD-021C)
+      const lossKnown = knownOrNull(props[sectorLossKey]);
+      const exposedKnown = knownOrNull(props[sectorExposedKey]);
+      const damagedKnown = knownOrNull(props[sectorDamagedKey]);
 
       // Only create event if there's actual damage or exposure
-      if (loss > 0 || exposedBuildings > 0 || damagedBuildings > 0) {
-        // Calculate severity based on loss amount
-        let severity: 'low' | 'medium' | 'high' | 'critical' = 'low';
-        if (loss > 1000000) severity = 'critical';
-        else if (loss > 100000) severity = 'high';
-        else if (loss > 10000) severity = 'medium';
-
+      if ((lossKnown ?? 0) > 0 || (exposedKnown ?? 0) > 0 || (damagedKnown ?? 0) > 0) {
         events.push({
           id: `${regionId}-${sector.toLowerCase()}`,
           parentEventId: parentEvent?.id ?? cycloneConfig.eventId,
@@ -831,11 +856,14 @@ export function convertRegionalImpactsBySectorToEvents(
             lat: centroid.lat,
             lng: centroid.lng,
           },
-          severity,
-          affectedPopulation: exposedBuildings * 4, // Rough estimate: 4 people per building
-          economicDamage: loss,
-          totalAffectedPopulation: exposedBuildings * 4,
-          totalEconomicDamage: loss,
+          severity: lossSeverity(lossKnown),
+          severityBasis: 'loss',
+          // The sector map carries no population. It is not estimated from building counts (the old
+          // 4 people per exposed building was an unapproved assumption, not model output): unavailable.
+          affectedPopulation: null,
+          economicDamage: lossKnown,
+          totalAffectedPopulation: null,
+          totalEconomicDamage: lossKnown,
           affectedRegions: 1,
           countryCode,
         } as Event);
@@ -1199,6 +1227,8 @@ const DATASET_TYPE_TO_RISK_KEY: Record<string, PartnerRiskDataKey> = {
 };
 
 interface PartnerRiskBundle {
+  /** Layers received but not used, with the reason (e.g. coordinates in metres) */
+  unreadable: Partial<Record<PartnerRiskDataKey, string>>;
   regionalImpacts: GeoJSON.FeatureCollection | null;
   regionalImpactsBySector: GeoJSON.FeatureCollection | null;
   exposureByCluster: GeoJSON.FeatureCollection | null;
@@ -1224,10 +1254,15 @@ interface PartnerRiskBundle {
   // actually switched on, instead of every page load paying for it.
   damagedBuildingsRowId: string | null;
   damagedRoadsRowId: string | null;
+  /** Other countries the run's tables also covered, left out of this dashboard (see countryScope) */
+  neighbouringCountries?: string[];
+  /** The run had results but none for this dashboard's country (see countryScope): say so, show nothing */
+  noResultsForCountry?: boolean;
 }
 
 function createEmptyPartnerRiskBundle(): PartnerRiskBundle {
   return {
+    unreadable: {},
     regionalImpacts: null,
     regionalImpactsBySector: null,
     exposureByCluster: null,
@@ -1441,10 +1476,17 @@ function mergePartnerRiskBundle(
     key === 'forecastFloodplain'
   ) {
     const featureCollection = extractFeatureCollectionFromValue(geometryValue);
+    const problem = featureCollection ? coordinateProblem(featureCollection) : null;
+    if (featureCollection && problem) {
+      // Drawing it would paint nothing and say nothing: leave it out and say why
+      console.warn(`Not drawing ${key}: ${problem}`);
+      next.unreadable = { ...next.unreadable, [key]: problem };
+      return next;
+    }
     if (featureCollection && !next[key]) {
       next[key] = (
         key === 'regionalImpacts' || key === 'regionalImpactsBySector'
-          ? withTotalLossFromParts(featureCollection)
+          ? noteComponentsAboveTotal(featureCollection)
           : featureCollection
       ) as never;
     }
@@ -1536,7 +1578,7 @@ function extractPartnerRegionalSummaryRows(
   return [];
 }
 
-function extractPartnerImpactByAssetRows(
+export function extractPartnerImpactByAssetRows(
   riskRows: Array<Record<string, unknown>>
 ): Array<Record<string, unknown>> {
   const assetTotals = new Map<
@@ -1597,51 +1639,97 @@ function extractPartnerImpactByAssetRows(
     Number_Exposed: aggregate.exposedCount,
     Total_Loss: aggregate.totalLoss,
     Total_Exposed_Value: aggregate.totalValue,
-    // Alias expected by existing conversion logic.
-    Total_Wind_Loss: aggregate.totalLoss,
-    Total_Fluvial_Loss: 0,
-    Total_Coastal_Loss: 0,
+    // No wind, fluvial or coastal columns: the damaged-asset features carry one loss per asset and no hazard
+    // split, so none is invented (it used to set wind to the whole loss and flood to 0, TD-021A).
   }));
 }
 
-function hasNonZeroLoss(rows: unknown): boolean {
+/**
+ * Does this table have a known loss in any row? A known zero is a loss figure: an event the model says
+ * caused no loss must not be replaced by another source's rows (TD-021C). Only a table with no known loss
+ * at all (absent, empty, every figure missing or invalid) falls back to the other source.
+ */
+export function hasKnownLoss(rows: unknown): boolean {
   if (!Array.isArray(rows)) return false;
   return rows.some(row => {
     if (!row || typeof row !== 'object') return false;
-    const record = row as Record<string, unknown>;
-    return (toNumber(record.Total_Loss) ?? 0) > 0;
+    return readLoss((row as Record<string, unknown>).Total_Loss).status === 'known';
   });
 }
 
-function buildNationalSummaryFromRegionalRows(
+/** Where a loss table came from: the repository's files, or the partner API's rows */
+export type LossTableSource = 'file' | 'partner_api' | 'partner_api_derived';
+
+/**
+ * Where a table's rows actually came from. The partner API's rows are used whenever it has any; the
+ * repository file is read only when it has none (and the country is not API-only). Undefined for an empty
+ * table: there is nothing to attribute.
+ */
+export function lossTableOrigin(
+  partnerRows: ReadonlyArray<unknown>,
+  used: unknown
+): 'file' | 'partner_api' | undefined {
+  if (partnerRows.length > 0) return 'partner_api';
+  return Array.isArray(used) && used.length > 0 ? 'file' : undefined;
+}
+
+/** Only the tables that have an origin, so a later load pass never erases an earlier one with undefined */
+export function definedSources(
+  sources: Record<string, LossTableSource | undefined>
+): Record<string, LossTableSource> {
+  return Object.fromEntries(
+    Object.entries(sources).filter((entry): entry is [string, LossTableSource] => !!entry[1])
+  );
+}
+
+/**
+ * A national row built from the regional rows, with coverage (TD-021A, L-11). A field is the sum of the
+ * regions that have a known figure, `null` when none has one (never 0), and `Data_Gaps` says, per field, how
+ * many regions had one: a partial sum is labelled partial, and a region with no figure is not a zero.
+ */
+export function buildNationalSummaryFromRegionalRows(
   regionalRows: Array<Record<string, unknown>>
 ): Array<Record<string, unknown>> {
   if (regionalRows.length === 0) return [];
 
-  const sum = (field: string) =>
-    regionalRows.reduce((total, row) => total + (toNumber(row[field]) ?? 0), 0);
-  const max = (field: string) =>
-    regionalRows.reduce((peak, row) => Math.max(peak, toNumber(row[field]) ?? 0), 0);
+  const gaps: Record<string, { known: number; of: number }> = {};
+  const known = (field: string): number[] => {
+    const values = regionalRows
+      .map(row => readLoss(row[field]))
+      .filter(value => value.status === 'known')
+      .map(value => (value.status === 'known' ? value.value : 0));
+    if (values.length < regionalRows.length)
+      gaps[field] = { known: values.length, of: regionalRows.length };
+    return values;
+  };
+  const sum = (field: string): number | null => {
+    const values = known(field);
+    return values.length > 0 ? values.reduce((total, value) => total + value, 0) : null;
+  };
+  const max = (field: string): number | null => {
+    const values = known(field);
+    return values.length > 0 ? Math.max(...values) : null;
+  };
 
-  return [
-    {
-      Region: 'National',
-      Total_Loss: sum('Total_Loss'),
-      Total_Population: sum('Total_Population'),
-      Population_Exposed_To_Any_Hazard: sum('Population_Exposed_To_Any_Hazard'),
-      Total_Buildings: sum('Total_Buildings'),
-      Damaged_Buildings: sum('Damaged_Buildings'),
-      Exposed_Households: sum('Exposed_Households'),
-      Total_Households: sum('Total_Households'),
-      Damaged_Road_km: sum('Damaged_Road_km'),
-      Total_Road_km: sum('Total_Road_km'),
-      Crop_Loss: sum('Crop_Loss'),
-      Total_Crop_Value: sum('Total_Crop_Value'),
-      Max_Wind_Gusts: max('Max_Wind_Gusts'),
-      Total_Exposed_Value_To_Any_Hazard: sum('Total_Exposed_Value_To_Any_Hazard'),
-      Total_Value: sum('Total_Value'),
-    },
-  ];
+  const row: Record<string, unknown> = {
+    Region: 'National',
+    Total_Loss: sum('Total_Loss'),
+    Total_Population: sum('Total_Population'),
+    Population_Exposed_To_Any_Hazard: sum('Population_Exposed_To_Any_Hazard'),
+    Total_Buildings: sum('Total_Buildings'),
+    Damaged_Buildings: sum('Damaged_Buildings'),
+    Exposed_Households: sum('Exposed_Households'),
+    Total_Households: sum('Total_Households'),
+    Damaged_Road_km: sum('Damaged_Road_km'),
+    Total_Road_km: sum('Total_Road_km'),
+    Crop_Loss: sum('Crop_Loss'),
+    Total_Crop_Value: sum('Total_Crop_Value'),
+    Max_Wind_Gusts: max('Max_Wind_Gusts'),
+    Total_Exposed_Value_To_Any_Hazard: sum('Total_Exposed_Value_To_Any_Hazard'),
+    Total_Value: sum('Total_Value'),
+  };
+  if (Object.keys(gaps).length > 0) row.Data_Gaps = gaps;
+  return [row];
 }
 
 function normalizeRegionalSummaryContract(
@@ -1692,12 +1780,35 @@ function partnerResponseCacheEnabled(): boolean {
   return typeof window !== 'undefined' && process.env.NODE_ENV !== 'test';
 }
 
-async function fetchPartnerCollection(url: string, signal?: AbortSignal): Promise<unknown> {
-  if (!partnerResponseCacheEnabled()) return fetchPartnerCollectionUncached(url, signal);
+/**
+ * A `shouldRead` for a batch of by-id reads: false for a large body whose size an earlier one in
+ * the batch already had. The shared API holds some uploads twice (the same 8.5 MB damaged-buildings
+ * file under three ids); the rows are collapsed to one afterwards anyway, so the repeats are not
+ * worth downloading and parsing. A response without a known size is always read.
+ */
+export function skipRepeatedLargeBodies(minBytes = 1_000_000): (response: Response) => boolean {
+  const seen = new Set<string>();
+  return response => {
+    const size =
+      response.headers.get('x-upstream-content-length') ?? response.headers.get('content-length');
+    if (!size || !(Number(size) >= minBytes)) return true;
+    if (seen.has(size)) return false;
+    seen.add(size);
+    return true;
+  };
+}
+
+async function fetchPartnerCollection(
+  url: string,
+  signal?: AbortSignal,
+  shouldRead?: (response: Response) => boolean
+): Promise<unknown> {
+  if (!partnerResponseCacheEnabled())
+    return fetchPartnerCollectionUncached(url, signal, shouldRead);
   if (missingPartnerPaths.has(partnerPathOf(url))) return null;
   const hit = partnerResponseCache.get(url);
   if (hit && Date.now() - hit.at < PARTNER_RESPONSE_TTL_MS) return JSON.parse(hit.body);
-  const payload = await fetchPartnerCollectionUncached(url, signal);
+  const payload = await fetchPartnerCollectionUncached(url, signal, shouldRead);
   // A failed or aborted request answers null; asking again later is right for those
   if (payload != null && !signal?.aborted) {
     const body = JSON.stringify(payload);
@@ -1708,7 +1819,11 @@ async function fetchPartnerCollection(url: string, signal?: AbortSignal): Promis
   return payload;
 }
 
-async function fetchPartnerCollectionUncached(url: string, signal?: AbortSignal): Promise<unknown> {
+async function fetchPartnerCollectionUncached(
+  url: string,
+  signal?: AbortSignal,
+  shouldRead?: (response: Response) => boolean
+): Promise<unknown> {
   const normalizePartnerProxyUrl = (nextUrl: string): string => {
     if (typeof window === 'undefined') {
       return nextUrl;
@@ -1732,11 +1847,18 @@ async function fetchPartnerCollectionUncached(url: string, signal?: AbortSignal)
   };
 
   try {
-    const response = await fetch(normalizePartnerProxyUrl(url), { signal, cache: 'no-store' });
+    const response = await fetch(withoutProxyTrailingSlash(normalizePartnerProxyUrl(url)), {
+      signal,
+      cache: 'no-store',
+    });
     if (!response.ok) {
       if (response.status === 404 && partnerResponseCacheEnabled()) {
         missingPartnerPaths.add(partnerPathOf(url));
       }
+      return null;
+    }
+    if (shouldRead && !shouldRead(response)) {
+      void response.body?.cancel().catch(() => undefined);
       return null;
     }
 
@@ -1957,7 +2079,8 @@ export interface HazardScenarioBreakdownRow {
   name: string;
   /** Asset-type rows: the sector the asset type belongs to; '' for sector rows */
   sector: string;
-  totalLoss: number;
+  /** null when the row has no usable loss (never 0 for unavailable) */
+  totalLoss: number | null;
   /** Asset-type rows only */
   exposedCount: number | null;
   exposedValue: number | null;
@@ -1985,7 +2108,7 @@ export async function fetchHazardScenarioBreakdown(
     const toRow = (row: Record<string, unknown>): HazardScenarioBreakdownRow => ({
       name: typeof row.name === 'string' ? row.name : 'Unknown',
       sector: typeof row.sector === 'string' ? row.sector : '',
-      totalLoss: toNumber(row.total_loss) ?? 0,
+      totalLoss: knownOrNull(row.total_loss),
       exposedCount: toNumber(row.exposed_count),
       exposedValue: toNumber(row.exposed_value),
       averageInundationDepth: toNumber(row.average_inundation_depth),
@@ -2025,7 +2148,7 @@ export async function fetchHazardScenarioBreakdown(
       return null;
     }
     const byLoss = (a: HazardScenarioBreakdownRow, b: HazardScenarioBreakdownRow) =>
-      b.totalLoss - a.totalLoss || a.name.localeCompare(b.name);
+      (b.totalLoss ?? -1) - (a.totalLoss ?? -1) || a.name.localeCompare(b.name);
     return { sectors: sectors.sort(byLoss), assetTypes: assetTypes.sort(byLoss) };
   } catch {
     return null;
@@ -2036,6 +2159,17 @@ export async function fetchHazardScenarioBreakdown(
  * The shown event's risk rows, read one by one: the only way to ask the shared API for
  * some rows without the whole table. Other events' rows are read when they are shown.
  */
+/**
+ * One risk_information row by id, without the damaged-buildings / damaged-roads / floodplain geometry.
+ * That geometry is tens of MB (Vanuatu's buildings: 51,756 features, 34 MB of JSON) and is only drawn
+ * once its overlay is switched on, which fetches the row again in full (fetchPartnerRiskInformationGeometry,
+ * a plain read of the same row). A server that does not know the parameter ignores it and sends everything,
+ * as before.
+ */
+export function riskRowByIdUrl(riskInformationUrl: string, rowId: string | number): string {
+  return `${riskInformationUrl}${rowId}/?defer_geometry=true`;
+}
+
 async function fetchEventRiskRowsById(
   riskInformationUrl: string,
   eventRecords: EventRecord[],
@@ -2046,10 +2180,11 @@ async function fetchEventRiskRowsById(
 ): Promise<Array<Record<string, unknown>>> {
   if (eventRecords.length === 0) return [];
   const active = resolveActiveEventRecord(countryCode, eventRecords, selectedEventIds, dateRange);
+  const shouldRead = skipRepeatedLargeBodies();
   const rows = await mapWithConcurrency(
     active.backendRiskIds ?? [],
     PARTNER_BY_ID_CONCURRENCY,
-    rowId => fetchPartnerCollection(`${riskInformationUrl}${rowId}/`, signal)
+    rowId => fetchPartnerCollection(riskRowByIdUrl(riskInformationUrl, rowId), signal, shouldRead)
   );
   return rows.flatMap(asDetailRow);
 }
@@ -2335,7 +2470,13 @@ async function loadPartnerApiCountryData(
   hazardLayers: RealWMSLayer[];
   forecastTrackUrl: string | null;
   forecastPoints: CycloneForecastPoint[] | null;
+  /** The start of every advisory's own track, to show how the forecast moved between releases */
+  advisoryReleases?: AdvisoryReleases | null;
   /** Lazily builds (and memoises) a non-primary event's risk bundle. */
+  /** The event the bundle is for, once resolved: lets "no event chosen" and that event share one bundle */
+  activeEventId: string | null;
+  /** The event is a forecast (its newest advisory can change), as opposed to a past event */
+  activeEventIsForecast: boolean;
   getEventRiskData: (eventId: string) => PartnerRiskBundle | undefined;
 }> {
   if (!isPartnerApiEnabled() || !isPartnerApiCountryEnabled(countryCode)) {
@@ -2348,6 +2489,8 @@ async function loadPartnerApiCountryData(
       hazardLayers: [],
       forecastTrackUrl: null,
       forecastPoints: null,
+      activeEventId: null as string | null,
+      activeEventIsForecast: false,
       getEventRiskData: () => undefined,
     };
   }
@@ -2365,6 +2508,8 @@ async function loadPartnerApiCountryData(
         hazardLayers: [],
         forecastTrackUrl: null,
         forecastPoints: null,
+        activeEventId: null as string | null,
+        activeEventIsForecast: false,
         getEventRiskData: () => undefined,
       };
     }
@@ -2518,7 +2663,10 @@ async function loadPartnerApiCountryData(
           ? bundle.impactByAsset
           : extractPartnerImpactByAssetRows(rows),
     });
-    const activeRiskBundle = withFallbackTables(riskData, riskRows);
+    // A run covers a storm's whole footprint: keep this dashboard to its own country's rows
+    const scopeToCountry = (bundle: PartnerRiskBundle): PartnerRiskBundle =>
+      scopeBundleToCountry(bundle, COUNTRIES[countryCode]?.name);
+    const activeRiskBundle = scopeToCountry(withFallbackTables(riskData, riskRows));
     const eventRiskCache = new Map<string, PartnerRiskBundle>();
     const getEventRiskData = (eventId: string): PartnerRiskBundle | undefined => {
       if (eventId === activeEventRecord.id) return activeRiskBundle;
@@ -2533,7 +2681,9 @@ async function loadPartnerApiCountryData(
       const eventRiskRows = dedupePartnerRiskRows(
         scopeRiskRowsToEvent(countryRiskRows, eventRecord, eventRecords)
       );
-      const bundle = withFallbackTables(extractPartnerRiskBundle(eventRiskRows), eventRiskRows);
+      const bundle = scopeToCountry(
+        withFallbackTables(extractPartnerRiskBundle(eventRiskRows), eventRiskRows)
+      );
       eventRiskCache.set(eventId, bundle);
       return bundle;
     };
@@ -2640,6 +2790,8 @@ async function loadPartnerApiCountryData(
       countryId: mapping.countryId,
       eventRecords,
       cycloneTrack,
+      activeEventId: activeEventRecord.id as string | null,
+      activeEventIsForecast: Boolean(activeEventRecord.isForecast),
       eventMeta: {
         name: activeEventRecord.name,
         date: activeEventRecord.date,
@@ -2651,6 +2803,11 @@ async function loadPartnerApiCountryData(
       ),
       forecastTrackUrl,
       forecastPoints,
+      advisoryReleases: buildAdvisoryReleases(
+        toArrayPayload(cyclonePayload),
+        eventRecords,
+        countryCode
+      ),
       getEventRiskData,
     };
   } catch (_error) {
@@ -2664,44 +2821,96 @@ async function loadPartnerApiCountryData(
       hazardLayers: [],
       forecastTrackUrl: null,
       forecastPoints: null,
+      activeEventId: null as string | null,
+      activeEventIsForecast: false,
       getEventRiskData: () => undefined,
     };
   }
 }
 
-// loadAllRealData and loadSupplementaryRealData both need the same
-// country-scoped Partner API bundle and commonly run back-to-back for the
-// same (countryCode, selectedEventIds, dateRange) -dedupe so the second
-// caller reuses the first's in-flight/just-settled request instead of
-// re-issuing all four resource fetches. Falls back to a fresh fetch whenever
-// the params actually differ, so this never changes what data a caller sees.
-const inFlightPartnerApiCountryData = new Map<
-  string,
-  ReturnType<typeof loadPartnerApiCountryData>
->();
+type PartnerCountryData = Awaited<ReturnType<typeof loadPartnerApiCountryData>>;
+
+/** How long a live forecast's bundle is reused: a newer advisory must show up within moments */
+export const FORECAST_BUNDLE_REUSE_MS = 15_000;
+/** How long a past event's bundle is reused when going back to it: its data does not change under us */
+export const HISTORICAL_BUNDLE_REUSE_MS = 10 * 60_000;
+/** Finished bundles kept at once (each can hold tens of MB parsed) */
+export const MAX_KEPT_BUNDLES = 3;
+
+/** Whether the bundle is for a forecast, whose newest advisory can change at any time */
+export function isLiveForecastBundle(data: PartnerCountryData): boolean {
+  // By the event's own kind. Not by forecast-looking fields: a past event's bundle carries track URLs and
+  // points too, and treating it as live made every assessment expire after seconds
+  return data.activeEventIsForecast;
+}
+
+/**
+ * A bundle worth keeping. A failed load answers an empty bundle with no country (see
+ * loadPartnerApiCountryData's catch), and a cancelled one the same; neither is a result to hand out
+ * again, nor is "this run returned nothing for the country".
+ */
+export function isCompleteBundle(data: PartnerCountryData): boolean {
+  return data.countryId !== null && !data.riskData.noResultsForCountry;
+}
+
+// loadAllRealData and loadSupplementaryRealData both need the same country-scoped Partner API bundle and
+// commonly run back-to-back; going between the assessment and the forecast asks for the same ones again.
+// The bundle is shared while it loads and kept for a while after (see SharedLoadCache). The key names the
+// country, the selected events and the date range: the three things that decide it.
+const partnerBundles = new SharedLoadCache<PartnerCountryData>({
+  maxSettled: MAX_KEPT_BUNDLES,
+  retain: isCompleteBundle,
+  ttlMs: data =>
+    isLiveForecastBundle(data) ? FORECAST_BUNDLE_REUSE_MS : HISTORICAL_BUNDLE_REUSE_MS,
+});
+
+/** Forget kept bundles: all of them, or one country's */
+export function clearPartnerBundles(countryCode?: CountryCode): void {
+  resolvedBundleKeys.clear();
+  partnerBundles.clear(key => !countryCode || key.startsWith(`${countryCode}:`));
+}
+
+/**
+ * A request for "no event chosen" and one for the event that resolves to are the same bundle: opening
+ * the assessment asks with no event, going back to it later asks for event 1 by name. The first asks
+ * under its own key; once it has loaded, its bundle is moved to the event's own key, and this
+ * remembers which key the first request really meant, for as long as that bundle is kept.
+ */
+const resolvedBundleKeys = new Map<string, string>();
+
+const bundleKey = (
+  countryCode: CountryCode,
+  selectedEventIds: string[],
+  dateRange?: { start?: string; end?: string }
+) => `${countryCode}:${JSON.stringify(selectedEventIds)}:${JSON.stringify(dateRange ?? null)}`;
 
 function loadPartnerApiCountryDataDeduped(
   countryCode: CountryCode,
   signal?: AbortSignal,
   selectedEventIds: string[] = [],
   dateRange?: { start?: string; end?: string }
-): ReturnType<typeof loadPartnerApiCountryData> {
-  const cacheKey = `${countryCode}:${JSON.stringify(selectedEventIds)}:${JSON.stringify(dateRange ?? null)}`;
-  const existing = inFlightPartnerApiCountryData.get(cacheKey);
-  if (existing) {
-    return existing;
-  }
-
-  const promise = loadPartnerApiCountryData(
-    countryCode,
-    signal,
-    selectedEventIds,
-    dateRange
-  ).finally(() => {
-    inFlightPartnerApiCountryData.delete(cacheKey);
-  });
-  inFlightPartnerApiCountryData.set(cacheKey, promise);
-  return promise;
+): Promise<PartnerCountryData> {
+  // Another country's bundles are not coming back soon, and each is large
+  partnerBundles.clear(key => !key.startsWith(`${countryCode}:`));
+  const requestedKey = bundleKey(countryCode, selectedEventIds, dateRange);
+  const resolved = resolvedBundleKeys.get(requestedKey);
+  const cacheKey = resolved && partnerBundles.has(resolved) ? resolved : requestedKey;
+  return partnerBundles
+    .load(
+      cacheKey,
+      loadSignal => loadPartnerApiCountryData(countryCode, loadSignal, selectedEventIds, dateRange),
+      signal
+    )
+    .then(data => {
+      if (isCompleteBundle(data) && data.activeEventId != null) {
+        const eventKey = bundleKey(countryCode, [String(data.activeEventId)], dateRange);
+        if (eventKey !== requestedKey) {
+          partnerBundles.rename(cacheKey, eventKey);
+          resolvedBundleKeys.set(requestedKey, eventKey);
+        }
+      }
+      return data;
+    });
 }
 
 export async function fetchEventRecords(
@@ -2749,14 +2958,13 @@ export async function loadAllRealData(
     dateRange,
   } = options;
   const basePath = DATA_PATH[countryCode];
-  const partnerData = await loadPartnerApiCountryDataDeduped(
-    countryCode,
-    signal,
-    selectedEventIds,
-    dateRange
-  );
+  // Independent of each other, so asked together: the event registry used to wait for the whole partner
+  // chain (country, events, every model run and track), which added that chain's length to every load
+  const [partnerData, fetchedEventRecords] = await Promise.all([
+    loadPartnerApiCountryDataDeduped(countryCode, signal, selectedEventIds, dateRange),
+    fetchEventRecords(countryCode, signal),
+  ]);
   const partnerApiActive = isPartnerApiEnabled() && isPartnerApiCountryEnabled(countryCode);
-  const fetchedEventRecords = await fetchEventRecords(countryCode, signal);
   const eventRecords = partnerApiActive
     ? fetchedEventRecords.filter(record => record.countryCode === countryCode)
     : resolveEventRecords(countryCode, fetchedEventRecords);
@@ -2780,12 +2988,9 @@ export async function loadAllRealData(
   const eventMetadataSource: 'partner_api' | 'local_files' = partnerData.eventMeta
     ? 'partner_api'
     : 'local_files';
-  const riskDataSource: 'partner_api' | 'local_files' =
-    partnerData.riskData.regionalImpacts ||
-    partnerData.riskData.regionalSummary.length > 0 ||
-    partnerData.riskData.impactByAsset.length > 0
-      ? 'partner_api'
-      : 'local_files';
+  const riskDataSource: DataSource = hasPartnerRiskData(partnerData.riskData)
+    ? 'partner_api'
+    : 'local_files';
   const hazardLayerSource: 'partner_api' | 'static_config' =
     partnerData.hazardLayers.length > 0 ? 'partner_api' : 'static_config';
   if (process.env.NODE_ENV !== 'production') {
@@ -2891,10 +3096,11 @@ export async function loadAllRealData(
   const regionalSummaryFromPartner = partnerData.riskData.regionalSummary;
   const impactByAssetFromPartner = partnerData.riskData.impactByAsset;
 
-  const effectiveRegionalSummary =
-    regionalSummaryFromPartner.length > 0 && !hasNonZeroLoss(regionalSummaryData)
-      ? regionalSummaryFromPartner
-      : regionalSummaryData;
+  const useRegionalSummaryFallback =
+    regionalSummaryFromPartner.length > 0 && !hasKnownLoss(regionalSummaryData);
+  const effectiveRegionalSummary = useRegionalSummaryFallback
+    ? regionalSummaryFromPartner
+    : regionalSummaryData;
   const normalizedRegionalSummary = normalizeRegionalSummaryContract(
     ((effectiveRegionalSummary || []) as Array<Record<string, unknown>>) ?? []
   );
@@ -2906,15 +3112,17 @@ export async function loadAllRealData(
   const nationalSummaryFromPartner = buildNationalSummaryFromRegionalRows(
     regionalSummaryFromPartner
   );
-  const effectiveNationalSummary =
-    nationalSummaryFromPartner.length > 0 && !hasNonZeroLoss(nationalSummary)
-      ? nationalSummaryFromPartner
-      : nationalSummary;
+  const useNationalSummaryFallback =
+    nationalSummaryFromPartner.length > 0 && !hasKnownLoss(nationalSummary);
+  const effectiveNationalSummary = useNationalSummaryFallback
+    ? nationalSummaryFromPartner
+    : nationalSummary;
 
-  const effectiveImpactByAsset =
-    impactByAssetFromPartner.length > 0 && !hasNonZeroLoss(impactByAsset)
-      ? impactByAssetFromPartner
-      : impactByAsset;
+  const useImpactByAssetFallback =
+    impactByAssetFromPartner.length > 0 && !hasKnownLoss(impactByAsset);
+  const effectiveImpactByAsset = useImpactByAssetFallback
+    ? impactByAssetFromPartner
+    : impactByAsset;
 
   const effectiveCycloneTrack = hasTrackGeometry(cycloneTrack)
     ? cycloneTrack
@@ -2931,24 +3139,12 @@ export async function loadAllRealData(
     : [];
 
   // Calculate national aggregated statistics from regional impacts
-  const totalAffectedPopulation = regionalImpactsData.reduce(
-    (sum, ri) => sum + ri.affectedPopulation,
-    0
-  );
-  const totalEconomicDamage = regionalImpactsData.reduce((sum, ri) => sum + ri.economicDamage, 0);
+  // Sums of the known figures; null when no region has one (never 0 for "nothing known")
+  const totalAffectedPopulation = knownTotal(regionalImpactsData.map(ri => ri.affectedPopulation));
+  const totalEconomicDamage = knownTotal(regionalImpactsData.map(ri => ri.economicDamage));
   const affectedRegions = regionalImpactsData.length;
 
-  // Determine overall severity from regional impacts
-  const criticalCount = regionalImpactsData.filter(ri => ri.severity === 'critical').length;
-  const highCount = regionalImpactsData.filter(ri => ri.severity === 'high').length;
-  const overallSeverity: 'low' | 'medium' | 'high' | 'critical' =
-    criticalCount > 0
-      ? 'critical'
-      : highCount > affectedRegions / 2
-        ? 'high'
-        : highCount > 0
-          ? 'medium'
-          : 'low';
+  const eventSeverity = overallSeverity(regionalImpactsData.map(ri => ri.severity));
 
   // Create the single primary cyclone event
   const primaryEvent: Event = {
@@ -2961,7 +3157,8 @@ export async function loadAllRealData(
     totalAffectedPopulation,
     totalEconomicDamage,
     affectedRegions,
-    severity: overallSeverity,
+    severity: eventSeverity,
+    severityBasis: 'wind',
     location: activeEventRecord.location,
     regionalImpacts: regionalImpactsData,
   };
@@ -2979,18 +3176,10 @@ export async function loadAllRealData(
         evtRiskData.regionalImpacts,
         eventRecord.id
       );
-      const evtTotalPop = evtRegionalImpacts.reduce((sum, ri) => sum + ri.affectedPopulation, 0);
-      const evtTotalEcon = evtRegionalImpacts.reduce((sum, ri) => sum + ri.economicDamage, 0);
-      const evtCritCount = evtRegionalImpacts.filter(ri => ri.severity === 'critical').length;
-      const evtHighCount = evtRegionalImpacts.filter(ri => ri.severity === 'high').length;
-      const evtSeverity: 'low' | 'medium' | 'high' | 'critical' =
-        evtCritCount > 0
-          ? 'critical'
-          : evtHighCount > evtRegionalImpacts.length / 2
-            ? 'high'
-            : evtHighCount > 0
-              ? 'medium'
-              : 'low';
+      const evtTotalPop = knownTotal(evtRegionalImpacts.map(ri => ri.affectedPopulation));
+      const evtTotalEcon = knownTotal(evtRegionalImpacts.map(ri => ri.economicDamage));
+      const evtSeverity = overallSeverity(evtRegionalImpacts.map(ri => ri.severity));
+
       return {
         id: eventRecord.id,
         name: eventRecord.name,
@@ -3002,6 +3191,7 @@ export async function loadAllRealData(
         totalEconomicDamage: evtTotalEcon,
         affectedRegions: evtRegionalImpacts.length,
         severity: evtSeverity,
+        severityBasis: 'wind',
         location: eventRecord.location,
         regionalImpacts: evtRegionalImpacts,
       };
@@ -3014,10 +3204,12 @@ export async function loadAllRealData(
       hazardId: eventRecord.hazardId,
       countryCode,
       isForecast: eventRecord.isForecast,
-      totalAffectedPopulation: 0,
-      totalEconomicDamage: 0,
+      // This event's risk tables were not loaded: its figures are unknown, not zero
+      totalAffectedPopulation: null,
+      totalEconomicDamage: null,
       affectedRegions: 0,
-      severity: 'low' as const,
+      // No risk tables loaded for this event: not rated
+      severity: 'unknown' as const,
       location: eventRecord.location,
     };
   });
@@ -3050,7 +3242,7 @@ export async function loadAllRealData(
   if (process.env.NODE_ENV !== 'production') {
     console.log(`Loaded ${events.length} event(s) from real data`);
     console.log(
-      `   - ${activeEventRecord.name} (${countryCode}): ${affectedRegions} regions, ${totalAffectedPopulation.toLocaleString()} people affected`
+      `   - ${activeEventRecord.name} (${countryCode}): ${affectedRegions} regions, ${totalAffectedPopulation?.toLocaleString() ?? 'unavailable'} people affected`
     );
     console.log(
       `Loaded ${regionalImpactsData.length} regional impacts for ${activeEventRecord.name}`
@@ -3082,6 +3274,9 @@ export async function loadAllRealData(
     // Only the event's own linked track, never a local fallback for another storm
     eventTrack: partnerData.cycloneTrack,
     floodplainRowId: partnerData.riskData.forecastFloodplainRowId,
+    areaFeatures: partnerData.riskData.regionalImpacts,
+    neighbouringCountries: partnerData.riskData.neighbouringCountries,
+    unreadable: partnerData.riskData.unreadable,
   });
 
   // The advisory before this one, so the dashboard can say what changed
@@ -3118,11 +3313,35 @@ export async function loadAllRealData(
   return {
     cycloneTrack: effectiveCycloneTrack,
     cycloneForecast: (cycloneForecast as any) || null,
+    advisoryReleases: partnerApiActive ? (partnerData.advisoryReleases ?? null) : null,
     forecastExposure,
+    forecastOutOfCountry: partnerData.riskData.noResultsForCountry
+      ? {
+          country: COUNTRIES[countryCode]?.name ?? countryCode,
+          others: partnerData.riskData.neighbouringCountries ?? [],
+        }
+      : null,
     previousForecast,
     forecastTimeline,
     regionalImpacts: enrichedRegionalImpacts,
     exposureByCluster,
+    // Where each loss table came from (TD-021C): the file, or the partner API when the file had no known loss
+    lossSources: definedSources({
+      regionalSummary: lossTableOrigin(
+        partnerData.riskData.regionalSummary,
+        effectiveRegionalSummary
+      ),
+      // Summed from the partner API's regional rows when the primary national table had no known loss
+      nationalSummary: useNationalSummaryFallback
+        ? 'partner_api_derived'
+        : lossTableOrigin(partnerData.riskData.nationalSummary, nationalSummary),
+      impactByAsset: lossTableOrigin(partnerData.riskData.impactByAsset, effectiveImpactByAsset),
+      impactBySector: lossTableOrigin(partnerData.riskData.impactBySector, impactBySector),
+      regionalSummaryBySector: lossTableOrigin(
+        partnerData.riskData.regionalSummaryBySector,
+        regionalSummaryBySector
+      ),
+    }),
     nationalSummary: (effectiveNationalSummary || []) as any,
     impactByAsset: (effectiveImpactByAsset || []) as any,
     impactBySector: (impactBySector || []) as any,
@@ -3153,15 +3372,33 @@ export async function loadAllRealData(
   };
 }
 
+/** Whether the API supplied any of the risk tables, in any of the forms the dashboard reads. */
+export function hasPartnerRiskData(riskData: PartnerRiskBundle): boolean {
+  return Boolean(
+    riskData.regionalImpacts ||
+    riskData.regionalImpactsBySector ||
+    riskData.exposureByCluster ||
+    riskData.regionalSummary.length > 0 ||
+    riskData.regionalSummaryBySector.length > 0 ||
+    riskData.impactByAsset.length > 0 ||
+    riskData.impactBySector.length > 0 ||
+    riskData.nationalSummary.length > 0
+  );
+}
+
 export async function loadSupplementaryRealData(
   options: Omit<RealDataLoadOptions, 'includeDamagedAssets' | 'includeSupplementaryData'> & {
     regionalSummary: Array<Record<string, unknown>>;
   }
 ): Promise<
-  Pick<
+  {
+    /** Where the risk tables came from, which the first pass can only guess at */
+    riskDataSource: DataSource;
+  } & Pick<
     RealDataLoadResult,
     | 'nationalSummary'
     | 'impactByAsset'
+    | 'lossSources'
     | 'impactBySector'
     | 'regionalSummaryBySector'
     | 'exposureByCluster'
@@ -3242,14 +3479,16 @@ export async function loadSupplementaryRealData(
   const nationalSummaryFromPartner = buildNationalSummaryFromRegionalRows(
     partnerData.riskData.regionalSummary
   );
-  const effectiveNationalSummary =
-    nationalSummaryFromPartner.length > 0 && !hasNonZeroLoss(nationalSummary)
-      ? nationalSummaryFromPartner
-      : nationalSummary;
-  const effectiveImpactByAsset =
-    impactByAssetFromPartner.length > 0 && !hasNonZeroLoss(impactByAsset)
-      ? impactByAssetFromPartner
-      : impactByAsset;
+  const useNationalSummaryFallback =
+    nationalSummaryFromPartner.length > 0 && !hasKnownLoss(nationalSummary);
+  const effectiveNationalSummary = useNationalSummaryFallback
+    ? nationalSummaryFromPartner
+    : nationalSummary;
+  const useImpactByAssetFallback =
+    impactByAssetFromPartner.length > 0 && !hasKnownLoss(impactByAsset);
+  const effectiveImpactByAsset = useImpactByAssetFallback
+    ? impactByAssetFromPartner
+    : impactByAsset;
   const activeEventRecord = strictPartnerApi
     ? partnerData.eventRecords.length > 0
       ? resolveActiveEventRecord(countryCode, partnerData.eventRecords, selectedEventIds, dateRange)
@@ -3280,6 +3519,18 @@ export async function loadSupplementaryRealData(
   }
 
   return {
+    riskDataSource: hasPartnerRiskData(partnerData.riskData) ? 'partner_api' : 'local_files',
+    lossSources: definedSources({
+      nationalSummary: useNationalSummaryFallback
+        ? 'partner_api_derived'
+        : lossTableOrigin(partnerData.riskData.nationalSummary, nationalSummary),
+      impactByAsset: lossTableOrigin(partnerData.riskData.impactByAsset, effectiveImpactByAsset),
+      impactBySector: lossTableOrigin(partnerData.riskData.impactBySector, impactBySector),
+      regionalSummaryBySector: lossTableOrigin(
+        partnerData.riskData.regionalSummaryBySector,
+        regionalSummaryBySector
+      ),
+    }),
     nationalSummary: (effectiveNationalSummary || []) as any,
     impactByAsset: (effectiveImpactByAsset || []) as any,
     impactBySector: (impactBySector || []) as any,
@@ -3380,10 +3631,29 @@ function convertToExposureData(
   });
 }
 
+/** A number when the source value is known (zero included), else null: never 0 for unavailable (TD-021C) */
+const knownOrNull = (raw: unknown): number | null => {
+  const value = readLoss(raw);
+  return value.status === 'known' ? value.value : null;
+};
+
+/** Flood loss is the sum of the coastal and fluvial columns; unavailable unless both are known */
+const floodLossOf = (row: Record<string, unknown>): number | null => {
+  const coastal = knownOrNull(row.Total_Coastal_Loss);
+  const fluvial = knownOrNull(row.Total_Fluvial_Loss);
+  return coastal === null || fluvial === null ? null : coastal + fluvial;
+};
+
+/** The event's year from its date, or null when the date has none (there is no default year) */
+const yearOfDate = (date: string | undefined): number | null => {
+  const year = Number.parseInt((date ?? '').slice(0, 4), 10);
+  return Number.isFinite(year) ? year : null;
+};
+
 /**
  * Convert impact by sector CSV to EconomicDamageData format (sector-level)
  */
-function convertSectorEconomicData(
+export function convertSectorEconomicData(
   impactBySector: any,
   eventRecord: Pick<EventRecord, 'id' | 'date'> & { countryCode: CountryCode }
 ): any[] {
@@ -3406,19 +3676,19 @@ function convertSectorEconomicData(
     }
   }
 
-  const eventYear = Number.parseInt(eventRecord.date.slice(0, 4), 10);
-  const normalizedYear = Number.isFinite(eventYear) ? eventYear : 2023;
+  const normalizedYear = yearOfDate(eventRecord.date);
 
   const converted = impactBySector.map((row, index) => ({
     id: `damage-sector-${index}`,
     hazardId: MULTI_HAZARD_ID,
     sectorId: row.Sector || 'Unknown',
     region: row.Region || 'National',
-    directLoss: Number(row.Total_Wind_Loss) || 0,
-    indirectLoss: Number(row.Total_Fluvial_Loss) + Number(row.Total_Coastal_Loss) || 0,
-    totalLoss: Number(row.Total_Loss) || 0,
-    buildingCount:
-      Number(row.Number_Damaged_Buildings) || Number(row.Number_Exposed_Buildings) || 0,
+    // Wind loss; flood loss (coastal + fluvial). Not "direct" and "indirect": the source does not say so.
+    directLoss: knownOrNull(row.Total_Wind_Loss),
+    indirectLoss: floodLossOf(row),
+    totalLoss: knownOrNull(row.Total_Loss),
+    // Damaged buildings only. Exposed buildings are a different measure and are never substituted.
+    buildingCount: knownOrNull(row.Number_Damaged_Buildings),
     year: normalizedYear,
     eventId: eventRecord.id,
     eventDate: eventRecord.date,
@@ -3435,7 +3705,7 @@ function convertSectorEconomicData(
 /**
  * Convert impact by asset type CSV to AssetDamageData format (asset-level)
  */
-function convertAssetEconomicData(
+export function convertAssetEconomicData(
   impactByAsset: any,
   eventRecord: Pick<EventRecord, 'id' | 'date'> & { countryCode: CountryCode }
 ): any[] {
@@ -3458,18 +3728,18 @@ function convertAssetEconomicData(
     }
   }
 
-  const eventYear = Number.parseInt(eventRecord.date.slice(0, 4), 10);
-  const normalizedYear = Number.isFinite(eventYear) ? eventYear : 2023;
+  const normalizedYear = yearOfDate(eventRecord.date);
 
   const converted = impactByAsset.map((row, index) => ({
     id: `damage-asset-${index}`,
     hazardId: MULTI_HAZARD_ID,
     assetType: row.Asset || 'Unknown',
     sectorId: mapAssetToSector(row.Asset || 'Unknown'), // Correct sector mapping
-    assetCount: Number(row.Number_Damaged) || Number(row.Number_Exposed) || 0,
-    directLoss: Number(row.Total_Wind_Loss) || 0,
-    indirectLoss: Number(row.Total_Fluvial_Loss) + Number(row.Total_Coastal_Loss) || 0,
-    totalLoss: Number(row.Total_Loss) || 0,
+    // Damaged assets only; the exposed count is a different measure and is never substituted
+    assetCount: knownOrNull(row.Number_Damaged),
+    directLoss: knownOrNull(row.Total_Wind_Loss),
+    indirectLoss: floodLossOf(row),
+    totalLoss: knownOrNull(row.Total_Loss),
     year: normalizedYear,
     eventId: eventRecord.id,
     eventDate: eventRecord.date,

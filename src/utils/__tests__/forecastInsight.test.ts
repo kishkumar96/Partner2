@@ -210,11 +210,26 @@ describe('buildForecastInsight, how current the advisory is', () => {
       now: NOW,
     });
     expect(insight.status.kind).toBe('latest-aging');
+    // An aged advisory is described as what it said, not as a live forecast
+    expect(insight.headline).toContain('The last received advisory');
+    expect(insight.headline).not.toMatch(/are forecast in/);
+    expect(insight.detail).toContain('within the last received forecast wind footprint');
   });
 
-  it('copes when the times are missing', () => {
+  it('keeps the live wording for a current advisory', () => {
+    const insight = buildForecastInsight({
+      exposure,
+      countryName: 'Cook Islands',
+      issuedAt: '2026-10-19T08:00:00Z',
+      latestIssuedAt: '2026-10-19T08:00:00Z',
+      now: NOW,
+    });
+    expect(insight.headline).not.toContain('last received');
+  });
+
+  it('copes when the times are missing: unknown time, no age, never "latest"', () => {
     const insight = buildForecastInsight({ exposure, countryName: 'Cook Islands' });
-    expect(insight.status.kind).toBe('latest');
+    expect(insight.status.kind).toBe('unknown-time');
     expect(insight.status.age).toBeNull();
   });
 });
@@ -348,8 +363,13 @@ describe('buildAdvisoryStatus', () => {
     expect(status.kind).toBe('latest-aging');
   });
 
-  it('is the latest, not an error, when the times are missing', () => {
-    expect(buildAdvisoryStatus({}).kind).toBe('latest');
+  it('is "unknown time", not the latest, when the issue time is missing: it cannot be called latest or current (TD-013)', () => {
+    expect(buildAdvisoryStatus({}).kind).toBe('unknown-time');
+    expect(
+      buildAdvisoryStatus({ issuedAt: null, latestIssuedAt: '2026-10-19T12:00:00Z' }).kind
+    ).toBe('unknown-time');
+    expect(buildAdvisoryStatus({ issuedAt: 'garbage' }).kind).toBe('unknown-time');
+    expect(buildAdvisoryStatus({ issuedAt: '' }).kind).toBe('unknown-time');
   });
 
   it('is the same status the insight carries', () => {

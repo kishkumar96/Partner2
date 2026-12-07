@@ -2,6 +2,7 @@
 
 import { forwardRef } from 'react';
 import { WIND_DANGER_ORDER, windDangerColor } from '@/utils/forecastExposure';
+import { windBandShortLabel } from '@/utils/windScale';
 import {
   FACILITY_COLORS,
   FLOODPLAIN_COLOR,
@@ -51,6 +52,17 @@ const LEVEL_STYLE: Record<PriorityLevel, { bg: string; fg: string }> = {
   green: { bg: PRIORITY_COLORS.green, fg: '#ffffff' },
   grey: { bg: PRIORITY_COLORS.grey, fg: '#ffffff' },
 };
+
+/**
+ * An advisory too old to act on: the dashboard greys its levels out, and so does the brief. The level is still named
+ * (it is what the rules say, kept for reference) but a bright AMBER or GREEN badge on a four-day-old advisory reads as
+ * a live alert, especially on paper, where nothing else on the page changes colour.
+ */
+const UNVERIFIED_BADGE = {
+  background: '#f1f5f9',
+  color: '#475569',
+  border: '0.3mm dashed #94a3b8',
+} as const;
 
 const LEVEL_WORD: Record<PriorityLevel, string> = {
   red: 'RED',
@@ -109,7 +121,7 @@ function Legend({ active }: { active: string[] }) {
         {bands.map(band => (
           <span key={band} style={{ marginRight: '2.5mm', whiteSpace: 'nowrap' }}>
             <Swatch color={windDangerColor(band)} />
-            {band.replace(/ Winds$/, '')}
+            {windBandShortLabel(band)}
           </span>
         ))}
       </div>
@@ -149,7 +161,7 @@ function Table({
   table,
   maxRows = 12,
 }: {
-  table: { title: string; headers: string[]; rows: string[][] };
+  table: { title: string; headers: string[]; rows: string[][]; note?: string };
   maxRows?: number;
 }) {
   // The brief is deliberately a two-page operational product. Keep dense or
@@ -206,6 +218,17 @@ function Table({
               ))}
             </tr>
           ))}
+          {table.note && (
+            <tr>
+              <td
+                colSpan={table.headers.length}
+                data-testid="table-note"
+                style={{ padding: '1.2mm 1.5mm', color: MUTED, fontStyle: 'italic' }}
+              >
+                {table.note}
+              </td>
+            </tr>
+          )}
           {remainingRows > 0 && (
             <tr>
               <td
@@ -247,22 +270,28 @@ const REFPDFTemplate = forwardRef<HTMLDivElement, REFPDFTemplateProps>(
             >
               {brief.kicker}
             </div>
+            {/* A plain block: line-clamp is not drawn faithfully by html2canvas, which cut the title in half */}
             <div
+              data-testid="ref-brief-heading"
               style={{
                 fontSize: '20pt',
                 fontWeight: 800,
-                lineHeight: 1.15,
+                lineHeight: 1.25,
                 marginTop: '1mm',
-                overflow: 'hidden',
-                display: '-webkit-box',
-                WebkitBoxOrient: 'vertical',
-                WebkitLineClamp: 2,
+                paddingBottom: '1mm',
+                overflowWrap: 'anywhere',
               }}
             >
               {brief.heading}
             </div>
             <div style={{ fontSize: '8.5pt', color: '#dbeafe', marginTop: '1mm' }}>
               {brief.timesLine}
+            </div>
+            <div
+              style={{ fontSize: '8.5pt', color: '#dbeafe', marginTop: '0.5mm' }}
+              data-testid="ref-brief-window"
+            >
+              {brief.windowLine}
             </div>
           </div>
           <div
@@ -295,7 +324,8 @@ const REFPDFTemplate = forwardRef<HTMLDivElement, REFPDFTemplateProps>(
                 <img
                   src={mapImageUrl}
                   alt="Forecast wind exposure map"
-                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  // contain, not cover: cover cropped the captured view to the box and cut the storm in half
+                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
                 />
               ) : (
                 <span style={{ fontSize: '9pt', color: MUTED }}>Map unavailable</span>
@@ -374,11 +404,15 @@ const REFPDFTemplate = forwardRef<HTMLDivElement, REFPDFTemplateProps>(
               </div>
               {brief.priorities.unverified && (
                 <div
+                  data-testid="ref-brief-unverified"
                   style={{
                     fontSize: '7pt',
                     fontWeight: 700,
                     color: '#78350f',
-                    marginBottom: '0.8mm',
+                    background: '#fffbeb',
+                    border: `0.3mm solid ${AMBER}`,
+                    padding: '0.8mm 2mm',
+                    margin: '0.8mm 0',
                   }}
                 >
                   {brief.priorities.unverified}
@@ -396,14 +430,21 @@ const REFPDFTemplate = forwardRef<HTMLDivElement, REFPDFTemplateProps>(
                   }}
                 >
                   <span
+                    data-testid="ref-brief-level"
+                    data-unverified={brief.priorities.unverified ? 'true' : undefined}
                     style={{
                       minWidth: '13mm',
                       textAlign: 'center',
                       fontWeight: 800,
                       fontSize: '7pt',
                       padding: '0.3mm 1mm',
-                      background: LEVEL_STYLE[row.level].bg,
-                      color: LEVEL_STYLE[row.level].fg,
+                      whiteSpace: 'nowrap',
+                      ...(brief.priorities.unverified
+                        ? UNVERIFIED_BADGE
+                        : {
+                            background: LEVEL_STYLE[row.level].bg,
+                            color: LEVEL_STYLE[row.level].fg,
+                          }),
                     }}
                   >
                     {LEVEL_WORD[row.level]}

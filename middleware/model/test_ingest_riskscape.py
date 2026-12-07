@@ -314,3 +314,14 @@ class IngestRiskScapeRunTests(QueueTestCase):
     def test_unknown_country_is_refused(self):
         with self.assertRaisesMessage(CommandError, "No country matching"):
             call_command("ingest_riskscape_run", LINK, country="XX", stdout=io.StringIO())
+
+
+class ConvertGeoPackageAcrossTheAntimeridianTests(SimpleTestCase):
+    def test_a_polygon_across_180_is_one_whole_shape(self):
+        across = [(172, -14), (176, -13), (180, -13.5), (184, -13), (188, -14.5), (189, -18), (185, -20), (180, -19.5), (176, -20), (172, -18)]
+        with tempfile.TemporaryDirectory() as folder:
+            path = f"{folder}/wind-swaths.gpkg"
+            write_geopackage(path, "wind-swaths", Polygon(across))
+            (feature,) = rs.convert_geopackage(path)["features"]
+        lons = [lon for lon, _ in feature["geometry"]["coordinates"][0]]
+        self.assertLess(max(lons) - min(lons), 20)  # not about 350 degrees: no edge round the world

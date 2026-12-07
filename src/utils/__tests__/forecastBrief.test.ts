@@ -1,4 +1,10 @@
-import { buildForecastBrief, formatUtc, type ForecastBriefInput } from '../forecastBrief';
+import {
+  advisoryFreshness,
+  buildForecastBrief,
+  forecastWindowLine,
+  formatUtc,
+  type ForecastBriefInput,
+} from '../forecastBrief';
 import { defaultThresholds, prioritise } from '../responsePriority';
 import type { ExposureArea, ExposureTotals, ForecastExposure } from '../forecastExposure';
 
@@ -66,9 +72,14 @@ const exposure: ForecastExposure = {
   }),
   regions,
   byWindDanger: [
-    { label: 'Hurricane Winds', value: null, totals: totals({ population: 79950, buildings: 5 }) },
-    { label: 'Track Uncertainty', value: null, totals: totals({ population: 43510 }) },
-    { label: 'Gale Winds', value: null, totals: totals({ population: 16600 }) },
+    {
+      label: 'Hurricane Winds',
+      value: null,
+      totals: totals({ population: 79950, buildings: 5 }),
+      quality: {},
+    },
+    { label: 'Track Uncertainty', value: null, totals: totals({ population: 43510 }), quality: {} },
+    { label: 'Gale Winds', value: null, totals: totals({ population: 16600 }), quality: {} },
   ],
   byTrackDistance: [],
   facilities: [],
@@ -120,12 +131,60 @@ describe('formatUtc', () => {
 });
 
 describe('buildForecastBrief', () => {
+  describe('the advisory time in the country’s own time', () => {
+    const times = (countryCode: string | undefined, issuedAt = '2026-11-18T18:00:00Z') =>
+      buildForecastBrief(
+        input({ countryCode: countryCode as never, countryName: 'Cook Islands', issuedAt })
+      ).timesLine;
+
+    it('adds it next to UTC, with the weekday and the offset', () => {
+      expect(times('CK')).toContain(
+        'Advisory issued: 18 Nov 2026 18:00 UTC · 08:00 Wed 18 Nov Cook Islands time (UTC-10)'
+      );
+      expect(times('CK')).toContain('· Generated:');
+    });
+
+    it('gets the day right across the dateline: noon UTC is already Thursday in Tonga', () => {
+      expect(
+        buildForecastBrief(
+          input({ countryCode: 'TO', countryName: 'Tonga', issuedAt: '2026-11-18T12:00:00Z' })
+        ).timesLine
+      ).toContain('01:00 Thu 19 Nov Tonga time (UTC+13)');
+    });
+
+    it('is UTC only without a country, or without a usable time', () => {
+      expect(times(undefined)).toBe(
+        'Advisory issued: 18 Nov 2026 18:00 UTC · Generated: 08 Apr 2026 12:15 UTC'
+      );
+      expect(times('CK', 'not a time')).toContain('Advisory issue time not recorded');
+      expect(times('CK', 'not a time')).not.toContain('Cook Islands time');
+    });
+  });
+
+  it('writes "preliminary" in brackets, with no stray hyphen', () => {
+    const model = buildForecastBrief(
+      input({
+        priority: {
+          results: prioritise(
+            [{ name: 'Tanna', area: area('Tanna', 'Gale Winds', { population: 50 }) }],
+            defaultThresholds(),
+            3
+          ),
+          thresholds: defaultThresholds(),
+        },
+      } as never)
+    );
+    expect(model.priorities.preliminary).toBe(
+      'Operational priority (preliminary). Supports decisions; does not declare an emergency.'
+    );
+  });
+
   it('names the event, country and times on page 1', () => {
     const b = buildForecastBrief(input());
     expect(b.kicker).toBe('RAPID EXPOSURE FORECAST · OPERATIONAL BRIEF');
     expect(b.heading).toBe('TC Lola · Vanuatu');
     expect(b.timesLine).toBe(
-      'Track issued: 08 Apr 2026 12:00 UTC · Generated: 08 Apr 2026 12:15 UTC'
+      'Advisory issued: 08 Apr 2026 12:00 UTC · Generated: 08 Apr 2026 12:15 UTC'
     );
   });
 
@@ -227,5 +286,57 @@ describe('buildForecastBrief', () => {
   it('works without priorities', () => {
     const b = buildForecastBrief(input({ priority: null }));
     expect(b.priorities.show).toBe(false);
+  });
+});
+
+describe('the advisory facts an export carries', () => {
+  const WINDOW = '08 Apr 2026 12:00 UTC – 14 Apr 2026 00:00 UTC';
+
+  it('prints the forecast window and run id, and calls the timestamp the advisory issue time', () => {
+    const brief = buildForecastBrief(
+      input({ forecastWindow: WINDOW, advisoryId: '2026040812_Lola' })
+    );
+    expect(brief.windowLine).toBe(`Forecast window: ${WINDOW}`);
+    expect(brief.context).toContain('Advisory issue time: 08 Apr 2026 12:00 UTC');
+    expect(brief.context).toContain(
+      `Forecast window (first to last forecast-track time): ${WINDOW}`
+    );
+    expect(brief.context).toContain('Advisory run: 2026040812_Lola');
+    expect(brief.context.join(' ')).not.toMatch(/Forecast-track issue time/);
+  });
+
+  it('says "not recorded" rather than inventing a window or a run id', () => {
+    const brief = buildForecastBrief(input());
+    expect(brief.windowLine).toBe('Forecast window: not recorded');
+    expect(brief.context).toContain('Advisory run: not recorded');
+    expect(forecastWindowLine(null)).toBe('Forecast window: not recorded');
+  });
+});
+
+describe('advisoryFreshness (shared by the PDF brief and the map image)', () => {
+  const issued = '2026-11-18T18:00:00Z';
+  const at = (hours: number) => Date.parse(issued) + hours * 3_600_000;
+
+  it('is recent within 12 h, and never claims the storm is active or the forecast valid', () => {
+    const f = advisoryFreshness(issued, at(11.9));
+    expect(f.kind).toBe('latest-known');
+    expect(f.text).not.toMatch(/active|valid/i);
+  });
+  it('warns past 12 h, in the words the brief already used', () => {
+    const f = advisoryFreshness(issued, at(24 * 13));
+    expect(f.kind).toBe('old');
+    expect(f.text).toBe(
+      'ADVISORY ISSUED 13 DAYS AGO: a newer advisory may be available; check before acting.'
+    );
+  });
+  it('warns on a superseded run and on an unknown time', () => {
+    expect(advisoryFreshness(issued, at(1), 'superseded').kind).toBe('superseded');
+    expect(advisoryFreshness(undefined, at(1)).kind).toBe('unknown');
+  });
+  it('agrees with the brief for the same inputs', () => {
+    const generatedAt = new Date('2026-04-08T12:15:00Z');
+    expect(
+      buildForecastBrief(input({ generatedAt, issuedAt: '2026-04-01T12:00:00Z' })).freshness
+    ).toEqual(advisoryFreshness('2026-04-01T12:00:00Z', generatedAt.getTime()));
   });
 });

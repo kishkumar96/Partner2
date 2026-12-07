@@ -10,9 +10,6 @@
 
 import { useEffect, useRef, useState, memo, useMemo, type ReactNode, type Ref } from 'react';
 import ForecastLayersSection from '@/components/ForecastLayersSection';
-import ForecastRunSelector from '@/components/ForecastRunSelector';
-import type { ForecastRun } from '@/utils/forecastRuns';
-import { formatUtcDateTime } from '@/utils/formatters';
 import type { ForecastLayerControls } from '@/utils/useForecastLayers';
 import {
   ChevronDown,
@@ -23,10 +20,9 @@ import {
   Satellite,
   Wind,
   Waves,
+  Layers,
   Building2,
   Construction,
-  Layers,
-  Clock,
   CloudRain,
   Play,
   Pause,
@@ -49,6 +45,7 @@ import {
 import { COUNTRIES, type CountryCode } from '@/types/thredds';
 import { CollapsibleLegendPanel } from '@/components/legend';
 import { BASEMAP_STYLES } from '@/utils/basemaps';
+import { EEZ_SOURCE_NOTE, type EezStatus, type MapViewCommand } from '@/utils/pacificEez';
 import LossCurveSelector from '@/components/LossCurveSelector';
 import type { HazardScenarioCurve } from '@/utils/realDataLoader';
 
@@ -106,10 +103,6 @@ interface MapPanelProps {
   forecastLayers?: ForecastLayerControls | null;
   /** Changes when the map's "Layers" button asks for the forecast section to open */
   forecastLayersFocusKey?: number;
-  /** The storm's advisories (track issue times) to choose between, newest first */
-  forecastRuns?: ForecastRun[];
-  activeForecastRunId?: string | null;
-  onForecastRunSelect?: (runId: string) => void;
   /** The Overlays group (cyclone, wind, inundation, damage) belongs to the post-event assessment only */
   showOverlayRows?: boolean;
   // Regional shading
@@ -118,6 +111,18 @@ interface MapPanelProps {
   /** Current basemap style URL (one of BASEMAP_STYLES) */
   basemapStyle?: string;
   onBasemapChange?: (style: string) => void;
+  /** Pacific EEZ outlines: the switch, load state and view shortcuts. Omit to hide the section. */
+  eez?: {
+    visible: boolean;
+    onVisibleChange: (visible: boolean) => void;
+    status: EezStatus;
+    onRetry: () => void;
+    onView: (kind: MapViewCommand['kind']) => void;
+    /** Whether the selected country has an EEZ of its own to frame */
+    hasCountryEez: boolean;
+    /** Whether a forecast is open, so there is a storm and islands to frame */
+    hasForecast?: boolean;
+  };
 
   // Layer toggles
   showWindLayer?: boolean;
@@ -189,6 +194,7 @@ const MapPanel = memo(function MapPanel({
   onMapStyleChange,
   basemapStyle,
   onBasemapChange,
+  eez,
   showWindLayer = true,
   windLayersAvailable = true,
   showInundationLayer = true,
@@ -227,18 +233,15 @@ const MapPanel = memo(function MapPanel({
   onHazardScenarioChange,
   forecastLayers = null,
   forecastLayersFocusKey = 0,
-  forecastRuns = [],
-  activeForecastRunId = null,
-  onForecastRunSelect,
   showOverlayRows = true,
 }: MapPanelProps) {
   const [expandedSections, setExpandedSections] = useState({
+    geographic: false,
     basemap: false,
     shading: true,
     overlays: true,
     hazardScenario: true,
     forecastLayers: true,
-    forecastAdvisory: true,
     legendSymbology: false,
     view3D: false,
   });
@@ -440,10 +443,6 @@ const MapPanel = memo(function MapPanel({
             <div className="flex items-center gap-2">
               <MapIcon className="w-4 h-4 text-purple-400" />
               <h2 className="text-sm font-bold text-white tracking-tight">Map Controls</h2>
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold bg-purple-500/15 text-purple-200 rounded border border-purple-500/30">
-                <Layers className="w-2.5 h-2.5" />
-                VIZ
-              </span>
             </div>
             <button
               onClick={() => setShowAdvancedControls(!showAdvancedControls)}
@@ -557,6 +556,81 @@ const MapPanel = memo(function MapPanel({
           </div>
         )}
 
+        {/* Geographic context: the Pacific EEZ outlines and ways to frame them */}
+        {eez && (
+          <div className="mx-3 mt-2 rounded-xl border border-slate-700/50 bg-slate-900/45 overflow-hidden">
+            <SectionHeader
+              controls="map-panel-section-geographic"
+              icon={
+                <MapIcon className="w-3.5 h-3.5 text-slate-300 flex-shrink-0" aria-hidden="true" />
+              }
+              title="Geographic context"
+              summary={eez.visible ? 'Pacific EEZ on' : 'Pacific EEZ off'}
+              expanded={expandedSections.geographic}
+              onToggle={() => toggleSection('geographic')}
+            />
+            {expandedSections.geographic && (
+              <div
+                id="map-panel-section-geographic"
+                className="space-y-2 px-4 pb-3 pt-2 border-t border-slate-700/40 bg-slate-900/35"
+              >
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={eez.visible}
+                    onChange={event => eez.onVisibleChange(event.target.checked)}
+                    className="accent-sky-400"
+                  />
+                  <span>Pacific EEZ boundaries</span>
+                </label>
+                <p className="ml-5 text-[10px] text-slate-400">{EEZ_SOURCE_NOTE}</p>
+                {eez.visible && eez.status === 'loading' && (
+                  <p role="status" className="ml-5 text-[10px] text-slate-400">
+                    Loading outlines…
+                  </p>
+                )}
+                {eez.visible && eez.status === 'failed' && (
+                  <div
+                    role="alert"
+                    className="ml-5 flex items-center gap-2 text-[10px] text-amber-200"
+                  >
+                    <span>The outlines didn’t load. The rest of the map is unaffected.</span>
+                    <button
+                      type="button"
+                      onClick={eez.onRetry}
+                      className="rounded border border-amber-400/50 px-2 py-0.5 font-semibold hover:bg-amber-500/10"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
+                <div className="ml-5 flex flex-wrap gap-1.5" role="group" aria-label="Map view">
+                  {(
+                    [
+                      ...(eez.hasForecast
+                        ? ([['forecast', 'Fit forecast', true]] as const)
+                        : ([] as const)),
+                      ['overview', 'Pacific overview', true],
+                      ['country', 'Back to country', true],
+                      ['countryEez', 'Show country EEZ', eez.hasCountryEez && eez.visible],
+                    ] as const
+                  ).map(([kind, text, enabled]) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      disabled={!enabled}
+                      onClick={() => eez.onView(kind)}
+                      className="rounded-md border border-slate-600 px-2 py-1 text-[10px] font-semibold text-slate-200 hover:bg-slate-700/50 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {text}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Basemap -- the only place to change it (and where the choice is saved) */}
         {onBasemapChange && basemapStyle && (
           <div className="mx-3 mt-2 rounded-xl border border-slate-700/50 bg-slate-900/45 overflow-hidden">
@@ -597,45 +671,6 @@ const MapPanel = memo(function MapPanel({
                     );
                   })}
                 </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Forecast advisory: which track issue time (model run) the dashboard shows.
-            Its own top-level section, above the layers it changes. */}
-        {forecastRuns.length >= 2 && onForecastRunSelect && (
-          <div
-            className="mx-3 mt-2 rounded-xl border border-sky-500/30 bg-slate-900/45 overflow-hidden"
-            data-testid="forecast-advisory-section"
-          >
-            <SectionHeader
-              controls="map-panel-section-forecastAdvisory"
-              icon={<Clock className="w-3.5 h-3.5 text-sky-300 flex-shrink-0" aria-hidden="true" />}
-              title="Forecast advisory"
-              summary={
-                formatUtcDateTime(
-                  forecastRuns.find(run => run.id === activeForecastRunId)?.issuedAt
-                ) || `${forecastRuns.length} advisories`
-              }
-              expanded={expandedSections.forecastAdvisory}
-              onToggle={() => toggleSection('forecastAdvisory')}
-            />
-            {expandedSections.forecastAdvisory && (
-              <div
-                id="map-panel-section-forecastAdvisory"
-                className="space-y-2 border-t border-slate-700/40 bg-slate-900/35 px-4 pb-3 pt-2"
-              >
-                <p className="text-[10px] text-slate-400">
-                  Each advisory is a separate model run. Choosing one changes every figure and the
-                  map.
-                </p>
-                <ForecastRunSelector
-                  runs={forecastRuns}
-                  activeRunId={activeForecastRunId}
-                  onSelect={onForecastRunSelect}
-                  variant="plain"
-                />
               </div>
             )}
           </div>

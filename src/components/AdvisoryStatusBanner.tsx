@@ -2,6 +2,8 @@
 
 import { AlertTriangle, CheckCircle2, Clock } from 'lucide-react';
 import { utcStamp, type AdvisoryStatus } from '@/utils/forecastInsight';
+import { newestAdvisoryState, noNewerParts, noNewerSentence } from '@/utils/advisoryWording';
+import { defaultThresholds } from '@/utils/responsePriority';
 
 /**
  * Whether the forecast on screen is the newest, said where it cannot be missed.
@@ -22,6 +24,45 @@ export default function AdvisoryStatusBanner({
 }) {
   const issued = status.issuedAt ? utcStamp(status.issuedAt) : null;
   const age = status.age?.label;
+  const hours = status.age?.hours;
+  const quiet = newestAdvisoryState(hours) === 'quiet';
+
+  // No usable issue time (TD-013): it cannot be called latest, current or old, and nothing about it is verified
+  if (status.kind === 'unknown-time') {
+    const text =
+      'Advisory issue time unavailable. This dashboard cannot tell whether this is the latest advisory or how old it is; priorities are unverified.';
+    if (variant === 'pill') {
+      return (
+        <span
+          role="status"
+          data-testid="advisory-banner"
+          data-state="unknown-time"
+          data-variant="pill"
+          title={text}
+          className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold leading-snug text-amber-100"
+        >
+          <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0 text-amber-300" aria-hidden="true" />
+          <span className="truncate">Advisory issue time unavailable · priorities unverified</span>
+        </span>
+      );
+    }
+    return (
+      <div
+        role="status"
+        data-testid="advisory-banner"
+        data-state="unknown-time"
+        className="rounded-xl border border-amber-400/40 bg-amber-500/10 p-3 text-sm leading-snug text-amber-100"
+      >
+        <p className="flex items-start gap-2">
+          <AlertTriangle
+            className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-300"
+            aria-hidden="true"
+          />
+          <span>{text}</span>
+        </p>
+      </div>
+    );
+  }
 
   if (variant === 'pill' && (status.kind === 'older' || status.kind === 'latest-aging')) {
     // Amber, in the header's one row, beside the advisory it is about: no row of its own
@@ -35,7 +76,7 @@ export default function AdvisoryStatusBanner({
         title={
           older
             ? `Not the latest forecast: ${status.newer!.count} newer, latest ${utcStamp(status.newer!.issuedAt)}`
-            : `Latest advisory, but issued ${issued}${age ? ` (${age})` : ''}. Check for a newer forecast before acting on it.`
+            : noNewerSentence(hours, issued, age)
         }
         className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold leading-snug text-amber-100"
       >
@@ -47,7 +88,12 @@ export default function AdvisoryStatusBanner({
         <span className="truncate">
           {older
             ? `Not the latest · ${status.newer!.count} newer`
-            : `Issued ${age ?? issued} · check for newer`}
+            : `${quiet ? 'Latest received advisory' : 'No newer advisory'} · issued ${age ?? issued}${
+                // The same cut-off as the priority panel's default, so the header and the panel agree
+                hours != null && hours > defaultThresholds().staleAfterHours
+                  ? ' · priorities unverified'
+                  : ''
+              }`}
         </span>
         {older && onSwitchToLatest && (
           // The negative margin keeps a 44px tap target without making the row taller
@@ -143,8 +189,8 @@ export default function AdvisoryStatusBanner({
         >
           <Clock className="h-4 w-4 flex-shrink-0 text-amber-300" aria-hidden="true" />
           <p className="min-w-0">
-            <span className="font-semibold">Latest advisory, but issued {issued}</span>
-            {age ? ` (${age})` : ''}. Check for a newer forecast before acting on it.
+            <span className="font-semibold">{noNewerParts(hours, issued, age).headline}.</span>{' '}
+            {noNewerParts(hours, issued, age).detail}
           </p>
         </div>
       );
@@ -158,10 +204,7 @@ export default function AdvisoryStatusBanner({
       >
         <p className="flex items-start gap-2">
           <Clock className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-300" aria-hidden="true" />
-          <span>
-            Latest advisory we have, but it was issued {issued}
-            {age ? ` (${age})` : ''}. Check for a newer forecast before acting on it.
-          </span>
+          <span>{noNewerSentence(hours, issued, age)}</span>
         </p>
       </div>
     );

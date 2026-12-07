@@ -116,11 +116,11 @@ describe('scopeEconomicRecords', () => {
     const records = [{ totalLoss: 10, directLoss: 7, indirectLoss: 3 }];
     expect(scopeEconomicRecords(records, 'wind')[0]).toMatchObject({
       totalLoss: 7,
-      indirectLoss: 0,
+      indirectLoss: null, // the other hazard is not part of this view: unavailable, not a zero loss
     });
     expect(scopeEconomicRecords(records, 'flood')[0]).toMatchObject({
       totalLoss: 3,
-      directLoss: 0,
+      directLoss: null,
     });
   });
 });

@@ -14,6 +14,7 @@ import ZarrDepthLegend from '@/components/ZarrDepthLegend';
 import { CountryCode } from '@/types/thredds';
 
 import { BUILDING_DAMAGE_COLORS, ROAD_DAMAGE_COLORS } from '@/theme/colors';
+import { UNAVAILABLE_LOSS_COLOR } from '@/utils/lossPaint';
 
 const WMS_LEGEND_PALETTES: Record<string, string[]> = {
   'x-sst': [
@@ -227,8 +228,13 @@ export default function UnifiedMapLegend({
 
   const buildingLegendClasses = useMemo(() => {
     if (!showBuildings) return [];
+    const unavailable = {
+      label: 'Loss unavailable',
+      range: undefined,
+      color: UNAVAILABLE_LOSS_COLOR,
+    };
     if (legendSettings?.buildings) {
-      return legendSettings.buildings.map(mapLegendThresholdItem);
+      return [...legendSettings.buildings.map(mapLegendThresholdItem), unavailable];
     }
     return [
       { label: '< $10K', range: undefined, color: BUILDING_DAMAGE_COLORS.minimal },
@@ -236,6 +242,7 @@ export default function UnifiedMapLegend({
       { label: '$50K - $100K', range: undefined, color: BUILDING_DAMAGE_COLORS.substantial },
       { label: '$100K - $500K', range: undefined, color: BUILDING_DAMAGE_COLORS.severe },
       { label: '> $500K', range: undefined, color: BUILDING_DAMAGE_COLORS.catastrophic },
+      unavailable,
     ];
   }, [showBuildings, legendSettings]);
 
@@ -244,17 +251,26 @@ export default function UnifiedMapLegend({
     if (legendSettings?.roads) {
       // Calculate dynamic widths matching DamagedRoadsLayer logic:
       // Width progression: 4px base, +1.5px per threshold step
-      return legendSettings.roads.map((s, index) => ({
-        ...mapLegendThresholdItem(s),
-        color: s.color,
-        width: `${4 + index * 1.5}px`,
-      }));
+      return [
+        ...legendSettings.roads.map((s, index) => ({
+          ...mapLegendThresholdItem(s),
+          color: s.color,
+          width: `${4 + index * 1.5}px`,
+        })),
+        {
+          label: 'Loss unavailable',
+          range: undefined,
+          color: UNAVAILABLE_LOSS_COLOR,
+          width: '4px',
+        },
+      ];
     }
     return [
       { label: '< $1K', range: undefined, color: ROAD_DAMAGE_COLORS.light, width: '4px' },
       { label: '$1K - $2K', range: undefined, color: ROAD_DAMAGE_COLORS.moderate, width: '5.5px' },
       { label: '$2K - $3K', range: undefined, color: ROAD_DAMAGE_COLORS.heavy, width: '7px' },
       { label: '> $3K', range: undefined, color: ROAD_DAMAGE_COLORS.severe, width: '8.5px' },
+      { label: 'Loss unavailable', range: undefined, color: UNAVAILABLE_LOSS_COLOR, width: '4px' },
     ];
   }, [showRoads, legendSettings]);
 
@@ -311,7 +327,7 @@ export default function UnifiedMapLegend({
         pointer-events-auto
         max-h-[calc(100%-3.5rem)]
         overflow-y-auto overflow-x-visible overscroll-contain
-        ${isExpanded ? 'w-[clamp(240px,calc(100%-1rem),340px)]' : 'w-14'}
+        ${isExpanded ? 'w-[clamp(240px,calc(100%-1rem),340px)]' : 'w-44'}
       `}
       role="region"
       aria-label="Map legend"
@@ -338,6 +354,11 @@ export default function UnifiedMapLegend({
             {isExpanded && (
               <span className="text-xs font-bold text-white uppercase tracking-wider">Legend</span>
             )}
+            {!isExpanded && (
+              <span className="text-[11px] font-semibold text-slate-200">
+                {mode === 'loss' ? 'Damage (US$)' : 'Wind (km/h)'}
+              </span>
+            )}
           </div>
           {isExpanded ? (
             <ChevronDown
@@ -351,6 +372,30 @@ export default function UnifiedMapLegend({
             />
           )}
         </button>
+
+        {/* Collapsed: a colour key that reads without opening the legend */}
+        {!isExpanded && legendClasses.length > 0 && (
+          <div className="px-3 pb-2" data-testid="legend-compact-key">
+            <div className="flex h-2 overflow-hidden rounded-sm">
+              {legendClasses.map((item, index) => (
+                <div
+                  key={index}
+                  className="flex-1"
+                  style={{
+                    backgroundColor:
+                      typeof item.color === 'string' && item.color.startsWith('#')
+                        ? item.color
+                        : undefined,
+                  }}
+                />
+              ))}
+            </div>
+            <div className="mt-0.5 flex justify-between text-[10px] text-slate-400">
+              <span>Lower</span>
+              <span>Higher</span>
+            </div>
+          </div>
+        )}
 
         {/* Expanded content */}
         {isExpanded && (
@@ -401,7 +446,13 @@ export default function UnifiedMapLegend({
 
             {/* Legend Items - cleaner spacing */}
             <div className="px-2 py-2 space-y-1 max-h-[min(280px,calc(100vh-300px))] overflow-y-auto custom-scrollbar">
-              {legendClasses.map((item, index) => (
+              {[
+                ...legendClasses,
+                // An area with no usable loss figure is grey, never the lowest class
+                ...(mode === 'loss'
+                  ? [{ label: 'Loss unavailable', range: undefined, color: UNAVAILABLE_LOSS_COLOR }]
+                  : []),
+              ].map((item, index) => (
                 <div
                   key={index}
                   className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-white/5 transition-colors"

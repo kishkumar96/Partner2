@@ -1,7 +1,29 @@
+import { applyLayerTokens, FORECAST_DEFAULT_LAYERS } from '@/utils/overlayLayers';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchPartnerRiskInformationGeometry } from '@/utils/realDataLoader';
 import type { ForecastExposure } from '@/utils/forecastExposure';
 import type { CountryCode } from '@/types/thredds';
+import { forecastPeriod, forecastWindowLabel } from '@/utils/forecastPeriod';
+import {
+  releaseSteps,
+  selectAdvisoryReleases,
+  type AdvisoryReleases,
+  type ReleaseStep,
+} from '@/utils/advisoryReleases';
+import {
+  buildWindRadiiAt,
+  windRadiiSteps,
+  windRadiiStepLabel,
+  type WindRadiiPoint,
+  type WindRadiiShape,
+} from '@/utils/windRadiiOverlay';
+import {
+  buildTrackTimeLabels,
+  COUNTRY_TIME_ZONES,
+  timeZoneName,
+  type TimeZoneMode,
+  type TrackTimePoint,
+} from '@/utils/trackTimeLabels';
 
 export type ForecastOverlayId =
   | 'track'
@@ -9,14 +31,24 @@ export type ForecastOverlayId =
   | 'rings'
   | 'facilities'
   | 'floodplain'
-  | 'priority';
+  | 'priority'
+  | 'origins'
+  | 'releases'
+  | 'times'
+  | 'radii';
 
+/** Shown beside a layer that arrived but cannot be drawn (e.g. its coordinates are in metres) */
+function notDrawn(reason: string | undefined): string | undefined {
+  return reason ? `Not drawn: ${reason}.` : undefined;
+}
 export interface ForecastLayerOption {
   id: ForecastOverlayId;
   label: string;
   /** Short name for the collapsed summary, e.g. "Wind swaths" */
   short: string;
   available: boolean;
+  /** Shown but cannot be switched on, with `note` saying why */
+  disabled?: boolean;
   note?: string;
 }
 
@@ -32,6 +64,36 @@ export interface ForecastLayerControls {
   activeCount: number;
   /** e.g. "Wind swaths · Facilities", or "None shown" */
   summary: string;
+  /** Whether date and time labels are in UTC or the country's own time */
+  /** The storm's advisories, oldest first, for the release scrubber (empty with fewer than two) */
+  releaseSteps: ReleaseStep[];
+  /** The wind-radii time control: which advisory point's rings are drawn, and how */
+  windRadii: {
+    /** One label per point with radii, oldest first; empty when the advisory gave none */
+    steps: string[];
+    step: number;
+    setStep: (step: number) => void;
+    shape: WindRadiiShape;
+    setShape: (shape: WindRadiiShape) => void;
+  };
+  timeZoneMode: TimeZoneMode;
+  setTimeZoneMode: (mode: TimeZoneMode) => void;
+  /** "UTC" or e.g. "UTC+13", for the switch and legend */
+  timeZoneName: string;
+  /** What period the wind shading covers, e.g. "18 Nov 18:00 – 24 Nov 00:00 UTC"; null without a timed track */
+  period: string | null;
+  /** The same span in UTC with years, for exports ("18 Nov 2026 18:00 UTC – 24 Nov 2026 00:00 UTC"); null without a timed track */
+  windowUtc: string | null;
+}
+
+/** What the advisory and time-label overlays are drawn from. */
+export interface ForecastLayerExtras {
+  /** The start of every advisory of the country's storms */
+  advisoryReleases: AdvisoryReleases | null;
+  /** The advisory on screen (its start point is highlighted) */
+  activeRunId: string | null;
+  /** The shown run's track points, with times */
+  trackPoints: Array<TrackTimePoint & Partial<WindRadiiPoint>> | null;
 }
 
 const DEFAULT_SHOWN: Record<ForecastOverlayId, boolean> = {
@@ -41,7 +103,22 @@ const DEFAULT_SHOWN: Record<ForecastOverlayId, boolean> = {
   facilities: true,
   floodplain: false,
   priority: false,
+  // The comparison and detail layers start off: the first screen is the selected track and its wind
+  // swaths, and the rest are one switch away under Map Controls
+  origins: false,
+  releases: false,
+  times: false,
+  radii: false,
 };
+
+/** Which overlays start on: the page's defaults, changed by what a shared link asked for */
+function shownFrom(linked: readonly string[] | undefined): Record<ForecastOverlayId, boolean> {
+  if (!linked) return DEFAULT_SHOWN;
+  const on = applyLayerTokens(FORECAST_DEFAULT_LAYERS, linked);
+  return Object.fromEntries(
+    (Object.keys(DEFAULT_SHOWN) as ForecastOverlayId[]).map(id => [id, on.has(id)])
+  ) as Record<ForecastOverlayId, boolean>;
+}
 
 /**
  * The state behind a Rapid Exposure Forecast's map overlays, shared by the
@@ -52,23 +129,78 @@ export function useForecastLayers(
   exposure: ForecastExposure | null,
   countryCode: CountryCode,
   /** The areas with their operational priority, for the outline layer */
-  priorityFeatures: GeoJSON.FeatureCollection | null = null
+  priorityFeatures: GeoJSON.FeatureCollection | null = null,
+  extras: ForecastLayerExtras | null = null,
+  /** Overlay changes a shared link asked for (see applyLayerTokens), kept until the first forecast has loaded */
+  linkedLayers: readonly string[] | undefined = undefined
 ): ForecastLayerControls | null {
   const layers = exposure?.layers ?? null;
   const floodplainRowId = layers?.floodplainRowId ?? null;
-  const [shown, setShown] = useState(DEFAULT_SHOWN);
+  // A shared link's overlays: the start of the first forecast, before it is replaced by the page's defaults
+  const linkedLayersRef = useRef(linkedLayers);
+  const startShown = useCallback(() => shownFrom(linkedLayersRef.current), []);
+  const [shown, setShown] = useState(() => shownFrom(linkedLayers));
   const [floodplain, setFloodplain] = useState<GeoJSON.FeatureCollection | null>(null);
   const [floodplainState, setFloodplainState] = useState<'idle' | 'loading' | 'failed'>('idle');
   const floodplainRequested = useRef(false);
+  const [timeZoneMode, setTimeZoneMode] = useState<TimeZoneMode>('utc');
+
+  const releases = useMemo(
+    () => selectAdvisoryReleases(extras?.advisoryReleases ?? null, extras?.activeRunId ?? null),
+    [extras?.advisoryReleases, extras?.activeRunId]
+  );
+  const timeLabels = useMemo(
+    () => buildTrackTimeLabels(extras?.trackPoints, { mode: timeZoneMode, countryCode }),
+    [extras?.trackPoints, timeZoneMode, countryCode]
+  );
+  const radiiPoints = useMemo(
+    () => windRadiiSteps(extras?.trackPoints as WindRadiiPoint[] | null | undefined),
+    [extras?.trackPoints]
+  );
+  const [radiiStep, setRadiiStep] = useState(0);
+  const [radiiShape, setRadiiShape] = useState<WindRadiiShape>('sector');
+  const radiiIndex = Math.min(radiiStep, Math.max(0, radiiPoints.length - 1));
+  const windRadii = useMemo(
+    () => buildWindRadiiAt(radiiPoints[radiiIndex], radiiShape),
+    [radiiPoints, radiiIndex, radiiShape]
+  );
+  const zoneName = useMemo(
+    () => timeZoneName(timeZoneMode, countryCode),
+    [timeZoneMode, countryCode]
+  );
+  const period = useMemo(
+    () => forecastPeriod(extras?.trackPoints, timeZoneMode, countryCode)?.label ?? null,
+    [extras?.trackPoints, timeZoneMode, countryCode]
+  );
+
+  const windowUtc = useMemo(
+    () => forecastWindowLabel(forecastPeriod(extras?.trackPoints, 'utc', countryCode)),
+    [extras?.trackPoints, countryCode]
+  );
+
+  const radiiLabels = useMemo(
+    () =>
+      radiiPoints.map(point =>
+        windRadiiStepLabel(
+          point.time,
+          timeZoneMode === 'local' ? COUNTRY_TIME_ZONES[countryCode] : null,
+          zoneName
+        )
+      ),
+    [radiiPoints, timeZoneMode, countryCode, zoneName]
+  );
 
   // A different forecast starts from its defaults and must not keep the
   // previous forecast's multi-megabyte floodplain geometry.
   useEffect(() => {
     floodplainRequested.current = false;
-    setShown(DEFAULT_SHOWN);
+    setShown(startShown());
+    // Once a forecast with its floodplain row has loaded the link has been applied; later forecasts start plain
+    if (floodplainRowId) linkedLayersRef.current = undefined;
+    setRadiiStep(0);
     setFloodplain(null);
     setFloodplainState('idle');
-  }, [countryCode, floodplainRowId]);
+  }, [countryCode, floodplainRowId, startShown]);
 
   useEffect(() => {
     if (!shown.floodplain || floodplainRequested.current || !floodplainRowId) return;
@@ -85,10 +217,10 @@ export function useForecastLayers(
     return () => controller.abort();
   }, [shown.floodplain, floodplainRowId, countryCode]);
 
-  const toggle = useCallback(
-    (id: ForecastOverlayId) => setShown(current => ({ ...current, [id]: !current[id] })),
-    []
-  );
+  const toggle = useCallback((id: ForecastOverlayId) => {
+    linkedLayersRef.current = undefined;
+    setShown(current => ({ ...current, [id]: !current[id] }));
+  }, []);
 
   return useMemo(() => {
     if (!exposure || !layers) return null;
@@ -104,15 +236,17 @@ export function useForecastLayers(
         short: 'Track',
         available: !!layers.cycloneTrack,
         note:
-          layers.cycloneTrackSource === 'run'
+          notDrawn(layers.unreadable?.forecastCycloneTrack) ??
+          (layers.cycloneTrackSource === 'run'
             ? 'The exact track used for this forecast run'
-            : 'The forecast track linked to this event (the run kept no copy of its own)',
+            : 'The forecast track linked to this event (the run kept no copy of its own)'),
       },
       {
         id: 'swaths',
-        label: 'Forecast wind swaths',
+        label: 'Peak winds over the forecast window (swaths)',
         short: 'Wind swaths',
         available: !!layers.windSwaths,
+        note: notDrawn(layers.unreadable?.forecastWindSwaths),
       },
       {
         id: 'facilities',
@@ -147,11 +281,46 @@ export function useForecastLayers(
         label: 'Distance from track (25 km rings)',
         short: 'Distance rings',
         available: !!layers.trackDistance,
+        note: notDrawn(layers.unreadable?.forecastTrackDistance),
       },
     ];
+    all.push(
+      {
+        id: 'origins',
+        label: 'Start of each advisory',
+        short: 'Advisory starts',
+        available: !!releases,
+        note: 'Where the storm was when each advisory was issued. Click one to open it.',
+      },
+      {
+        id: 'releases',
+        label: 'Earlier forecast tracks',
+        short: 'Earlier tracks',
+        available: !!releases && releases.tracks.features.length > 0,
+        note: 'Each earlier advisory’s whole track, fainter the older it is.',
+      },
+      {
+        id: 'times',
+        label: 'Dates and times along the track',
+        short: 'Track times',
+        available: !!timeLabels,
+        note: 'Hour labels every 6 hours, and a marker at each midnight where the date changes.',
+      },
+      {
+        id: 'radii',
+        label: 'Wind extent at the selected time (radii by quadrant)',
+        short: 'Wind radii',
+        available: !!extras?.trackPoints?.length,
+        disabled: radiiPoints.length === 0,
+        note:
+          radiiPoints.length === 0
+            ? 'This advisory gave no wind radii, so there is nothing to draw.'
+            : 'How far gale (34 kt), storm (48 kt) and hurricane (64 kt) winds reach in each quadrant, at the time chosen below. Each is the farthest reach within its quadrant.',
+      }
+    );
     const options = all.filter(option => option.available);
     if (options.length === 0) return null;
-    const active = options.filter(option => shown[option.id]);
+    const active = options.filter(option => shown[option.id] && !option.disabled);
     return {
       shown,
       toggle,
@@ -163,10 +332,47 @@ export function useForecastLayers(
         facilities: layers.facilities,
         floodplain,
         priority: priorityFeatures,
+        origins: releases?.origins ?? null,
+        releases: releases && releases.tracks.features.length > 0 ? releases.tracks : null,
+        times: timeLabels,
+        radii: windRadii,
       },
       floodplainState,
       activeCount: active.length,
       summary: active.length > 0 ? active.map(option => option.short).join(' · ') : 'None shown',
+      releaseSteps: releaseSteps(releases),
+      windRadii: {
+        steps: radiiLabels,
+        step: radiiIndex,
+        setStep: setRadiiStep,
+        shape: radiiShape,
+        setShape: setRadiiShape,
+      },
+      timeZoneMode,
+      setTimeZoneMode,
+      timeZoneName: zoneName,
+      period,
+      windowUtc,
     };
-  }, [exposure, layers, shown, toggle, floodplain, floodplainState, priorityFeatures]);
+  }, [
+    exposure,
+    layers,
+    shown,
+    toggle,
+    floodplain,
+    floodplainState,
+    priorityFeatures,
+    releases,
+    timeLabels,
+    windRadii,
+    radiiPoints,
+    radiiLabels,
+    radiiIndex,
+    radiiShape,
+    extras?.trackPoints,
+    period,
+    windowUtc,
+    timeZoneMode,
+    zoneName,
+  ]);
 }

@@ -54,6 +54,11 @@ export default function ForecastSetupPanel({
                   Each advisory is a separate model run. Choosing one changes every figure and the
                   map.
                 </p>
+                <p className="text-[10px] text-slate-400" data-testid="advisory-list-scope">
+                  An advisory is listed here only when the model found results for this country, so
+                  a country the storm has not reached yet, or has passed, lists fewer advisories
+                  than a neighbour. A gap is not a missing forecast.
+                </p>
                 <ForecastRunSelector
                   runs={runs}
                   activeRunId={activeRunId}
@@ -79,7 +84,7 @@ export default function ForecastSetupPanel({
               <Layers className="w-3.5 h-3.5 text-sky-300 flex-shrink-0" aria-hidden="true" />
               Forecast layers
               <span className="ml-auto text-[10px] font-normal text-slate-400">
-                track, wind swaths, distance
+                choose what is drawn
               </span>
             </button>
           </div>

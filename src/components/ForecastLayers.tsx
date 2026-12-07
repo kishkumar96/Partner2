@@ -1,19 +1,30 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import maplibregl, { Map as MapLibreMap } from 'maplibre-gl';
 import { ChevronDown, ChevronUp, Layers as LayersIcon } from 'lucide-react';
 import { getBeforeLayerId } from '@/utils/layerOrder';
 import { MAP_DANGER_NAMES, WIND_DANGER_ORDER, windDangerColor } from '@/utils/forecastExposure';
-import { RADIUS_OF_MAX_WINDS } from '@/utils/windScale';
 import {
+  RADIUS_OF_MAX_WINDS,
+  WIND_CATEGORIES,
+  parseWindBand,
+  windBandShortLabel,
+} from '@/utils/windScale';
+import {
+  FACILITY_CLUTTER_COUNT,
   FACILITY_COLORS,
+  FACILITY_MIN_ZOOM,
   FLOODPLAIN_COLOR,
   PRIORITY_COLORS,
+  ORIGIN_COLORS,
   TRACK_COLOR,
+  WIND_RADIUS_COLORS,
 } from '@/utils/forecastColors';
 import type { ForecastLayerControls } from '@/utils/useForecastLayers';
 import { formatCount } from '@/utils/formatters';
+import ReleaseScrubber from '@/components/ReleaseScrubber';
+import { unwrapAntimeridian } from '@/utils/antimeridian';
 
 /**
  * Map overlays for a Rapid Exposure Forecast: forecast wind swaths, distance
@@ -22,7 +33,17 @@ import { formatCount } from '@/utils/formatters';
  * in Map Controls (see ForecastLayersSection and useForecastLayers).
  */
 
-type OverlayId = 'track' | 'swaths' | 'rings' | 'facilities' | 'floodplain' | 'priority';
+type OverlayId =
+  | 'track'
+  | 'swaths'
+  | 'rings'
+  | 'facilities'
+  | 'floodplain'
+  | 'priority'
+  | 'origins'
+  | 'releases'
+  | 'times'
+  | 'radii';
 
 const SOURCES: Record<OverlayId, string> = {
   track: 'forecast-cyclone-track',
@@ -31,6 +52,10 @@ const SOURCES: Record<OverlayId, string> = {
   facilities: 'forecast-facilities',
   floodplain: 'forecast-floodplain',
   priority: 'forecast-priority',
+  origins: 'forecast-advisory-origins',
+  releases: 'forecast-advisory-tracks',
+  times: 'forecast-track-times',
+  radii: 'forecast-wind-radii',
 };
 
 function escapeHtml(value: unknown): string {
@@ -76,15 +101,31 @@ const dangerLineColor = [
   windDangerColor(null),
 ] as unknown as maplibregl.ExpressionSpecification;
 
+interface OverlayActions {
+  /** Switch the dashboard to another advisory of the storm */
+  selectAdvisory?: (runId: string) => void;
+}
+
+// The basemap's glyph set (see DamagedBuildingsLayer); text only shows if the style has glyphs
+const LABEL_FONT = ['Open Sans Bold', 'Arial Unicode MS Bold'];
+const LABEL_PAINT = {
+  'text-color': '#1e1b4b',
+  'text-halo-color': '#ffffff',
+  'text-halo-width': 1.6,
+};
+
 function addOverlay(
   map: MapLibreMap,
   id: OverlayId,
   data: GeoJSON.FeatureCollection,
-  onClick: (layerId: string, handler: (e: maplibregl.MapLayerMouseEvent) => void) => void
+  onClick: (layerId: string, handler: (e: maplibregl.MapLayerMouseEvent) => void) => void,
+  actions: OverlayActions = {}
 ) {
   const source = SOURCES[id];
   if (map.getSource(source)) return;
-  map.addSource(source, { type: 'geojson', data });
+  // The API keeps longitudes in ±180, so a storm near the dateline would otherwise be
+  // drawn with straight lines across the whole map
+  map.addSource(source, { type: 'geojson', data: unwrapAntimeridian(data) });
 
   if (id === 'track') {
     // A white casing under a dark line, so the track reads on light and dark basemaps
@@ -111,6 +152,28 @@ function addOverlay(
   }
 
   if (id === 'swaths') {
+    // A faint tint under the area shading, so a zone reads as an area and the islands stay clear.
+    // "Possible" zones are fainter and thinner than forecast ones; the uncertainty cone has no tint.
+    const danger = ['coalesce', ['get', 'Danger'], ''];
+    const possible = ['in', 'Possible', danger];
+    map.addLayer(
+      {
+        id: 'forecast-wind-swaths-fill',
+        type: 'fill',
+        source,
+        filter: ['!', ['in', 'Uncertainty', danger]] as unknown as maplibregl.FilterSpecification,
+        paint: {
+          'fill-color': dangerLineColor,
+          'fill-opacity': [
+            'case',
+            possible,
+            0.05,
+            0.13,
+          ] as unknown as maplibregl.ExpressionSpecification,
+        },
+      },
+      getBeforeLayerId(map, 'forecast-wind-swaths-line')
+    );
     map.addLayer(
       {
         id: 'forecast-wind-swaths-line',
@@ -118,7 +181,12 @@ function addOverlay(
         source,
         paint: {
           'line-color': dangerLineColor,
-          'line-width': 2.5,
+          'line-width': [
+            'case',
+            ['in', 'Possible', ['coalesce', ['get', 'Danger'], '']],
+            1,
+            2,
+          ] as unknown as maplibregl.ExpressionSpecification,
           'line-opacity': 0.9,
         },
       },
@@ -189,6 +257,214 @@ function addOverlay(
     });
   }
 
+  if (id === 'releases') {
+    map.addLayer(
+      {
+        id: 'forecast-advisory-tracks',
+        type: 'line',
+        source,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': ORIGIN_COLORS.other,
+          'line-width': 2,
+          'line-dasharray': [2, 2],
+          // The newest earlier advisory reads clearest; the oldest fade towards the basemap
+          'line-opacity': [
+            'interpolate',
+            ['linear'],
+            ['coalesce', ['get', 'age'], 1],
+            0,
+            0.8,
+            6,
+            0.2,
+          ],
+        } as maplibregl.LineLayerSpecification['paint'],
+      },
+      getBeforeLayerId(map, 'forecast-advisory-tracks')
+    );
+  }
+
+  if (id === 'radii') {
+    const kindColor = [
+      'match',
+      ['get', 'kind'],
+      'hurricane',
+      WIND_RADIUS_COLORS.hurricane,
+      'storm',
+      WIND_RADIUS_COLORS.storm,
+      WIND_RADIUS_COLORS.gale,
+    ] as unknown as maplibregl.ExpressionSpecification;
+    map.addLayer(
+      {
+        id: 'forecast-wind-radii-fill',
+        type: 'fill',
+        source,
+        paint: {
+          'fill-color': kindColor,
+          'fill-opacity': 0.12,
+        },
+      },
+      getBeforeLayerId(map, 'forecast-wind-radii-fill')
+    );
+    map.addLayer(
+      {
+        id: 'forecast-wind-radii-line',
+        type: 'line',
+        source,
+        paint: { 'line-color': kindColor, 'line-width': 1.5, 'line-opacity': 0.85 },
+      },
+      getBeforeLayerId(map, 'forecast-wind-radii-line')
+    );
+    onClick('forecast-wind-radii-fill', e => {
+      // Every threshold's rings overlap here, so list all of them, not just the top one
+      const hits = map.queryRenderedFeatures(e.point, { layers: ['forecast-wind-radii-fill'] });
+      const rings = hits.length > 0 ? hits : (e.features ?? []);
+      const order = ['hurricane', 'storm', 'gale'];
+      const rows = [...rings]
+        .sort(
+          (a, b) =>
+            order.indexOf(String(a.properties?.kind)) - order.indexOf(String(b.properties?.kind))
+        )
+        .map((feature): [string, string] => {
+          const p = (feature.properties ?? {}) as Record<string, unknown>;
+          const nm = (value: unknown) => count(value);
+          const widest = Math.max(...[p.ne, p.se, p.sw, p.nw].map(value => Number(value) || 0));
+          return [
+            String(p.threshold ?? ''),
+            `NE ${nm(p.ne)} · SE ${nm(p.se)} · SW ${nm(p.sw)} · NW ${nm(p.nw)} nm (up to ${count(widest * 1.852)} km)`,
+          ];
+        });
+      const at = String(rings[0]?.properties?.at ?? '');
+      new maplibregl.Popup({ maxWidth: '280px' })
+        .setLngLat(e.lngLat)
+        .setHTML(
+          popupHtml(
+            'Wind reach by quadrant',
+            [['Forecast time', `${at.replace('T', ' ').slice(0, 16)}Z`], ...rows],
+            null
+          )
+        )
+        .addTo(map);
+    });
+  }
+
+  if (id === 'times') {
+    const isDay = ['==', ['get', 'kind'], 'day'] as unknown as maplibregl.ExpressionSpecification;
+    map.addLayer(
+      {
+        id: 'forecast-track-times-dot',
+        type: 'circle',
+        source,
+        paint: {
+          'circle-radius': ['case', isDay, 5.5, 3],
+          'circle-color': ['case', isDay, ORIGIN_COLORS.day, TRACK_COLOR],
+          'circle-stroke-color': '#ffffff',
+          'circle-stroke-width': 1.5,
+        } as maplibregl.CircleLayerSpecification['paint'],
+      },
+      getBeforeLayerId(map, 'forecast-track-times-dot')
+    );
+    map.addLayer(
+      {
+        id: 'forecast-track-times-label',
+        type: 'symbol',
+        source,
+        layout: {
+          'text-field': ['get', 'label'],
+          'text-font': LABEL_FONT,
+          'text-size': ['case', isDay, 12, 10],
+          'text-anchor': 'top',
+          'text-offset': [0, 0.8],
+          // A day marker outranks an hour label when they collide
+          'symbol-sort-key': ['get', 'sortKey'],
+          'text-optional': true,
+        } as maplibregl.SymbolLayerSpecification['layout'],
+        paint: LABEL_PAINT,
+      },
+      getBeforeLayerId(map, 'forecast-track-times-label')
+    );
+  }
+
+  if (id === 'origins') {
+    const selected = [
+      '==',
+      ['get', 'selected'],
+      true,
+    ] as unknown as maplibregl.ExpressionSpecification;
+    const latest = [
+      '==',
+      ['get', 'isLatest'],
+      true,
+    ] as unknown as maplibregl.ExpressionSpecification;
+    map.addLayer(
+      {
+        id: 'forecast-advisory-origins',
+        type: 'circle',
+        source,
+        paint: {
+          'circle-radius': ['case', selected, 8, latest, 6.5, 5],
+          'circle-color': ['case', selected, ORIGIN_COLORS.selected, ORIGIN_COLORS.other],
+          'circle-opacity': ['case', selected, 1, 0.75],
+          'circle-stroke-color': ['case', latest, TRACK_COLOR, '#ffffff'],
+          'circle-stroke-width': ['case', selected, 2.5, latest, 2.5, 1.5],
+        } as maplibregl.CircleLayerSpecification['paint'],
+      },
+      getBeforeLayerId(map, 'forecast-advisory-origins')
+    );
+    map.addLayer(
+      {
+        id: 'forecast-advisory-origins-label',
+        type: 'symbol',
+        source,
+        layout: {
+          'text-field': ['get', 'label'],
+          'text-font': LABEL_FONT,
+          'text-size': 10,
+          'text-anchor': 'bottom',
+          'text-offset': [0, -0.9],
+          // The advisory on screen and the latest keep their label when others collide
+          'symbol-sort-key': ['case', selected, 0, latest, 1, 2],
+          'text-optional': true,
+        } as maplibregl.SymbolLayerSpecification['layout'],
+        paint: LABEL_PAINT,
+      },
+      getBeforeLayerId(map, 'forecast-advisory-origins-label')
+    );
+    onClick('forecast-advisory-origins', e => {
+      const props = (e.features?.[0]?.properties ?? {}) as Record<string, unknown>;
+      const runId = String(props.runId ?? '');
+      const isSelected = props.selected === true || props.selected === 'true';
+      const popup = new maplibregl.Popup({ maxWidth: '280px' })
+        .setLngLat(e.lngLat)
+        .setHTML(
+          popupHtml(
+            `Advisory issued ${String(props.label ?? '')}`,
+            [
+              ['Storm', String(props.storm ?? '')],
+              ['Position at', props.positionLabel ? String(props.positionLabel) : 'not recorded'],
+              ['Wind there', props.windKt ? `${props.windKt} kt` : 'not recorded'],
+              [
+                'Status',
+                props.isLatest === true || props.isLatest === 'true' ? 'Latest' : 'Earlier',
+              ],
+            ],
+            null
+          ) +
+            (isSelected
+              ? '<p style="margin:0;padding:0 12px 12px;font-size:11px;color:#94a3b8;">Showing this advisory now</p>'
+              : `<div style="padding:0 12px 12px;"><button type="button" data-advisory="${escapeHtml(runId)}" style="cursor:pointer;border:1px solid #38bdf8;background:#0c4a6e;color:#e0f2fe;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:600;">View this advisory</button></div>`)
+        )
+        .addTo(map);
+      popup
+        .getElement()
+        ?.querySelector('[data-advisory]')
+        ?.addEventListener('click', () => {
+          actions.selectAdvisory?.(runId);
+          popup.remove();
+        });
+    });
+  }
+
   if (id === 'rings') {
     map.addLayer(
       {
@@ -249,6 +525,7 @@ function addOverlay(
         id: 'forecast-facilities',
         type: 'circle',
         source,
+        minzoom: data.features.length > FACILITY_CLUTTER_COUNT ? FACILITY_MIN_ZOOM : 0,
         paint: {
           'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 3, 10, 6],
           'circle-color': [
@@ -303,11 +580,15 @@ function addOverlay(
 function removeOverlay(map: MapLibreMap, id: OverlayId) {
   const layers: Record<OverlayId, string[]> = {
     track: ['forecast-cyclone-track-line', 'forecast-cyclone-track-casing'],
-    swaths: ['forecast-wind-swaths-line'],
+    swaths: ['forecast-wind-swaths-line', 'forecast-wind-swaths-fill'],
     rings: ['forecast-track-distance-line'],
     facilities: ['forecast-facilities'],
     floodplain: ['forecast-floodplain-line', 'forecast-floodplain-fill'],
     priority: ['forecast-priority-line', 'forecast-priority-casing', 'forecast-priority-hit'],
+    origins: ['forecast-advisory-origins-label', 'forecast-advisory-origins'],
+    releases: ['forecast-advisory-tracks'],
+    times: ['forecast-track-times-label', 'forecast-track-times-dot'],
+    radii: ['forecast-wind-radii-line', 'forecast-wind-radii-fill'],
   };
   try {
     for (const layer of layers[id]) if (map.getLayer(layer)) map.removeLayer(layer);
@@ -327,18 +608,45 @@ export default function ForecastLayers({
   controls,
   onOpenControls,
   hiddenOverlays = [],
+  onSelectAdvisory,
+  status,
 }: {
   map: MapLibreMap | null;
   controls: ForecastLayerControls;
+  /** Which advisory is drawn and how far to rely on it, from `mapStatusLine`; kept on the map */
+  status?: string | null;
   onOpenControls: () => void;
   /** Overlays left undrawn for now without changing the user's switches, e.g. the static
    * track while the cyclone animation draws the same track */
   hiddenOverlays?: OverlayId[];
+  /** Called when someone chooses "View this advisory" on an advisory's start point */
+  onSelectAdvisory?: (runId: string) => void;
 }) {
+  // A ref, so a new callback each render doesn't tear the overlays down and redraw them
+  const selectAdvisoryRef = useRef(onSelectAdvisory);
+  useEffect(() => {
+    selectAdvisoryRef.current = onSelectAdvisory;
+  }, [onSelectAdvisory]);
+  const actions = useMemo<OverlayActions>(
+    () => ({ selectAdvisory: runId => selectAdvisoryRef.current?.(runId) }),
+    []
+  );
   const { shown, data } = controls;
+  const [belowFacilityZoom, setBelowFacilityZoom] = useState(false);
+  useEffect(() => {
+    if (!map) return;
+    const update = () => setBelowFacilityZoom(map.getZoom() < FACILITY_MIN_ZOOM);
+    update();
+    map.on('zoomend', update);
+    return () => {
+      map.off('zoomend', update);
+    };
+  }, [map]);
   // Drawn on the map: switched on AND this run has the data (a switch can be on for
   // a layer the run lacks, e.g. the REF input track)
-  const available = new Set(controls.options.map(option => option.id));
+  const available = new Set(
+    controls.options.filter(option => !option.disabled).map(option => option.id)
+  );
   const active = Object.fromEntries(
     (Object.keys(SOURCES) as OverlayId[]).map(id => [id, shown[id] && available.has(id)])
   ) as Record<OverlayId, boolean>;
@@ -346,7 +654,7 @@ export default function ForecastLayers({
     ? (Object.keys(SOURCES) as OverlayId[]).map(id => {
         const collection = data[id];
         return shown[id] && !hiddenOverlays.includes(id) && collection ? (
-          <Overlay key={id} map={map} id={id} data={collection} />
+          <Overlay key={id} map={map} id={id} data={collection} actions={actions} />
         ) : null;
       })
     : null;
@@ -363,13 +671,51 @@ export default function ForecastLayers({
         <LayersIcon className="h-3.5 w-3.5" aria-hidden="true" />
         Layers · {controls.activeCount}
       </button>
-      <ForecastLegend active={active} />
+      {controls.releaseSteps?.length >= 2 && (
+        <ReleaseScrubber steps={controls.releaseSteps} onSelect={onSelectAdvisory} />
+      )}
+      <ForecastLegend
+        active={active}
+        timeZone={controls.timeZoneName}
+        period={controls.period}
+        status={status}
+        facilitiesNeedZoom={
+          active.facilities &&
+          (data.facilities?.features.length ?? 0) > FACILITY_CLUTTER_COUNT &&
+          belowFacilityZoom
+        }
+      />
     </>
   );
 }
 
+/** " 63–88 km/h" for the bands that are a wind category; nothing for the rest (core ring, uncertainty). */
+function bandRange(band: string): string {
+  const parsed = parseWindBand(band);
+  if (!parsed || parsed.possible) return '';
+  const { minKmph, maxKmph } = WIND_CATEGORIES[parsed.kind];
+  return maxKmph == null ? ` ${minKmph}+` : ` ${minKmph}–${maxKmph}`;
+}
+
 /** What everything drawn on the forecast map means. */
-export function ForecastLegend({ active }: { active: Record<OverlayId, boolean> }) {
+export function ForecastLegend({
+  active,
+  timeZone,
+  period,
+  status,
+  facilitiesNeedZoom = false,
+}: {
+  /** Facilities are switched on but too many to draw at this scale */
+  facilitiesNeedZoom?: boolean;
+  /** Which advisory this is, e.g. "Latest received advisory · issued ... · priorities unverified" */
+  status?: string | null;
+  active: Partial<Record<OverlayId, boolean>>;
+  /** Name of the zone the time labels use, e.g. "UTC" */
+  timeZone?: string;
+  /** The period the wind shading covers, e.g. "18 Nov 18:00 – 24 Nov 00:00 UTC". Shown even while the
+   * legend is collapsed: the shading means nothing without the time it is for. */
+  period?: string | null;
+}) {
   // Collapsed to start with: open, it covers the islands the forecast is about
   const [open, setOpen] = useState(false);
 
@@ -380,7 +726,7 @@ export function ForecastLegend({ active }: { active: Record<OverlayId, boolean> 
     <div
       role="region"
       aria-label="Forecast legend"
-      className="absolute bottom-10 left-2 z-[5] w-[19rem] max-w-[calc(100%-1rem)] max-h-[calc(100%-3.5rem)] overflow-y-auto rounded-lg border border-slate-700/70 bg-slate-900/90 text-[10px] text-slate-200 shadow-lg backdrop-blur"
+      className="absolute bottom-10 left-2 z-[5] w-[19rem] max-w-[calc(100%-1rem)] max-h-[min(55%,24rem)] overflow-y-auto rounded-lg border border-slate-700/70 bg-slate-900/90 text-[10px] text-slate-200 shadow-lg backdrop-blur"
     >
       <button
         type="button"
@@ -391,11 +737,30 @@ export function ForecastLegend({ active }: { active: Record<OverlayId, boolean> 
         Forecast legend
         {open ? <ChevronDown className="h-3 w-3" /> : <ChevronUp className="h-3 w-3" />}
       </button>
+      {status && (
+        <p
+          className="px-2.5 pb-1 text-[10px] font-semibold leading-snug text-amber-100"
+          data-testid="map-advisory-status"
+        >
+          {status}
+        </p>
+      )}
+      {period && (
+        <p className="px-2.5 pb-1.5 text-[10px] leading-snug text-slate-300">
+          Peak forecast winds over {period}
+        </p>
+      )}
+      {facilitiesNeedZoom && (
+        <p className="px-2.5 pb-1.5 text-[10px] font-semibold leading-snug text-sky-200">
+          Zoom in to see facilities
+        </p>
+      )}
       {open && (
         <div className="space-y-2 border-t border-slate-700/60 px-2.5 py-1.5">
           <div>
             <p className="mb-0.5 text-slate-400">
-              Strongest forecast wind (area shading{active.swaths ? ' and swath outlines' : ''})
+              Strongest forecast wind, km/h (area shading
+              {active.swaths ? ' and swath outlines' : ''})
             </p>
             <ul className="grid grid-cols-2 gap-x-2 gap-y-0.5">
               {bands.map(band => (
@@ -407,7 +772,8 @@ export function ForecastLegend({ active }: { active: Record<OverlayId, boolean> 
                   />
                   {/* "Winds" is implied by the heading; the full name stays as the tooltip */}
                   <span className="truncate" title={band}>
-                    {band.replace(/ Winds$/, '')}
+                    {windBandShortLabel(band)}
+                    {bandRange(band)}
                   </span>
                 </li>
               ))}
@@ -423,13 +789,22 @@ export function ForecastLegend({ active }: { active: Record<OverlayId, boolean> 
               </p>
             )}
           </div>
-          {(active.facilities ||
+          {active.facilities && facilitiesNeedZoom && (
+            <p className="text-sky-200">
+              Facilities are hidden at this scale: zoom in to see them.
+            </p>
+          )}
+          {((active.facilities && !facilitiesNeedZoom) ||
             active.floodplain ||
             active.rings ||
             active.track ||
-            active.priority) && (
+            active.priority ||
+            active.origins ||
+            active.releases ||
+            active.radii ||
+            active.times) && (
             <ul className="space-y-1">
-              {active.facilities && (
+              {active.facilities && !facilitiesNeedZoom && (
                 <li>
                   <div className="flex flex-wrap gap-x-2.5 gap-y-0.5">
                     {Object.entries(FACILITY_COLORS).map(([asset, color]) => (
@@ -489,6 +864,85 @@ export function ForecastLegend({ active }: { active: Record<OverlayId, boolean> 
                   Distance from track (25 km rings)
                 </li>
               )}
+              {active.origins && (
+                <li className="space-y-0.5">
+                  <span className="flex items-center gap-1.5">
+                    <span
+                      className="h-2.5 w-2.5 flex-shrink-0 rounded-full border-2 border-white"
+                      style={{ backgroundColor: ORIGIN_COLORS.selected }}
+                      aria-hidden="true"
+                    />
+                    Start of the advisory on screen
+                  </span>
+                  <span className="flex items-center gap-1.5 text-slate-300">
+                    <span
+                      className="h-2 w-2 flex-shrink-0 rounded-full border border-white"
+                      style={{ backgroundColor: ORIGIN_COLORS.other }}
+                      aria-hidden="true"
+                    />
+                    Start of the storm&apos;s other advisories (outlined: the latest)
+                  </span>
+                </li>
+              )}
+              {active.releases && (
+                <li className="flex items-center gap-1.5">
+                  <span
+                    className="w-3 flex-shrink-0 border-t-2 border-dashed"
+                    style={{ borderColor: ORIGIN_COLORS.other }}
+                    aria-hidden="true"
+                  />
+                  Earlier advisories&apos; tracks (fainter when older)
+                </li>
+              )}
+              {active.radii && (
+                <li className="space-y-0.5">
+                  <span className="block text-slate-400">
+                    Wind extent at the selected time (not the peak above)
+                  </span>
+                  {(
+                    [
+                      ['gale', 'Gale (34 kt) reach'],
+                      ['storm', 'Storm (48 kt) reach'],
+                      ['hurricane', 'Hurricane (64 kt) reach'],
+                    ] as const
+                  ).map(([kind, text]) => (
+                    <span key={kind} className="flex items-center gap-1.5">
+                      <span
+                        className="h-2 w-3 flex-shrink-0 rounded-sm border"
+                        style={{
+                          borderColor: WIND_RADIUS_COLORS[kind],
+                          backgroundColor: `${WIND_RADIUS_COLORS[kind]}33`,
+                        }}
+                        aria-hidden="true"
+                      />
+                      {text}
+                    </span>
+                  ))}
+                  <span className="block text-slate-400">
+                    Farthest reach within each quadrant, at the time chosen in Map Controls.
+                  </span>
+                </li>
+              )}
+              {active.times && (
+                <li className="space-y-0.5">
+                  <span className="flex items-center gap-1.5">
+                    <span
+                      className="h-2.5 w-2.5 flex-shrink-0 rounded-full border-2 border-white"
+                      style={{ backgroundColor: ORIGIN_COLORS.day }}
+                      aria-hidden="true"
+                    />
+                    Day changes at midnight{timeZone ? ` (${timeZone})` : ''}
+                  </span>
+                  <span className="flex items-center gap-1.5 text-slate-300">
+                    <span
+                      className="h-1.5 w-1.5 flex-shrink-0 rounded-full border border-white"
+                      style={{ backgroundColor: TRACK_COLOR }}
+                      aria-hidden="true"
+                    />
+                    Forecast time every 6 hours
+                  </span>
+                </li>
+              )}
               {active.track && (
                 <li className="flex items-center gap-1.5">
                   <span
@@ -496,7 +950,7 @@ export function ForecastLegend({ active }: { active: Record<OverlayId, boolean> 
                     style={{ backgroundColor: TRACK_COLOR }}
                     aria-hidden="true"
                   />
-                  Forecast track
+                  Selected advisory&apos;s forecast track
                 </li>
               )}
             </ul>
@@ -512,10 +966,12 @@ function Overlay({
   map,
   id,
   data,
+  actions,
 }: {
   map: MapLibreMap;
   id: OverlayId;
   data: GeoJSON.FeatureCollection;
+  actions: OverlayActions;
 }) {
   useEffect(() => {
     const handlers: Array<[string, (e: maplibregl.MapLayerMouseEvent) => void]> = [];
@@ -532,7 +988,7 @@ function Overlay({
     const tryAdd = (): boolean => {
       if (done) return true;
       try {
-        addOverlay(map, id, data, onClick);
+        addOverlay(map, id, data, onClick, actions);
         done = true;
         return true;
       } catch {
@@ -557,7 +1013,7 @@ function Overlay({
       for (const [layerId, handler] of handlers) map.off('click', layerId, handler);
       removeOverlay(map, id);
     };
-  }, [map, id, data]);
+  }, [map, id, data, actions]);
 
   return null;
 }

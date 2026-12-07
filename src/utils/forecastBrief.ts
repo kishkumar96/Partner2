@@ -1,11 +1,14 @@
 import { advisoryAge } from './forecastBriefing';
+import { windBandShortLabel } from './windScale';
+import { COUNTRY_TIME_ZONES, timeZoneName } from './trackTimeLabels';
+import type { CountryCode } from '@/types/thredds';
 import {
   WIND_DANGER_ORDER,
   isExposedDanger,
   type ExposureArea,
   type ForecastExposure,
 } from './forecastExposure';
-import type { PriorityLevel, PriorityResult } from './responsePriority';
+import { isAdvisoryStale, type PriorityLevel, type PriorityResult } from './responsePriority';
 
 /**
  * The content of the Rapid Exposure Forecast operational brief (a two-page
@@ -17,9 +20,15 @@ import type { PriorityLevel, PriorityResult } from './responsePriority';
 export interface ForecastBriefInput {
   exposure: ForecastExposure;
   countryName: string;
+  /** For the country's own time next to UTC. Without it the brief is in UTC only. */
+  countryCode?: CountryCode;
   eventName: string;
-  /** Forecast-track issue time (ISO) */
+  /** Advisory issue time (ISO) */
   issuedAt?: string;
+  /** First to last forecast-track time in UTC, from the run's own track (`forecastWindowLabel`); absent when the track has no times */
+  forecastWindow?: string | null;
+  /** The run's identifier, e.g. 2026111818_Xavier, for traceability */
+  advisoryId?: string;
   runCompletedAt?: string;
   /** The run's status as the API reports it, e.g. "complete", "superseded" */
   modelRunStatus?: string;
@@ -31,6 +40,8 @@ export interface ForecastBriefInput {
     isCustom: boolean;
     staleAfterHours: number;
     ageHours: number | null;
+    /** What was wrong with the saved thresholds, in words, so a printed brief says so */
+    issues?: string[];
   } | null;
   areaLabel: string;
   /** What the run's coarser exposure table is by, e.g. "provinces" */
@@ -48,6 +59,8 @@ export interface ForecastBriefModel {
   kicker: string;
   heading: string;
   timesLine: string;
+  /** "Forecast window: …" or "not recorded": the span the track covers, not a validity period */
+  windowLine: string;
   freshness: BriefFreshness;
   mapCaption: string;
   /** Printed directly under the map and in each page footer */
@@ -66,7 +79,7 @@ export interface ForecastBriefModel {
     thresholds: string;
   };
   operationalNote: string;
-  areaTable: { title: string; headers: string[]; rows: string[][] };
+  areaTable: { title: string; headers: string[]; rows: string[][]; note?: string };
   windTable: { title: string; headers: string[]; rows: string[][] };
   context: string[];
   dashboardUrl: string | null;
@@ -75,6 +88,8 @@ export interface ForecastBriefModel {
 const NOT_RECORDED = 'not recorded';
 
 const int = (n: number) => Math.round(n).toLocaleString('en-US');
+/** A measure for print: a dash when unavailable, never 0 (TD-016) */
+const measure = (n: number | null | undefined) => (n === null || n === undefined ? '—' : int(n));
 
 function compactUsd(n: number): string {
   if (n >= 1e9) return `US$${(n / 1e9).toFixed(2)}B`;
@@ -99,7 +114,7 @@ export function formatUtc(value: string | Date | undefined): string | null {
 
 const shortName = (name: string) => name.replace(/^Tropical Cyclone\s+/i, 'TC ').trim();
 
-const shortWind = (winds: string | null) => (winds ?? '–').replace(/ Winds$/, '');
+const shortWind = (winds: string | null) => (winds ? windBandShortLabel(winds) : '–');
 
 const LEVEL_LABEL: Record<PriorityLevel, string> = {
   red: 'RED',
@@ -108,9 +123,18 @@ const LEVEL_LABEL: Record<PriorityLevel, string> = {
   grey: 'GREY',
 };
 
-function freshnessOf(input: ForecastBriefInput): BriefFreshness {
-  const status = (input.modelRunStatus ?? '').toLowerCase();
-  const age = advisoryAge(input.issuedAt, input.generatedAt.getTime());
+/**
+ * What an export says about how old the advisory is, from the one shared age rule. The brief, the map PNG and
+ * anything else that leaves the dashboard use this, so they cannot disagree. Age alone never says the storm is
+ * active or the forecast valid: it says what the dashboard has received and when.
+ */
+export function advisoryFreshness(
+  issuedAt: string | undefined,
+  nowMs: number,
+  modelRunStatus?: string
+): BriefFreshness {
+  const status = (modelRunStatus ?? '').toLowerCase();
+  const age = advisoryAge(issuedAt, nowMs);
   if (status === 'superseded') {
     return {
       kind: 'superseded',
@@ -135,15 +159,58 @@ function freshnessOf(input: ForecastBriefInput): BriefFreshness {
   };
 }
 
+function freshnessOf(input: ForecastBriefInput): BriefFreshness {
+  return advisoryFreshness(input.issuedAt, input.generatedAt.getTime(), input.modelRunStatus);
+}
+
+/**
+ * " · 08:00 Wed 18 Nov Cook Islands time (UTC-10)": the advisory time as the country's own officers read it, with
+ * the weekday (across the dateline a day is easy to get wrong). Empty without a country, or a time that is not one.
+ */
+function localTimeNote(
+  issuedAt: string | undefined,
+  countryCode: CountryCode | undefined,
+  countryName: string
+): string {
+  const date = issuedAt ? new Date(issuedAt) : null;
+  if (!date || Number.isNaN(date.getTime()) || !countryCode) return '';
+  const timeZone = COUNTRY_TIME_ZONES[countryCode];
+  if (!timeZone) return '';
+  try {
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat('en-GB', {
+        timeZone,
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      })
+        .formatToParts(date)
+        .map(part => [part.type, part.value])
+    );
+    const zone = timeZoneName('local', countryCode, date);
+    return ` · ${parts.hour}:${parts.minute} ${parts.weekday} ${parts.day} ${parts.month} ${countryName} time (${zone})`;
+  } catch {
+    return '';
+  }
+}
+
 function areaRow(area: ExposureArea): string[] {
   return [
     area.name,
     shortWind(area.overallWinds),
-    int(area.exposed.population),
-    int(area.exposed.buildings),
-    int(area.exposed.healthFacilities),
-    int(area.populationInFloodplains),
+    measure(area.exposed.population),
+    measure(area.exposed.buildings),
+    measure(area.exposed.healthFacilities),
+    measure(area.populationInFloodplains),
   ];
+}
+
+/** One wording for the window wherever it is printed; never invents one when the track has no times */
+export function forecastWindowLine(window: string | null | undefined): string {
+  return `Forecast window: ${window ?? NOT_RECORDED}`;
 }
 
 export function buildForecastBrief(input: ForecastBriefInput): ForecastBriefModel {
@@ -155,12 +222,16 @@ export function buildForecastBrief(input: ForecastBriefInput): ForecastBriefMode
 
   const priorityRows = (() => {
     if (!input.priority) return [] as Array<{ level: PriorityLevel; text: string }>;
-    const byUnderlying = (level: PriorityLevel) =>
+    const byUnderlying = (level: PriorityResult['underlyingLevel']) =>
       input.priority!.results.filter(r => r.underlyingLevel === level);
+    // An unavailable measure prints as a dash, never as 0 (TD-016)
+    const measure = (n: number | null) => (n === null ? '—' : int(n));
     const describe = (r: PriorityResult) =>
-      `${r.name}: ${int(r.metrics.people)} people · ${int(r.metrics.healthFacilities)} health · ${int(r.metrics.evacuationCentres)} evacuation centres · ${shortWind(
-        r.metrics.windBand >= 0 ? (WIND_DANGER_ORDER[r.metrics.windBand] ?? null) : null
-      )}`;
+      `${r.name}: ${measure(r.metrics.people)} people · ${measure(r.metrics.healthFacilities)} health · ${measure(r.metrics.evacuationCentres)} evacuation centres · ${shortWind(
+        r.metrics.windBand !== null && r.metrics.windBand >= 0
+          ? (WIND_DANGER_ORDER[r.metrics.windBand] ?? null)
+          : null
+      )}${r.incomplete ? ' · incomplete' : ''}`;
     const rows: Array<{ level: PriorityLevel; text: string }> = [];
     byUnderlying('red')
       .slice(0, 5)
@@ -173,6 +244,16 @@ export function buildForecastBrief(input: ForecastBriefInput): ForecastBriefMode
           .slice(0, 3)
           .map(r => r.name)
           .join(', ')}${amber.length > 3 ? ' and others' : ''}`,
+      });
+    }
+    const unknown = byUnderlying('unknown');
+    if (unknown.length > 0) {
+      rows.push({
+        level: 'grey',
+        text: `${unknown.length} ${unknown.length === 1 ? 'area' : 'areas'} cannot be classified from what is known (not Green): ${unknown
+          .slice(0, 3)
+          .map(r => r.name)
+          .join(', ')}${unknown.length > 3 ? ' and others' : ''}`,
       });
     }
     const green = byUnderlying('green');
@@ -188,10 +269,26 @@ export function buildForecastBrief(input: ForecastBriefInput): ForecastBriefMode
   const redCount = input.priority?.results.filter(r => r.underlyingLevel === 'red').length ?? 0;
   const stale =
     !!input.priority &&
-    (input.priority.ageHours === null || input.priority.ageHours > input.priority.staleAfterHours);
+    isAdvisoryStale(input.priority.ageHours, { staleAfterHours: input.priority.staleAfterHours });
 
-  const areas = [...exposure.regions].sort((a, b) => b.exposed.population - a.exposed.population);
+  const areas = [...exposure.regions].sort(
+    (a, b) => (b.exposed.population ?? -1) - (a.exposed.population ?? -1)
+  );
   const exposedBands = exposure.byWindDanger.filter(band => isExposedDanger(band.label));
+  // The table is for areas that matter: under forecast winds, or inside the track's uncertainty. A dozen rows of
+  // zeros push the decision context down and bury the two that are not zero; the rest are counted in one line.
+  // Only an area that is KNOWN to be quiet is left out: all three counts known and zero, and no wind band (REF
+  // leaves the band blank for an area with no wind) or "Not exposed". An area with an unavailable figure stays
+  // in the table, with dashes: it cannot be called quiet.
+  const mattersForBrief = (area: ExposureArea) =>
+    !(
+      area.exposed.population === 0 &&
+      area.exposed.buildings === 0 &&
+      area.populationInTrackUncertainty === 0 &&
+      (!area.overallWinds || area.overallWinds === 'Not exposed')
+    );
+  const tableAreas = areas.filter(mattersForBrief);
+  const quietAreas = areas.length - tableAreas.length;
 
   const trackSource =
     exposure.layers.cycloneTrackSource === 'run'
@@ -203,27 +300,31 @@ export function buildForecastBrief(input: ForecastBriefInput): ForecastBriefMode
   return {
     kicker: 'RAPID EXPOSURE FORECAST · OPERATIONAL BRIEF',
     heading: `${shortName(input.eventName)} · ${input.countryName}`,
-    timesLine: `${issued ? `Track issued: ${issued}` : 'Track issue time not recorded'} · Generated: ${generated}`,
+    windowLine: forecastWindowLine(input.forecastWindow),
+    timesLine: `${issued ? `Advisory issued: ${issued}${localTimeNote(input.issuedAt, input.countryCode, input.countryName)}` : 'Advisory issue time not recorded'} · Generated: ${generated}`,
     freshness: freshnessOf(input),
     mapCaption: `Forecast wind exposure. Map shows: ${input.layerSummary}. Track: ${trackSource}.`,
     disclaimer:
       'Exposure forecast, not a damage estimate. Exposure is not a probability of damage or casualty.',
     headline: [
-      { label: 'People exposed', value: int(totals?.population ?? 0) },
-      { label: 'Buildings in forecast wind zones', value: int(totals?.buildings ?? 0) },
+      { label: 'People exposed', value: measure(totals?.population) },
+      { label: 'Buildings in forecast wind zones', value: measure(totals?.buildings) },
       {
         label: 'Building value potentially exposed',
-        value: compactUsd(totals?.buildingValue ?? 0),
+        value:
+          totals?.buildingValue === null || totals?.buildingValue === undefined
+            ? '—'
+            : compactUsd(totals.buildingValue),
       },
-      { label: 'Health facilities', value: int(totals?.healthFacilities ?? 0) },
-      { label: 'Schools', value: int(totals?.schools ?? 0) },
-      { label: 'Evacuation centres', value: int(totals?.evacuationCentres ?? 0) },
+      { label: 'Health facilities', value: measure(totals?.healthFacilities) },
+      { label: 'Schools', value: measure(totals?.schools) },
+      { label: 'Evacuation centres', value: measure(totals?.evacuationCentres) },
     ],
     priorities: {
       show: !!input.priority && priorityRows.length > 0,
       heading: 'RESPONSE PRIORITIES',
       preliminary:
-        'Operational priority -preliminary. Supports decisions; does not declare an emergency.',
+        'Operational priority (preliminary). Supports decisions; does not declare an emergency.',
       rows: priorityRows,
       overflow:
         redCount > 5
@@ -236,18 +337,33 @@ export function buildForecastBrief(input: ForecastBriefInput): ForecastBriefMode
               text: input
                 .priority!.results.filter(r => r.underlyingLevel === 'red')
                 .slice(5)
-                .map(r => `${r.name} (${int(r.metrics.people)} people)`)
+                .map(
+                  r =>
+                    `${r.name} (${r.metrics.people === null ? '—' : int(r.metrics.people)} people)`
+                )
                 .join(' · '),
             }
           : null,
       summary: input.priority
         ? `By ${input.areaLabel}: ${redCount} Red · ${
             input.priority.results.filter(r => r.underlyingLevel === 'amber').length
-          } Amber · ${input.priority.results.filter(r => r.underlyingLevel === 'green').length} Green`
+          } Amber · ${input.priority.results.filter(r => r.underlyingLevel === 'green').length} Green${
+            input.priority.results.some(r => r.underlyingLevel === 'unknown')
+              ? ` · ${input.priority.results.filter(r => r.underlyingLevel === 'unknown').length} Unknown`
+              : ''
+          }`
         : '',
-      unverified: stale
-        ? 'Advisory too old to act on: these are the rules’ reading, shown for reference (priorities unverified).'
-        : null,
+      unverified:
+        [
+          stale
+            ? 'Advisory too old to act on: these are the rules’ reading, shown for reference (priorities unverified).'
+            : null,
+          input.priority?.issues && input.priority.issues.length > 0
+            ? `Some thresholds were not valid and were not used as written (${input.priority.issues.join('; ')}): areas they could change are unverified, not Green.`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(' ') || null,
       thresholds: input.priority?.isCustom
         ? `Thresholds: custom for ${input.countryName}`
         : `Thresholds: starting defaults (not reviewed for ${input.countryName})`,
@@ -256,20 +372,27 @@ export function buildForecastBrief(input: ForecastBriefInput): ForecastBriefMode
     areaTable: {
       title: `EXPOSURE BY ${input.regionLabel.toUpperCase().replace(/S$/, '')}`,
       headers: ['Area', 'Strongest wind', 'People', 'Buildings', 'Health', 'In floodplain'],
-      rows: areas.map(areaRow),
+      rows: tableAreas.map(areaRow),
+      ...(quietAreas > 0
+        ? {
+            note: `${quietAreas} other ${quietAreas === 1 ? 'area' : 'areas'}: no forecast winds.`,
+          }
+        : {}),
     },
     windTable: {
       title: 'PEOPLE EXPOSED BY FORECAST WIND',
       headers: ['Forecast wind', 'People', 'Buildings'],
       rows: exposedBands.map(band => [
         shortWind(band.label),
-        int(band.totals.population),
-        int(band.totals.buildings),
+        measure(band.totals.population),
+        measure(band.totals.buildings),
       ]),
     },
     context: [
       'Source: Rapid Exposure Forecast',
-      `Forecast-track issue time: ${issued ?? NOT_RECORDED}`,
+      `Advisory issue time: ${issued ?? NOT_RECORDED}`,
+      `Forecast window (first to last forecast-track time): ${input.forecastWindow ?? NOT_RECORDED}`,
+      `Advisory run: ${input.advisoryId ?? NOT_RECORDED}`,
       `Run completed: ${formatUtc(input.runCompletedAt) ?? NOT_RECORDED}`,
       `Model run / version: ${NOT_RECORDED}`,
       `Exposure dataset date: ${NOT_RECORDED}`,
@@ -289,4 +412,9 @@ export type ForecastBriefContext = Omit<
 > & {
   /** Overlay ids switched on in the map, so the printed legend matches it */
   activeLayers: string[];
+  /**
+   * The priorities as they stand at a moment. When given, the brief uses it with the time it is generated, so
+   * its priorities and its "unverified" statement reflect the moment of export, not the last screen tick.
+   */
+  priorityAt?: (nowMs: number) => ForecastBriefInput['priority'];
 };

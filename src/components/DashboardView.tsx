@@ -1,5 +1,7 @@
 'use client';
 
+import { addKnownPopulation } from '@/utils/filterUtils';
+import type { AdvisoryReleases } from '@/utils/advisoryReleases';
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
@@ -29,11 +31,14 @@ import GuidedTour, { type GuidedTourStep } from '@/components/GuidedTour';
 import TopInsightsCards from '@/components/TopInsightsCards';
 import ViewStatusLine from '@/components/ViewStatusLine';
 import AdvisoryStatusBanner from '@/components/AdvisoryStatusBanner';
+import { mapStatusLine } from '@/utils/advisoryWording';
+import { useNow } from '@/utils/useNow';
+import { isAdvisoryStale } from '@/utils/responsePriority';
 import { buildAdvisoryStatus, utcStamp } from '@/utils/forecastInsight';
 import { MULTI_HAZARD_ID } from '@/utils/hazardLossScope';
 import { resolveHazard } from '@/data/vanuatuHazards';
 import ToolsMenu from '@/components/ToolsMenu';
-import { FORECAST_SIGNAL } from '@/utils/forecastBriefing';
+import { advisoryAge, FORECAST_SIGNAL } from '@/utils/forecastBriefing';
 import { useForecastLayers } from '@/utils/useForecastLayers';
 import { useResponsePriority } from '@/utils/useResponsePriority';
 import AnalysisModeSwitch, { type AnalysisMode } from '@/components/AnalysisModeSwitch';
@@ -61,8 +66,10 @@ import {
 } from '@/components/ForecastExposurePanels';
 import ForecastLayers from '@/components/ForecastLayers';
 import { featuresForRegion, forecastFocusCollection } from '@/utils/forecastExposure';
+import { advisoryPin, findPinnedAdvisory } from '@/utils/advisoryLink';
 import { filtersShownFor } from '@/utils/forecastFilters';
 import type { ForecastExposure } from '@/utils/forecastExposure';
+import type { RealDataLoadResult } from '@/types/realData';
 import type { TimelinePoint } from '@/utils/forecastTimeline';
 import ModeFilterPanel from '@/components/ModeFilterPanel';
 import type { EventRecord } from '@/data/eventRecords';
@@ -72,8 +79,12 @@ import {
   isModeEventId,
   groupForecastRuns,
   listForecastRuns,
+  countNewerAdvisories,
+  stormNameOf,
+  issueTimeOf,
 } from '@/utils/forecastRuns';
 import AssessmentPendingNotice from '@/components/AssessmentPendingNotice';
+import { withRiskSource } from '@/utils/dataSourceLabel';
 import { LoadingDataWorkspace, LoadingSummaryPanel } from '@/components/LoadingPanels';
 import {
   loadAllRealData,
@@ -90,7 +101,35 @@ import {
 } from '@/utils/realDataLoader';
 import { getFilteredData } from '@/stores/filteredDataStore';
 import { detectStoryBeats } from '@/utils/cycloneStory';
-import { deserializeMapState, serializeMapState, MapURLState } from '@/utils/urlState';
+import {
+  deserializeMapState,
+  inspectMapState,
+  serializeMapState,
+  MapURLState,
+} from '@/utils/urlState';
+import {
+  applyLayerTokens,
+  ASSESSMENT_LAYER_IDS,
+  defaultLayerIds,
+  FORECAST_DEFAULT_LAYERS,
+  FORECAST_LAYER_IDS,
+  layerTokensToWrite,
+} from '@/utils/overlayLayers';
+import type { EezStatus, MapViewCommand } from '@/utils/pacificEez';
+import HazardLayerStatus from '@/components/HazardLayerStatus';
+import type { HazardLayerIssue } from '@/components/RealDataLayers';
+import {
+  drawExportFooter,
+  exportPixelRatio,
+  forecastLegendItems,
+  depthLegendItems,
+  layoutExportFooter,
+  mapExportCredits,
+  mapExportFilename,
+} from '@/utils/mapExport';
+import { damageFrame } from '@/utils/damageFrame';
+import { showsScenarioDepths } from '@/utils/hazardZarrMapLayer';
+import { advisoryFreshness, forecastWindowLine, formatUtc } from '@/utils/forecastBrief';
 import { highlightPoint } from '@/utils/mapHighlight';
 import { CODE_TO_SLUG } from '@/utils/countrySlug';
 import { normalizeHazardIds } from '@/utils/hazardIds';
@@ -176,6 +215,13 @@ const CountryComparisonModal = dynamic(() => import('@/components/CountryCompari
   ssr: false,
 });
 
+/**
+ * Off for now (2026-11-22). The comparison loads each country on its own default, with no shared cyclone or
+ * advisory, so its figures can describe different events side by side. Turn it back on only after it picks
+ * one event and one advisory for every country it compares. The modal and its loader stay in the code.
+ */
+const SHOW_COUNTRY_COMPARISON = false;
+
 // Which hazard each planning-scenario product belongs to, for the Hazards
 // filter in planning mode ('all' = only offered when no single hazard is picked)
 const SCENARIO_PRODUCT_HAZARD: Record<string, 'wind' | 'flood' | 'all'> = {
@@ -218,7 +264,14 @@ export default function DashboardView({
   const lastReplacedUrlRef = useRef<string>('');
 
   // Restore URL state synchronously to prevent flash of unfiltered data
-  const urlState = deserializeMapState(searchParams);
+  const urlInspection = inspectMapState(searchParams);
+  const urlState = urlInspection.state;
+  const pendingAdvisoryRef = useRef<string | undefined>(urlState.advisory);
+  // The link named an advisory, but what it named was refused (not a valid identifier): said once, below,
+  // so a substitution is never silent (TD-018)
+  const rejectedAdvisoryRef = useRef(
+    urlInspection.issues.some(issue => issue.param === 'advisory')
+  );
   const normalizedUrlHazards = normalizeHazardIds(urlState.hazards || []);
 
   const [filters, setFilters] = useState<FilterState>({
@@ -241,22 +294,28 @@ export default function DashboardView({
   const [extrusionMode, setExtrusionMode] = useState<'none' | 'loss' | 'wind'>('none');
   const [extrusionExaggeration, setExtrusionExaggeration] = useState(1);
   const [basemapStyle, setBasemapStyle] = useState(() => getInitialBasemap(urlState.basemap));
+  // Pacific EEZ outlines: on unless a shared link turned them off
+  const [showEez, setShowEez] = useState(urlState.eezVisible ?? true);
+  const [eezStatus, setEezStatus] = useState<EezStatus>('idle');
+  const [eezRetryKey, setEezRetryKey] = useState(0);
+  const [mapViewCommand, setMapViewCommand] = useState<MapViewCommand | null>(null);
+  const mapViewNonceRef = useRef(0);
+  const requestMapView = useCallback((kind: MapViewCommand['kind']) => {
+    mapViewNonceRef.current += 1;
+    setMapViewCommand({ kind, nonce: mapViewNonceRef.current });
+  }, []);
   const [showCompareModal, setShowCompareModal] = useState(false);
-  const initialHazards = new Set(normalizedUrlHazards);
-  const [showWindLayer, setShowWindLayer] = useState(
-    initialHazards.has('tropical-cyclone') || initialHazards.has('wind')
-  );
-  const [showInundationLayer, setShowInundationLayer] = useState(
-    initialHazards.size === 0 ||
-      initialHazards.has('flood') ||
-      initialHazards.has('inundation') ||
-      initialHazards.has('storm-surge')
-  );
+  // The overlays a shared link names (layers=...), else the page's own start from the hazard filter
+  // Fixed at the first render: later renders read the address again, and a rewritten address must not move it
+  const linkedLayersRef = useRef(urlState.layers);
+  const initialLayers = applyLayerTokens(defaultLayerIds(normalizedUrlHazards), urlState.layers);
+  const [showWindLayer, setShowWindLayer] = useState(initialLayers.has('wind'));
+  const [showInundationLayer, setShowInundationLayer] = useState(initialLayers.has('inundation'));
   // The scenario's own "Show on map" switch. Assessment's Maximum Inundation overlay is a
   // different thing; sharing one switch let a choice in one mode silently change the other.
   const [showScenarioLayer, setShowScenarioLayer] = useState(true);
-  const [showBuildingsLayer, setShowBuildingsLayer] = useState(false);
-  const [showRoadsLayer, setShowRoadsLayer] = useState(false);
+  const [showBuildingsLayer, setShowBuildingsLayer] = useState(initialLayers.has('buildings'));
+  const [showRoadsLayer, setShowRoadsLayer] = useState(initialLayers.has('roads'));
   const [layerOpacity, setLayerOpacity] = useState(82);
   const [activeWmsLayers, setActiveWmsLayers] = useState<RealWMSLayer[]>([]);
   const [partnerHazardLayers, setPartnerHazardLayers] = useState<RealWMSLayer[]>([]);
@@ -327,6 +386,10 @@ export default function DashboardView({
 
   // Layers loading state
   const [isLoadingLayers, setIsLoadingLayers] = useState(false);
+  // A hazard scenario that could not be drawn, and a counter to try the hazard layers again
+  const [hazardLayerIssue, setHazardLayerIssue] = useState<HazardLayerIssue | null>(null);
+  const [hazardRetryKey, setHazardRetryKey] = useState(0);
+  useEffect(() => setHazardLayerIssue(null), [selectedCountry]);
 
   const openFilterPanel = useCallback((tab: 'filters' | 'cyclone' = 'filters') => {
     setShowFilters(true);
@@ -457,12 +520,18 @@ export default function DashboardView({
   const [impactByAssetType, setImpactByAssetType] = useState<any[]>([]);
   const [impactBySector, setImpactBySector] = useState<any[] | undefined>();
   const [nationalSummary, setNationalSummary] = useState<any[] | undefined>();
+  // Where each loss table came from: the repository's files, or the partner API (TD-021)
+  const [lossSources, setLossSources] = useState<
+    Record<string, 'file' | 'partner_api' | 'partner_api_derived'> | undefined
+  >();
   const [damagedBuildings, setDamagedBuildings] = useState<any>(null);
   const [damagedRoads, setDamagedRoads] = useState<any>(null);
   const [regionalImpactsGeoJSON, setRegionalImpactsGeoJSON] =
     useState<GeoJSON.FeatureCollection | null>(null);
   // Set when the active event is a Rapid Exposure Forecast (exposure, no loss)
   const [forecastExposure, setForecastExposure] = useState<ForecastExposure | null>(null);
+  const [forecastOutOfCountry, setForecastOutOfCountry] =
+    useState<RealDataLoadResult['forecastOutOfCountry']>(null);
   const [previousForecast, setPreviousForecast] = useState<{
     record: EventRecord;
     exposure: ForecastExposure;
@@ -473,13 +542,8 @@ export default function DashboardView({
   const responsePriority = useResponsePriority(
     forecastExposure,
     regionalImpactsGeoJSON,
-    activeEventRecord?.trackIssuedTime || activeEventRecord?.date,
+    issueTimeOf(activeEventRecord ?? {}) ?? undefined,
     selectedCountry
-  );
-  const forecastLayerControls = useForecastLayers(
-    forecastExposure,
-    selectedCountry,
-    responsePriority?.features ?? null
   );
   const [isLoadingDamage, setIsLoadingDamage] = useState({ buildings: false, roads: false });
   const [damageLoadError, setDamageLoadError] = useState<string | null>(null);
@@ -506,6 +570,9 @@ export default function DashboardView({
   // local-DB fallback path.
   const damagedBuildingsRowIdRef = useRef<string | null>(null);
   const damagedRoadsRowIdRef = useRef<string | null>(null);
+  // True once the country bundle has landed and the row ids above belong to it: a switched-on overlay (from a
+  // shared link or an earlier choice) must wait for this, or it would ask before it knows which row to read
+  const [damageRowsReady, setDamageRowsReady] = useState(false);
   const damageAutoLoadRequestedRef = useRef<{ buildings: boolean; roads: boolean }>({
     buildings: false,
     roads: false,
@@ -514,6 +581,22 @@ export default function DashboardView({
   const [regionalSummaryBySector, setRegionalSummaryBySector] = useState<any[]>([]);
   const [cycloneTrackData, setCycloneTrackData] = useState<GeoJSON.FeatureCollection | null>(null);
   const [cycloneForecast, setCycloneForecast] = useState<any>(null);
+  const [advisoryReleases, setAdvisoryReleases] = useState<AdvisoryReleases | null>(null);
+  const forecastLayerExtras = useMemo(
+    () => ({
+      advisoryReleases,
+      activeRunId: activeEventRecord?.id ?? null,
+      trackPoints: Array.isArray(cycloneForecast) ? cycloneForecast : null,
+    }),
+    [advisoryReleases, activeEventRecord?.id, cycloneForecast]
+  );
+  const forecastLayerControls = useForecastLayers(
+    forecastExposure,
+    selectedCountry,
+    responsePriority?.features ?? null,
+    forecastLayerExtras,
+    linkedLayersRef.current
+  );
   const derivedRegions = useMemo(() => {
     if (regionalSummary.length === 0) {
       return [];
@@ -646,6 +729,34 @@ export default function DashboardView({
           zoom = mapInstance.getZoom();
         }
 
+        // What differs from the page's own start. Forecast overlays are only known once a forecast has
+        // loaded; until then the link's own are kept, so rewriting the address never drops them.
+        const assessmentOn = new Set<string>(
+          [
+            showWindLayer && 'wind',
+            showInundationLayer && 'inundation',
+            showBuildingsLayer && 'buildings',
+            showRoadsLayer && 'roads',
+          ].filter((id): id is string => typeof id === 'string')
+        );
+        const forecastTokens = forecastLayerControls
+          ? layerTokensToWrite(
+              FORECAST_LAYER_IDS,
+              new Set(FORECAST_LAYER_IDS.filter(id => forecastLayerControls.shown[id])),
+              FORECAST_DEFAULT_LAYERS
+            )
+          : (linkedLayersRef.current ?? []).filter(token =>
+              (FORECAST_LAYER_IDS as readonly string[]).includes(token.replace(/^-/, ''))
+            );
+        const layerTokens = [
+          ...layerTokensToWrite(
+            ASSESSMENT_LAYER_IDS,
+            assessmentOn,
+            defaultLayerIds(filters.selectedHazards)
+          ),
+          ...forecastTokens,
+        ];
+
         const fullState: MapURLState = {
           center,
           zoom,
@@ -653,6 +764,8 @@ export default function DashboardView({
           hazards: filters.selectedHazards,
           sectors: filters.selectedSectors,
           events: effectiveEventIds,
+          // The newest advisory has no id of its own that stays put, so name its run as well
+          advisory: pendingAdvisoryRef.current ?? advisoryPin(activeEventRecord),
           dateStart: filters.dateRange.start || undefined,
           dateEnd: filters.dateRange.end || undefined,
           aggregation:
@@ -669,16 +782,23 @@ export default function DashboardView({
           hazardScenarioReturnPeriod: hazardScenarioSelection?.returnPeriodYears ?? undefined,
           hazardScenarioEvent: hazardScenarioSelection?.eventLabel ?? undefined,
           viewMode: viewModeChoice ?? undefined,
+          eezVisible: showEez,
+          layers: layerTokens,
           // Merge with any partial updates
           ...state,
         };
 
         const params = serializeMapState(fullState);
         const newUrl = `${pathname}?${params.toString()}`;
+        const newSearch = `?${params.toString()}`;
         const currentUrl = `${window.location.pathname}${window.location.search}`;
 
         // Skip redundant replaces; these can trigger unnecessary route work and log spam.
-        if (newUrl === currentUrl || newUrl === lastReplacedUrlRef.current) {
+        if (
+          newUrl === currentUrl ||
+          newSearch === window.location.search ||
+          newUrl === lastReplacedUrlRef.current
+        ) {
           return;
         }
 
@@ -700,8 +820,10 @@ export default function DashboardView({
           userNavigatedRef.current = false;
           router.push(newUrl, { scroll: false });
         } else {
-          // Map moves, panels and defaults: no history entry for those
-          router.replace(newUrl, { scroll: false });
+          // Map moves, panels and defaults: no history entry for those. The browser's own replaceState,
+          // not router.replace: that one is a navigation, so every settled pan or zoom asked the server
+          // for the page again. A query-only address keeps the path as it is, base path included.
+          window.history.replaceState(window.history.state, '', newSearch);
         }
       }, 300);
     },
@@ -710,6 +832,7 @@ export default function DashboardView({
       selectedRegion,
       filters,
       effectiveEventIds,
+      activeEventRecord,
       mapStyle,
       basemapStyle,
       currentCycloneIndex,
@@ -719,6 +842,12 @@ export default function DashboardView({
       showSummary,
       hazardScenarioSelection,
       viewModeChoice,
+      showEez,
+      showWindLayer,
+      showInundationLayer,
+      showBuildingsLayer,
+      showRoadsLayer,
+      forecastLayerControls,
       pathname,
       router,
     ]
@@ -739,6 +868,12 @@ export default function DashboardView({
     effectiveEventIds,
     hazardScenarioSelection,
     viewModeChoice,
+    showEez,
+    showWindLayer,
+    showInundationLayer,
+    showBuildingsLayer,
+    showRoadsLayer,
+    forecastLayerControls?.shown,
     updateUrl,
   ]);
 
@@ -815,6 +950,34 @@ export default function DashboardView({
     []
   );
 
+  // What the brief's map is framed on: the same focus the dashboard frames when a forecast opens
+  const getForecastFocusBounds = useCallback(() => {
+    if (!forecastExposure) return null;
+    const focus = forecastFocusCollection(forecastExposure, regionalImpactsGeoJSON);
+    return focus ? getGeoJsonBounds(focus) : null;
+  }, [forecastExposure, regionalImpactsGeoJSON, getGeoJsonBounds]);
+
+  // "Fit forecast" in Map Controls: the same focus the dashboard frames when a forecast opens, on demand,
+  // so a panned or zoomed view can always get back to the storm and the islands it is about.
+  const forecastFocusView = useMemo<MapViewCommand['bounds'] | null>(() => {
+    const bounds = getForecastFocusBounds();
+    if (!Array.isArray(bounds) || bounds.length !== 2) return null;
+    const [sw, ne] = bounds as [[number, number], [number, number]];
+    return [sw[0], sw[1], ne[0], ne[1]];
+  }, [getForecastFocusBounds]);
+  const handleMapViewRequest = useCallback(
+    (kind: MapViewCommand['kind']) => {
+      if (kind !== 'forecast') {
+        requestMapView(kind);
+        return;
+      }
+      if (!forecastFocusView) return;
+      mapViewNonceRef.current += 1;
+      setMapViewCommand({ kind, nonce: mapViewNonceRef.current, bounds: forecastFocusView });
+    },
+    [requestMapView, forecastFocusView]
+  );
+
   const zoomToData = useCallback(
     (data?: GeoJSON.FeatureCollection | null) => {
       if (!mapInstance || !data) return;
@@ -878,6 +1041,12 @@ export default function DashboardView({
               });
 
         if (controller.signal.aborted) return null;
+
+        // The row is known to exist and its geometry was only deferred, so no answer is a failed read, not
+        // "nothing to draw" (a recorded empty collection is not null). Say so instead of showing an empty layer.
+        if (partnerRowId && !data) {
+          throw new Error('the server did not return the geometry');
+        }
 
         if (type === 'buildings') {
           setDamagedBuildings(data);
@@ -979,6 +1148,7 @@ export default function DashboardView({
   useEffect(() => {
     if (
       showBuildingsLayer &&
+      damageRowsReady &&
       !damagedBuildings &&
       !isLoadingDamage.buildings &&
       !damageAutoLoadRequestedRef.current.buildings
@@ -986,11 +1156,18 @@ export default function DashboardView({
       damageAutoLoadRequestedRef.current.buildings = true;
       void loadDamageLayer('buildings');
     }
-  }, [showBuildingsLayer, damagedBuildings, isLoadingDamage.buildings, loadDamageLayer]);
+  }, [
+    showBuildingsLayer,
+    damageRowsReady,
+    damagedBuildings,
+    isLoadingDamage.buildings,
+    loadDamageLayer,
+  ]);
 
   useEffect(() => {
     if (
       showRoadsLayer &&
+      damageRowsReady &&
       !damagedRoads &&
       !isLoadingDamage.roads &&
       !damageAutoLoadRequestedRef.current.roads
@@ -998,7 +1175,7 @@ export default function DashboardView({
       damageAutoLoadRequestedRef.current.roads = true;
       void loadDamageLayer('roads');
     }
-  }, [showRoadsLayer, damagedRoads, isLoadingDamage.roads, loadDamageLayer]);
+  }, [showRoadsLayer, damageRowsReady, damagedRoads, isLoadingDamage.roads, loadDamageLayer]);
 
   /**
    * Zoom to specific asset coordinates (for table row clicks)
@@ -1164,7 +1341,18 @@ export default function DashboardView({
 
   // Whether a forecast is showing (set once the view mode is known, below)
   const forecastFramingRef = useRef(false);
+  // What the forecast map image must say about the advisory (kept current below, read when exporting)
+  const forecastExportRef = useRef<{
+    issuedAt?: string;
+    modelRunStatus?: string;
+    windowUtc: string | null;
+    advisoryId?: string;
+    /** Evaluated with the time of the export, not the last screen tick */
+    prioritiesUnverifiedAt: (nowMs: number) => boolean;
+  } | null>(null);
 
+  // The scenario on the map, for the exported image. A ref: it is worked out further down.
+  const scenarioExportRef = useRef<HazardScenarioSelection | null>(null);
   const handleDownloadMap = useCallback(async () => {
     if (!mapInstance || isDownloadingMap) {
       return;
@@ -1180,6 +1368,8 @@ export default function DashboardView({
       const sourceContainer = mapInstance.getContainer();
       const exportWidth = Math.max(sourceContainer.clientWidth, 640);
       const exportHeight = Math.max(sourceContainer.clientHeight, 480);
+      // Sharp where it fits: 2x, less on a very large map or a small device's memory budget
+      const exportRatio = exportPixelRatio(exportWidth, exportHeight);
 
       const styleSnapshot = JSON.parse(JSON.stringify(mapInstance.getStyle()));
       const center = mapInstance.getCenter();
@@ -1207,6 +1397,7 @@ export default function DashboardView({
         pitch,
         interactive: false,
         attributionControl: false,
+        pixelRatio: exportRatio,
         fadeDuration: 0,
         maxTileCacheSize: 50,
         canvasContextAttributes: { preserveDrawingBuffer: true },
@@ -1227,63 +1418,90 @@ export default function DashboardView({
       const reachedIdle = await waitForMapIdle(exportMap, 12000);
 
       const exportedCanvas = exportMap.getCanvas();
-      const footerHeight = Math.max(64, Math.round(exportedCanvas.height * 0.1));
-      const compositeCanvas = document.createElement('canvas');
-      compositeCanvas.width = exportedCanvas.width;
-      compositeCanvas.height = exportedCanvas.height + footerHeight;
-
-      const context = compositeCanvas.getContext('2d');
-      if (!context) {
-        throw new Error('Unable to create export image context.');
-      }
-
-      context.drawImage(exportedCanvas, 0, 0);
-      context.fillStyle = 'rgba(15, 23, 42, 0.95)';
-      context.fillRect(0, exportedCanvas.height, compositeCanvas.width, footerHeight);
-
+      const exportedAt = new Date();
+      const forecastFraming = forecastFramingRef.current;
       const selectedHazardNames =
         filters.selectedHazards.length > 0
           ? filters.selectedHazards
               .map(id => allHazards.find((hazard: any) => hazard.id === id)?.name || id)
               .join(', ')
           : 'All';
-      const exportedAt = new Date();
-      const timestampText = exportedAt.toLocaleString();
-      const forecastFraming = forecastFramingRef.current;
       const headerText = forecastFraming
         ? `${COUNTRIES[selectedCountry].name} Forecast Exposure Map`
         : `${COUNTRIES[selectedCountry].name} Disaster Risk Map`;
+      const issuedText = formatUtc(issueTimeOf(activeEventRecord ?? {}) ?? undefined);
+      const exportFacts = forecastFraming ? forecastExportRef.current : null;
+      const freshness = exportFacts
+        ? advisoryFreshness(exportFacts.issuedAt, exportedAt.getTime(), exportFacts.modelRunStatus)
+        : null;
+      // A scenario's map must say which scenario it is, and what its colours mean
+      const scenarioShown = forecastFraming ? null : scenarioExportRef.current;
       const contextText = forecastFraming
-        ? `${FORECAST_SIGNAL} | Track issued: ${activeEventRecord?.trackIssuedTime || activeEventRecord?.date || 'unknown'}`
-        : `${mapStyle.toUpperCase()} view | Hazards: ${selectedHazardNames} | Opacity: ${layerOpacity}%`;
-      const attributionText =
-        'Data: Pacific Disaster Impact & Exposure / THREDDS | Basemap: OpenStreetMap contributors';
+        ? FORECAST_SIGNAL
+        : scenarioShown
+          ? `Modelled flood scenario: ${describeHazardScenario(scenarioShown).join(' | ')}`
+          : `${mapStyle.toUpperCase()} view | Hazards: ${selectedHazardNames} | Opacity: ${layerOpacity}%`;
 
-      const leftX = Math.max(16, Math.round(compositeCanvas.width * 0.015));
-      const bottomY = exportedCanvas.height + footerHeight;
-      context.fillStyle = '#f8fafc';
-      context.font = `600 ${Math.max(14, Math.round(footerHeight * 0.24))}px system-ui, -apple-system, sans-serif`;
-      context.fillText(headerText, leftX, bottomY - Math.round(footerHeight * 0.62));
-      context.font = `400 ${Math.max(12, Math.round(footerHeight * 0.2))}px system-ui, -apple-system, sans-serif`;
-      context.fillStyle = '#cbd5e1';
-      context.fillText(contextText, leftX, bottomY - Math.round(footerHeight * 0.34));
-      context.fillStyle = '#94a3b8';
-      context.fillText(
-        `Exported: ${timestampText}`,
-        leftX,
-        bottomY - Math.round(footerHeight * 0.12)
-      );
-      context.textAlign = 'right';
-      context.fillText(
-        attributionText,
-        compositeCanvas.width - leftX,
-        bottomY - Math.round(footerHeight * 0.12)
-      );
-      context.textAlign = 'left';
+      // The footer is laid out to the image's own width, so no line runs off the edge, and it grows to
+      // the lines it needs (legend, credits, time) instead of cutting them off
+      const measureContext = document.createElement('canvas').getContext('2d');
+      const measureText = (text: string, font: string) => {
+        if (!measureContext) return text.length * 8 * exportRatio;
+        measureContext.font = font;
+        return measureContext.measureText(text).width;
+      };
+      const footer = layoutExportFooter(measureText, exportedCanvas.width, exportRatio, {
+        headline: headerText,
+        ...(freshness
+          ? {
+              notice: {
+                text: freshness.text,
+                tone: freshness.kind === 'latest-known' ? ('info' as const) : ('warn' as const),
+              },
+            }
+          : {}),
+        context: contextText,
+        ...(exportFacts
+          ? {
+              details: [
+                `Advisory issue time: ${issuedText ?? 'not recorded'}`,
+                forecastWindowLine(exportFacts.windowUtc),
+                ...(exportFacts.advisoryId ? [`Advisory run: ${exportFacts.advisoryId}`] : []),
+                ...(exportFacts.prioritiesUnverifiedAt(exportedAt.getTime())
+                  ? ['Response priorities: unverified for this advisory age']
+                  : []),
+              ],
+            }
+          : {}),
+        exportedAt,
+        credits: mapExportCredits({ basemapStyle: String(basemapStyle), eezVisible: showEez }),
+        ...(forecastFraming
+          ? { legendTitle: 'Strongest forecast wind', legend: forecastLegendItems() }
+          : scenarioShown && showsScenarioDepths(mapInstance)
+            ? {
+                legendTitle: 'Flood depth (no colour: none modelled)',
+                legend: depthLegendItems(),
+              }
+            : {}),
+      });
+      const compositeCanvas = document.createElement('canvas');
+      compositeCanvas.width = exportedCanvas.width;
+      compositeCanvas.height = exportedCanvas.height + footer.height;
+
+      const context = compositeCanvas.getContext('2d');
+      if (!context) {
+        throw new Error('Unable to create export image context.');
+      }
+      context.drawImage(exportedCanvas, 0, 0);
+      drawExportFooter(context, footer, exportedCanvas.height, compositeCanvas.width);
 
       const blob = await encodeCanvasToBlob(compositeCanvas);
-      const fileDate = new Intl.DateTimeFormat('en-CA').format(exportedAt);
-      const filename = `pdie-map-${selectedCountry.toLowerCase()}-${fileDate}.png`;
+      const filename = mapExportFilename({
+        countryCode: selectedCountry,
+        eventName: activeEventRecord?.name,
+        issuedAt: forecastFraming ? activeEventRecord?.trackIssuedTime : undefined,
+        exportedAt,
+      });
 
       const navigatorWithMsSave = navigator as Navigator & {
         msSaveOrOpenBlob?: (blobData: Blob, defaultName?: string) => boolean;
@@ -1337,6 +1555,8 @@ export default function DashboardView({
     mapStyle,
     layerOpacity,
     encodeCanvasToBlob,
+    basemapStyle,
+    showEez,
   ]);
 
   const handleLogout = useCallback(async () => {
@@ -1556,23 +1776,94 @@ export default function DashboardView({
       ),
     [countryEventRecords, selectedCountry]
   );
+  // A link made with `advisory=<run id>` opens that advisory even when newer ones have arrived since, so a
+  // situation report or a printed brief's QR code keeps showing the forecast it was made with (the newest
+  // advisory's own id moves on). It waits until the advisories are known; if that run is gone, say so.
+  useEffect(() => {
+    if (rejectedAdvisoryRef.current && countryEventRecords.length > 0) {
+      rejectedAdvisoryRef.current = false;
+      setToastMessage(
+        'The advisory in this link is not a valid identifier, so the default advisory is shown instead.'
+      );
+      setToastType('warning');
+      setToastAction(undefined);
+      setShowToast(true);
+    }
+    const pin = pendingAdvisoryRef.current;
+    if (!pin || !countryEventRecords.some(record => record.isForecast && record.forecastRunId)) {
+      return;
+    }
+    pendingAdvisoryRef.current = undefined;
+    const target = findPinnedAdvisory(countryEventRecords, pin);
+    if (!target) {
+      setToastMessage(
+        'The advisory in this link is not available, so the default advisory is shown instead.'
+      );
+      setToastType('warning');
+      setToastAction(undefined);
+      setShowToast(true);
+      return;
+    }
+    // The default view already shows the newest advisory
+    if (target.id === forecastRecord?.id) return;
+    setModeEventId(target.id);
+    setFilters(prev => ({ ...prev, selectedEvents: [] }));
+  }, [countryEventRecords, forecastRecord]);
+
   const forecastRuns = useMemo(
     () => listForecastRuns(countryEventRecords, selectedCountry),
     [countryEventRecords, selectedCountry]
   );
   // Choosing an advisory changes the map and every figure, so a notice that this is not the newest
   // one belongs to the page, not to one panel
+  // Advisory age is read from the shared clock, so these statuses move on by themselves (TD-015)
+  const now = useNow();
   const advisoryStatus = useMemo(
     () =>
       !isPlanningMode && forecastExposure
         ? buildAdvisoryStatus({
+            now,
             issuedAt: activeEventRecord?.trackIssuedTime,
             latestIssuedAt: forecastRecord?.trackIssuedTime,
             timeline: forecastTimeline,
+            newerCount: activeEventRecord
+              ? countNewerAdvisories(
+                  forecastRuns,
+                  stormNameOf(activeEventRecord),
+                  activeEventRecord.trackIssuedTime
+                )
+              : undefined,
           })
         : null,
-    [isPlanningMode, forecastExposure, activeEventRecord, forecastRecord, forecastTimeline]
+    [
+      isPlanningMode,
+      forecastExposure,
+      activeEventRecord,
+      forecastRecord,
+      forecastTimeline,
+      forecastRuns,
+      now,
+    ]
   );
+
+  // What exports say about the run's standing: the API's status, or "superseded" when the dashboard knows a
+  // newer advisory exists for this storm (the same fact the header and map status line show), so an export of
+  // an older advisory can never read as the latest one.
+  const exportRunStatus =
+    advisoryStatus?.kind === 'older' ? 'superseded' : activeEventRecord?.modelRunStatus;
+  forecastExportRef.current = forecastFramingRef.current
+    ? {
+        issuedAt: issueTimeOf(activeEventRecord ?? {}) ?? undefined,
+        modelRunStatus: exportRunStatus,
+        windowUtc: forecastLayerControls?.windowUtc ?? null,
+        advisoryId: activeEventRecord?.cycloneName,
+        prioritiesUnverifiedAt: (nowMs: number) => {
+          if (!responsePriority) return false;
+          const age = advisoryAge(issueTimeOf(activeEventRecord ?? {}), nowMs)?.hours;
+          return isAdvisoryStale(age ?? null, responsePriority.thresholds);
+        },
+      }
+    : null;
   const assessmentRecord = useMemo(
     () =>
       newestRecord(
@@ -1726,7 +2017,7 @@ export default function DashboardView({
     if ((damagedBuildings || damagedRoads) && analysisMode !== 'forecast') {
       baseSteps.push({
         title: 'Inspect Asset-Level Damage',
-        body: 'View individual damaged buildings and road segments with severity ratings, precise coordinates, and damage classifications.',
+        body: 'The Roads tab lists damaged road segments and zooms to them. Damaged buildings are shown on the map; click one for its details.',
         selector: '[data-tour="asset-tabs"]',
         category: 'Analysis',
         targetLabel: 'Asset inspection',
@@ -1876,6 +2167,29 @@ export default function DashboardView({
   // that names a view keeps it, and a run is framed once so panning is never undone.
   const framedForecastRef = useRef<string | null>(null);
   const respectUrlViewRef = useRef(Boolean(urlState.center && urlState.zoom));
+  // Every other mode is about the islands themselves: back to the country's own view when one
+  // is chosen. Coming from Forecast the map would otherwise stay on the storm, where scenario
+  // layers are too small to draw and the map opens blank.
+  // Declared before the forecast framing below: it clears framedForecastRef, which must happen first
+  const lastFramedModeRef = useRef<AnalysisMode | null>(null);
+  useEffect(() => {
+    // The first load settles the mode; that is not a choice, and a shared link's view stays
+    if (lastFramedModeRef.current === null) {
+      if (!isLoadingData) lastFramedModeRef.current = analysisMode;
+      return;
+    }
+    if (lastFramedModeRef.current === analysisMode) return;
+    lastFramedModeRef.current = analysisMode;
+    if (analysisMode === 'forecast') {
+      // Frame the storm again when Forecast is chosen again
+      framedForecastRef.current = null;
+      return;
+    }
+    const country = COUNTRIES[selectedCountry];
+    if (!mapInstance || !country) return;
+    mapInstance.flyTo({ center: country.center, zoom: country.zoom, duration: 900 });
+  }, [analysisMode, isLoadingData, mapInstance, selectedCountry]);
+
   useEffect(() => {
     if (!forecastExposure || isPlanningMode || !mapInstance) return;
     const focus = forecastFocusCollection(forecastExposure, regionalImpactsGeoJSON);
@@ -1896,27 +2210,41 @@ export default function DashboardView({
     zoomToData,
   ]);
 
-  // Every other mode is about the islands themselves: back to the country's own view when one
-  // is chosen. Coming from Forecast the map would otherwise stay on the storm, where scenario
-  // layers are too small to draw and the map opens blank.
-  const lastFramedModeRef = useRef<AnalysisMode | null>(null);
+  // Post-disaster Assessment opens where the damage is, when the country's view would miss it.
+  // Once per country and event; a shared link's or reload's view is left as it was.
+  const keepLinkedViewRef = useRef(Boolean(urlState.center));
+  const framedDamageRef = useRef<string | null>(null);
   useEffect(() => {
-    // The first load settles the mode; that is not a choice, and a shared link's view stays
-    if (lastFramedModeRef.current === null) {
-      if (!isLoadingData) lastFramedModeRef.current = analysisMode;
-      return;
-    }
-    if (lastFramedModeRef.current === analysisMode) return;
-    lastFramedModeRef.current = analysisMode;
-    if (analysisMode === 'forecast') {
-      // Frame the storm again when Forecast is chosen again
-      framedForecastRef.current = null;
+    if (analysisMode !== 'assessment') {
+      framedDamageRef.current = null;
       return;
     }
     const country = COUNTRIES[selectedCountry];
-    if (!mapInstance || !country) return;
-    mapInstance.flyTo({ center: country.center, zoom: country.zoom, duration: 900 });
-  }, [analysisMode, isLoadingData, mapInstance, selectedCountry]);
+    if (isLoadingData || !mapInstance || !country || selectedRegion) return;
+    if (!regionalImpactsGeoJSON?.features?.length) return;
+    const key = `${selectedCountry}|${effectiveEventIds.join()}`;
+    if (framedDamageRef.current === key) return;
+    framedDamageRef.current = key;
+    if (keepLinkedViewRef.current) {
+      keepLinkedViewRef.current = false;
+      return;
+    }
+    const container = mapInstance.getContainer();
+    const bounds = damageFrame(regionalImpactsGeoJSON, country, {
+      width: container.clientWidth,
+      height: container.clientHeight,
+    });
+    if (bounds)
+      mapInstance.fitBounds(bounds, { padding: 60, maxZoom: country.zoom, duration: 900 });
+  }, [
+    analysisMode,
+    isLoadingData,
+    mapInstance,
+    selectedCountry,
+    selectedRegion,
+    regionalImpactsGeoJSON,
+    effectiveEventIds,
+  ]);
 
   // Choosing an area moves the map to it, so the click visibly does something
   const zoomedRegionRef = useRef<string | null>(null);
@@ -1968,6 +2296,10 @@ export default function DashboardView({
   // Until the first load returns there is no event, so the mode is a guess (it reads as Assessment).
   // Showing that guess flashed "No Impact Data Available" before the real view replaced it.
   const modeUnresolved = isLoadingData && !activeEventRecord && !isPlanningMode;
+  // A forecast's figures belong to the advisory that was on screen. While the next one loads they are
+  // stale (QA H7: the old advisory's numbers stayed readable under the spinner), so the panels show their
+  // loading state instead of a figure that no longer matches the header.
+  const figuresStale = isLoadingData && !isPlanningMode && !!forecastExposure;
   const canAnimateCyclone =
     !modeUnresolved && (analysisMode === 'assessment' || analysisMode === 'forecast');
 
@@ -1984,6 +2316,10 @@ export default function DashboardView({
     : isPlanningMode
       ? showScenarioLayer
       : false;
+  useEffect(() => {
+    scenarioExportRef.current =
+      isPlanningMode && inundationLayerOn ? effectiveHazardScenario : null;
+  }, [isPlanningMode, inundationLayerOn, effectiveHazardScenario]);
 
   // A user's scenario pick is remembered per kind, so switching away and back
   // restores it rather than replacing it with a default.
@@ -2028,7 +2364,7 @@ export default function DashboardView({
   );
 
   // The header's event picker: forecast storms with their advisories, then observed events
-  const stormGroups = useMemo(() => groupForecastRuns(forecastRuns), [forecastRuns]);
+  const stormGroups = useMemo(() => groupForecastRuns(forecastRuns, now), [forecastRuns, now]);
   const observedEventOptions = useMemo(
     () =>
       countryEventRecords
@@ -2172,6 +2508,12 @@ export default function DashboardView({
     unknown
   > | null>(null);
 
+  // Which selection the figures held belong to: they lag a change of scenario while loading
+  const [riskSummaryFor, setRiskSummaryFor] = useState<{
+    country: string;
+    scenario: HazardScenarioSelection;
+  } | null>(null);
+
   useEffect(() => {
     if (!effectiveHazardScenario) {
       setHazardScenarioRiskSummary(null);
@@ -2183,11 +2525,13 @@ export default function DashboardView({
       .then(summary => {
         if (!controller.signal.aborted) {
           setHazardScenarioRiskSummary(summary);
+          setRiskSummaryFor({ country: selectedCountry, scenario: effectiveHazardScenario });
         }
       })
       .catch(() => {
         if (!controller.signal.aborted) {
           setHazardScenarioRiskSummary(null);
+          setRiskSummaryFor({ country: selectedCountry, scenario: effectiveHazardScenario });
         }
       });
 
@@ -2202,6 +2546,8 @@ export default function DashboardView({
   const hazardScenarioRiskSummaryId =
     typeof hazardScenarioRiskSummary?.id === 'number' ? hazardScenarioRiskSummary.id : null;
 
+  const [breakdownFor, setBreakdownFor] = useState<number | null>(null);
+
   useEffect(() => {
     if (hazardScenarioRiskSummaryId === null) {
       setHazardScenarioBreakdown(null);
@@ -2212,11 +2558,13 @@ export default function DashboardView({
       .then(breakdown => {
         if (!controller.signal.aborted) {
           setHazardScenarioBreakdown(breakdown);
+          setBreakdownFor(hazardScenarioRiskSummaryId);
         }
       })
       .catch(() => {
         if (!controller.signal.aborted) {
           setHazardScenarioBreakdown(null);
+          setBreakdownFor(hazardScenarioRiskSummaryId);
         }
       });
 
@@ -2517,12 +2865,13 @@ export default function DashboardView({
       (left, right) => (right.totalEconomicDamage || 0) - (left.totalEconomicDamage || 0)
     )[0];
 
-    const exposedPopulation =
+    // null (shown as a dash) when no source has a population figure: never an estimate, never 0
+    const exposedPopulation: number | null =
       csvPopulationTotal > 0
         ? csvPopulationTotal
-        : aggregatedEventData.reduce(
-            (sum, row) => sum + (Number(row.totalAffectedPopulation) || 0),
-            0
+        : aggregatedEventData.reduce<number | null>(
+            (sum, row) => addKnownPopulation(sum, row.totalAffectedPopulation),
+            null
           );
     const estimatedLoss =
       csvLossTotal > 0
@@ -2546,7 +2895,7 @@ export default function DashboardView({
       {
         id: 'headline-population',
         label: 'Exposed population',
-        value: exposedPopulation,
+        value: exposedPopulation ?? '—',
         subtitle: `${COUNTRIES[selectedCountry].name} current view`,
         icon: Users,
         color: 'border-cyan-500/40 text-slate-100',
@@ -2639,6 +2988,10 @@ export default function DashboardView({
 
     setIsLoadingData(true);
     setDataLoadError(null);
+    // A read for the previous selection must not land on this one
+    damageLoadAbortRef.current.buildings?.abort('New data load requested');
+    damageLoadAbortRef.current.roads?.abort('New data load requested');
+    setDamageRowsReady(false);
     setDamagedBuildings(null);
     setDamagedRoads(null);
     setExposureData([]);
@@ -2649,10 +3002,12 @@ export default function DashboardView({
     setImpactByAssetType([]);
     setImpactBySector(undefined);
     setNationalSummary(undefined);
+    setLossSources(undefined);
     setRegionalSummary([]);
     setRegionalSummaryBySector([]);
     setCycloneTrackData(null);
     setCycloneForecast(null);
+    setAdvisoryReleases(null);
     setExpandedEvents([]);
     setEvents([]);
     setPartnerHazardLayers([]);
@@ -2772,6 +3127,7 @@ export default function DashboardView({
       if (realData.nationalSummary) {
         setNationalSummary(realData.nationalSummary);
       }
+      if (realData.lossSources) setLossSources(realData.lossSources as never);
 
       if (realData.regionalSummary) {
         setRegionalSummary(realData.regionalSummary);
@@ -2782,6 +3138,7 @@ export default function DashboardView({
 
       setRegionalImpactsGeoJSON(realData.regionalImpacts ?? null);
       setForecastExposure(realData.forecastExposure ?? null);
+      setForecastOutOfCountry(realData.forecastOutOfCountry ?? null);
       setPreviousForecast(realData.previousForecast ?? null);
       setForecastTimeline(realData.forecastTimeline ?? []);
       setActiveEventRecord(realData.activeEventRecord ?? null);
@@ -2803,6 +3160,11 @@ export default function DashboardView({
 
       if (realData.damagedBuildings) {
         setDamagedBuildings(realData.damagedBuildings);
+      }
+      setDamageRowsReady(true);
+
+      if (realData.advisoryReleases !== undefined) {
+        setAdvisoryReleases(realData.advisoryReleases);
       }
 
       if (realData.cycloneForecast) {
@@ -2851,7 +3213,12 @@ export default function DashboardView({
             });
           }
 
+          // The first pass may have found no risk tables yet; this pass says where they came from
+          setDevDataSourceLabel(label => withRiskSource(label, supplementary.riskDataSource));
           if (supplementary.nationalSummary) setNationalSummary(supplementary.nationalSummary);
+          if (supplementary.lossSources) {
+            setLossSources(previous => ({ ...previous, ...supplementary.lossSources }) as never);
+          }
           if (supplementary.impactByAsset) setImpactByAssetType(supplementary.impactByAsset);
           if (supplementary.impactBySector) setImpactBySector(supplementary.impactBySector);
           if (supplementary.regionalSummaryBySector) {
@@ -2981,6 +3348,35 @@ export default function DashboardView({
     setShowToast(true);
     toastTimeoutRef.current = setTimeout(() => setShowToast(false), 5000);
   }, [damageLoadError]);
+
+  // A closed drawer is inert, which drops focus from anything inside it. Remember what opened each drawer (the
+  // button the user was on) and give focus back to it when the drawer closes with nothing else focused. This
+  // is declared before the effect below, which moves focus into a drawer that has just opened.
+  const drawerOpenerRef = useRef<Record<'filters' | 'map' | 'summary', HTMLElement | null>>({
+    filters: null,
+    map: null,
+    summary: null,
+  });
+  const drawerWasOpenRef = useRef({
+    filters: showFilters,
+    map: showMapControls,
+    summary: showSummary,
+  });
+  useEffect(() => {
+    const now = { filters: showFilters, map: showMapControls, summary: showSummary };
+    for (const key of ['filters', 'map', 'summary'] as const) {
+      const active = document.activeElement as HTMLElement | null;
+      // Chrome drops focus from a newly inert element a frame later, so focus inside one counts as lost too
+      const focusIsLost = !active || active === document.body || !!active.closest('[inert]');
+      if (now[key] && !drawerWasOpenRef.current[key]) {
+        drawerOpenerRef.current[key] = focusIsLost ? null : active;
+      } else if (!now[key] && drawerWasOpenRef.current[key] && focusIsLost) {
+        const opener = drawerOpenerRef.current[key];
+        if (opener?.isConnected) opener.focus();
+      }
+    }
+    drawerWasOpenRef.current = now;
+  }, [showFilters, showMapControls, showSummary]);
 
   useEffect(() => {
     const activePanel = showFilters
@@ -3219,7 +3615,8 @@ export default function DashboardView({
                       onPick={handlePickEvent}
                     />
                     {(advisoryStatus?.kind === 'older' ||
-                      advisoryStatus?.kind === 'latest-aging') && (
+                      advisoryStatus?.kind === 'latest-aging' ||
+                      advisoryStatus?.kind === 'unknown-time') && (
                       <AdvisoryStatusBanner
                         variant="pill"
                         status={advisoryStatus}
@@ -3325,22 +3722,61 @@ export default function DashboardView({
                   countryName={COUNTRIES[selectedCountry].name}
                   fullCountryName={COUNTRIES[selectedCountry].fullName}
                   countryCode={selectedCountry}
-                  cycloneEventName={exportEvents[0]?.name || countryEvents[0]?.name}
+                  cycloneEventName={
+                    // The event record, as the header names it: the event list can hold only sector rows
+                    activeEventRecord?.name ?? exportEvents.find(e => !e.parentEventId)?.name
+                  }
                   impactBySector={scopedRisk.impactBySector}
                   nationalSummary={scopedRisk.nationalSummary}
+                  regionalSummary={scopedRisk.regionalSummary}
+                  mapStyle={mapStyle}
+                  assessmentMeta={{
+                    eventDate: activeEventRecord?.date ?? null,
+                    dataSource: activeEventRecord?.dataSource ?? null,
+                    modelRunDate:
+                      activeEventRecord?.modelRunFinishedAt ??
+                      activeEventRecord?.modelRunCreatedAt ??
+                      null,
+                    // The regional summary is the broader area (Vanuatu: province)
+                    areaWord: COUNTRY_CONFIGS[selectedCountry].ui.broaderAreaSingular.toLowerCase(),
+                  }}
+                  lossSources={lossSources}
                   mapInstance={mapInstance}
                   hazardScenario={
                     isPlanningMode && inundationLayerOn ? effectiveHazardScenario : null
                   }
+                  scenarioReport={
+                    isPlanningMode && effectiveHazardScenario
+                      ? {
+                          scenario: effectiveHazardScenario,
+                          floodLayerOn: inundationLayerOn,
+                          ready:
+                            riskSummaryFor?.scenario === effectiveHazardScenario &&
+                            riskSummaryFor.country === selectedCountry &&
+                            (hazardScenarioRiskSummaryId === null ||
+                              breakdownFor === hazardScenarioRiskSummaryId),
+                          riskSummary: hazardScenarioRiskSummary,
+                          breakdown: hazardScenarioBreakdown,
+                          credits: mapExportCredits({
+                            basemapStyle: String(basemapStyle),
+                            eezVisible: showEez,
+                          }),
+                        }
+                      : null
+                  }
                   forecastExposure={!isPlanningMode ? forecastExposure : null}
+                  getForecastFocusBounds={getForecastFocusBounds}
                   forecastBrief={
                     !isPlanningMode && forecastExposure
                       ? {
                           countryName: COUNTRIES[selectedCountry].name,
+                          countryCode: selectedCountry,
                           eventName: activeEventRecord?.name ?? 'Forecast',
-                          issuedAt: activeEventRecord?.trackIssuedTime || activeEventRecord?.date,
+                          issuedAt: issueTimeOf(activeEventRecord ?? {}) ?? undefined,
                           runCompletedAt: activeEventRecord?.modelRunFinishedAt,
-                          modelRunStatus: activeEventRecord?.modelRunStatus,
+                          modelRunStatus: exportRunStatus,
+                          forecastWindow: forecastLayerControls?.windowUtc ?? null,
+                          advisoryId: activeEventRecord?.cycloneName,
                           layerSummary: forecastLayerControls?.summary ?? 'none',
                           activeLayers: forecastLayerControls
                             ? forecastLayerControls.options
@@ -3356,14 +3792,33 @@ export default function DashboardView({
                                 isCustom: responsePriority.isCustom,
                                 staleAfterHours: responsePriority.thresholds.staleAfterHours,
                                 ageHours: responsePriority.ageHours,
+                                issues: (responsePriority.thresholds.issues ?? []).map(
+                                  issue => `${issue.where} ${issue.message}`
+                                ),
                               }
                             : null,
+                          priorityAt: responsePriority
+                            ? (nowMs: number) => {
+                                const at = responsePriority.evaluateAt(nowMs);
+                                return {
+                                  results: at.results,
+                                  counts: at.counts,
+                                  isCustom: responsePriority.isCustom,
+                                  staleAfterHours: responsePriority.thresholds.staleAfterHours,
+                                  ageHours: at.ageHours,
+                                  issues: (responsePriority.thresholds.issues ?? []).map(
+                                    issue => `${issue.where} ${issue.message}`
+                                  ),
+                                };
+                              }
+                            : undefined,
                         }
                       : undefined
                   }
                   forecastMeta={{
                     eventName: activeEventRecord?.name,
-                    issuedAt: activeEventRecord?.trackIssuedTime || activeEventRecord?.date,
+                    countryName: COUNTRIES[selectedCountry].name,
+                    issuedAt: issueTimeOf(activeEventRecord ?? {}) ?? undefined,
                     runCompletedAt: activeEventRecord?.modelRunFinishedAt,
                   }}
                 />
@@ -3393,6 +3848,7 @@ export default function DashboardView({
                       id: 'compare',
                       label: 'Compare countries',
                       icon: <Scale className="h-4 w-4" />,
+                      hidden: !SHOW_COUNTRY_COMPARISON,
                       onSelect: () => setShowCompareModal(true),
                     },
                     {
@@ -3614,6 +4070,8 @@ export default function DashboardView({
         <div
           ref={filterPanelRef}
           data-tour="filter-panel"
+          // A closed drawer is only clipped or slid away, so without this its buttons stay in the tab order
+          inert={!showFilters}
           className={`fixed inset-y-0 flex flex-col left-0 z-[40] w-full max-w-[min(24rem,100vw)] transform transition-transform duration-300 ease-out shadow-2xl
             ${showFilters ? 'translate-x-0' : '-translate-x-full'} 
             md:static md:transform-none md:shadow-none ${showFilters ? 'md:w-80' : 'md:w-0 md:overflow-hidden'}`}
@@ -3673,6 +4131,7 @@ export default function DashboardView({
         <div
           ref={mapPanelRef}
           data-tour="map-panel"
+          inert={!showMapControls}
           className={`fixed inset-y-0 flex flex-col left-0 z-[40] w-full max-w-[min(24rem,100vw)] transform transition-transform duration-300 ease-out shadow-2xl
             ${showMapControls ? 'translate-x-0' : '-translate-x-full'} 
             md:static md:transform-none md:shadow-none ${showMapControls ? 'md:w-80' : 'md:w-0 md:overflow-hidden'}`}
@@ -3689,9 +4148,6 @@ export default function DashboardView({
           </div>
           <div className="flex min-h-0 flex-1 flex-col">
             <MapPanel
-              forecastRuns={!isPlanningMode && activeEventRecord?.isForecast ? forecastRuns : []}
-              activeForecastRunId={activeEventRecord?.id ?? null}
-              onForecastRunSelect={setModeEventId}
               forecastLayers={!isPlanningMode ? forecastLayerControls : null}
               forecastLayersFocusKey={forecastLayersFocusKey}
               mapStyle={mapStyle}
@@ -3746,6 +4202,16 @@ export default function DashboardView({
               onResetUserPreferences={handleResetUserPreferences}
               basemapStyle={basemapStyle}
               onBasemapChange={handleBasemapChange}
+              eez={{
+                visible: showEez,
+                onVisibleChange: setShowEez,
+                status: eezStatus,
+                onRetry: () => setEezRetryKey(key => key + 1),
+                onView: handleMapViewRequest,
+                hasForecast: !isPlanningMode && forecastFocusView !== null,
+                // All four dashboard countries have a zone of their own (checked by the asset test)
+                hasCountryEez: true,
+              }}
               hazardScenarioLayers={isPlanningMode ? planningScenarioLayers : []}
               hazardScenarioSelection={effectiveHazardScenario}
               hazardScenarioCurve={hazardScenarioCurve}
@@ -3810,12 +4276,18 @@ export default function DashboardView({
               selectedCountry={selectedCountry}
               mapStyle={mapStyle}
               basemapStyle={basemapStyle}
+              showEez={showEez}
+              onEezStatusChange={setEezStatus}
+              eezRetryKey={eezRetryKey}
+              viewCommand={mapViewCommand}
               is3DView={is3DView}
               extrusionMode={extrusionMode}
               extrusionExaggeration={extrusionExaggeration}
               showWindLayer={windLayerOn}
               showInundationLayer={inundationLayerOn}
               onLayersLoadingChange={setIsLoadingLayers}
+              onHazardLayerIssue={setHazardLayerIssue}
+              hazardRetryKey={hazardRetryKey}
               onActiveWmsLayersChange={setActiveWmsLayers}
               partnerHazardLayers={partnerHazardLayers}
               hazardLayerMode={viewMode}
@@ -3856,6 +4328,8 @@ export default function DashboardView({
               <ForecastLayers
                 map={mapInstance}
                 controls={forecastLayerControls}
+                status={mapStatusLine(advisoryStatus)}
+                onSelectAdvisory={setModeEventId}
                 // The animation draws the same track; two copies would only thicken the line
                 hiddenOverlays={
                   showCycloneControls && canAnimateCyclone && cycloneForecast ? ['track'] : []
@@ -3867,6 +4341,15 @@ export default function DashboardView({
                 }}
               />
             )}
+
+            <HazardLayerStatus
+              loading={isHazardsLoading && (windLayerOn || inundationLayerOn) && !hazardZoomBlocked}
+              issue={hazardLayerIssue}
+              onRetry={() => {
+                setHazardLayerIssue(null);
+                setHazardRetryKey(key => key + 1);
+              }}
+            />
 
             {newAdvisory && (
               <NewAdvisoryBanner
@@ -3888,7 +4371,7 @@ export default function DashboardView({
                     Loading {COUNTRIES[selectedCountry].name}...
                   </h3>
                   <p className="text-sm text-slate-300">
-                    Fetching hazard layers and impact data from THREDDS server
+                    Getting the latest forecasts, hazard layers and impact data
                   </p>
                 </div>
               </div>
@@ -3975,7 +4458,7 @@ export default function DashboardView({
             )}
           </div>
 
-          {showAnalytics && !isPlanningMode && forecastExposure && (
+          {showAnalytics && !isPlanningMode && forecastExposure && !figuresStale && (
             <ForecastExposureTables
               exposure={forecastExposure}
               areaLabel={countryUi.broaderAreaSingular}
@@ -3985,7 +4468,7 @@ export default function DashboardView({
               }
             />
           )}
-          {showAnalytics && modeUnresolved && <LoadingDataWorkspace />}
+          {showAnalytics && (modeUnresolved || figuresStale) && <LoadingDataWorkspace />}
           {showAnalytics && !modeUnresolved && (isPlanningMode || !forecastExposure) && (
             <BottomTabs
               events={countryEvents}
@@ -4006,7 +4489,6 @@ export default function DashboardView({
               regionalImpacts={scopedRisk.regionalImpactsGeoJSON}
               hazardLossScope={hazardLossScope}
               hazardLossScopeComplete={scopedRisk.complete}
-              damagedBuildings={damagedBuildings}
               damagedRoads={damagedRoads}
               onZoomToAsset={handleZoomToAsset}
               onRequestDamageData={handleRequestDamageData}
@@ -4022,6 +4504,7 @@ export default function DashboardView({
         {/* Right Summary Panel */}
         <div
           ref={summaryPanelRef}
+          inert={!showSummary}
           className={`fixed inset-y-0 flex flex-col right-0 z-[40] w-full max-w-[min(24rem,100vw)] transform transition-transform duration-300 ease-out bg-transparent shadow-2xl
             md:static md:inset-auto md:h-full md:flex-shrink-0 md:shadow-none
             ${
@@ -4041,7 +4524,7 @@ export default function DashboardView({
             </button>
           </div>
           <div className="flex min-h-0 flex-1 flex-col">
-            {modeUnresolved ? (
+            {modeUnresolved || figuresStale ? (
               <LoadingSummaryPanel countryName={COUNTRIES[selectedCountry].name} />
             ) : !isPlanningMode && forecastExposure ? (
               <ForecastExposureSummary
@@ -4057,6 +4540,7 @@ export default function DashboardView({
                 summary={{
                   timeline: forecastTimeline,
                   latestIssuedAt: forecastRecord?.trackIssuedTime ?? null,
+                  newerCount: advisoryStatus?.newer?.count,
                   statusShownAbove: true,
                   onSwitchToLatest: forecastRecord
                     ? () => handlePickEvent(forecastRecord.id)
@@ -4065,7 +4549,10 @@ export default function DashboardView({
                 }}
               />
             ) : !isPlanningMode && activeEventRecord?.isForecast && !isLoadingData ? (
-              <ForecastRunStatusPanel event={activeEventRecord} />
+              <ForecastRunStatusPanel
+                event={activeEventRecord}
+                outOfCountry={forecastOutOfCountry}
+              />
             ) : (
               <SummaryPanel
                 notice={
@@ -4091,6 +4578,7 @@ export default function DashboardView({
                 regionalSummary={scopedRisk.regionalSummary}
                 regionalSummaryBySector={scopedRisk.regionalSummaryBySector}
                 impactBySector={scopedRisk.impactBySector}
+                regionalImpacts={scopedRisk.regionalImpactsGeoJSON}
                 hazardLossScope={hazardLossScope}
                 hazardLossScopeComplete={scopedRisk.complete}
                 hazardLossMayDoubleCount={scopedRisk.mayDoubleCount}
@@ -4115,7 +4603,12 @@ export default function DashboardView({
         />
       )}
 
-      <CountryComparisonModal open={showCompareModal} onClose={() => setShowCompareModal(false)} />
+      {SHOW_COUNTRY_COMPARISON && (
+        <CountryComparisonModal
+          open={showCompareModal}
+          onClose={() => setShowCompareModal(false)}
+        />
+      )}
 
       <GuidedTour
         open={isTourOpen}

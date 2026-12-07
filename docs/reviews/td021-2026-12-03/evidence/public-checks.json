@@ -1,0 +1,74 @@
+[
+  {
+    "path": "/partner2/",
+    "exit": 0,
+    "http_and_tls_verify": "308 0",
+    "error": ""
+  },
+  {
+    "path": "/partner2/api/health",
+    "exit": 0,
+    "http_and_tls_verify": "503 0",
+    "error": ""
+  },
+  {
+    "path": "/partner2/api/stats",
+    "exit": 0,
+    "http_and_tls_verify": "500 0",
+    "error": ""
+  },
+  {
+    "path": "/partner2/api/stats/",
+    "exit": 0,
+    "http_and_tls_verify": "308 0",
+    "error": ""
+  },
+  {
+    "path": "/partner2/api/stats?type=regional&group_by=region_name",
+    "exit": 0,
+    "http_and_tls_verify": "500 0",
+    "error": ""
+  },
+  {
+    "path": "/partner2/api/regions",
+    "exit": 0,
+    "http_and_tls_verify": "500 0",
+    "error": ""
+  },
+  {
+    "path": "/partner2/api/regions/",
+    "exit": 0,
+    "http_and_tls_verify": "308 0",
+    "error": ""
+  },
+  {
+    "path": "//partner2/api/stats",
+    "exit": 0,
+    "http_and_tls_verify": "308 0",
+    "error": ""
+  },
+  {
+    "path": "/partner2/api/./stats",
+    "exit": 0,
+    "http_and_tls_verify": "500 0",
+    "error": ""
+  },
+  {
+    "path": "/partner2/api/%73tats",
+    "exit": 0,
+    "http_and_tls_verify": "404 0",
+    "error": ""
+  },
+  {
+    "path": "/api/stats",
+    "exit": 0,
+    "http_and_tls_verify": "502 0",
+    "error": ""
+  },
+  {
+    "path": "/api/regions",
+    "exit": 0,
+    "http_and_tls_verify": "502 0",
+    "error": ""
+  }
+]

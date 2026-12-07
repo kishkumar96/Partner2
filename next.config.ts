@@ -30,6 +30,9 @@ const basePath =
     : configuredBasePath;
 
 const nextConfig: NextConfig = {
+  // `next dev` otherwise rewrites the tracked AGENTS.md on every start
+  agentRules: false,
+
   // Base path for subdirectory deployment (disabled in dev for convenience)
   basePath,
 
@@ -143,6 +146,7 @@ const nextConfig: NextConfig = {
 
   // Performance budgets
   experimental: {
+    agentUpgrade: "security",
     optimizePackageImports: ['lucide-react', 'chart.js', 'react-chartjs-2', 'maplibre-gl'],
     // Enable faster builds with Webpack 5 module federation
     esmExternals: true,

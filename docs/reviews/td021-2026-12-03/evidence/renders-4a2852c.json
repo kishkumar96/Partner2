@@ -1,0 +1,142 @@
+{
+  "national/summary": {
+    "sha256": "0204f1c7e0098856e359708fc57be101e6887d323f107e44b600422263090ef1",
+    "length": 51603
+  },
+  "national/impact": {
+    "sha256": "e7330d416fcce546dc248e66b8a87033b09f717c06877c11f4490064f41d25f2",
+    "length": 4454
+  },
+  "national/exposure": {
+    "sha256": "6ed0c553a448b7047c84453dff32ed554157d965cbd08badeabd1b795dac1473",
+    "length": 3170
+  },
+  "national/sector": {
+    "sha256": "81a67d96e1e1d5731e9dd001e329f850d67ac247a44657064824fc65420ee3c0",
+    "length": 3095
+  },
+  "national/asset": {
+    "sha256": "5a8c5c46dc62382c271a0d01f694571574a06bd3ba2f16a47993d0cc3b7dd863",
+    "length": 3112
+  },
+  "selected-region/summary": {
+    "sha256": "3989837245a7185674412551969cb874e72910701759576364309f5982efe1ff",
+    "length": 52052
+  },
+  "selected-region/impact": {
+    "sha256": "b9622aaf4f486048e6a01ac12c6c2c2295fb11c049049b9e1756ce845cbd91d3",
+    "length": 2923
+  },
+  "selected-region/exposure": {
+    "sha256": "aa3cfe4ad854f39a4c918a6f60bf51a5e396836253d1f220095e3176dcfea4f4",
+    "length": 3170
+  },
+  "selected-region/sector": {
+    "sha256": "6a26784cd6ca5302abff562318fc46550a9501b1281a12e232e6f7e8f09f9256",
+    "length": 3095
+  },
+  "selected-region/asset": {
+    "sha256": "97abf533086e542e8cd844dbd01f236a3dce4e451a909d0a1f6ffa482d3ff84e",
+    "length": 3112
+  },
+  "scenario-null/summary": {
+    "sha256": "f24aa0e50c811674c94c148dd1b3ba83e3890264587c9372236eafb965cc5ccd",
+    "length": 2303
+  },
+  "scenario-null/impact": {
+    "sha256": "e7330d416fcce546dc248e66b8a87033b09f717c06877c11f4490064f41d25f2",
+    "length": 4454
+  },
+  "scenario-null/exposure": {
+    "sha256": "6ed0c553a448b7047c84453dff32ed554157d965cbd08badeabd1b795dac1473",
+    "length": 3170
+  },
+  "scenario-null/sector": {
+    "sha256": "81a67d96e1e1d5731e9dd001e329f850d67ac247a44657064824fc65420ee3c0",
+    "length": 3095
+  },
+  "scenario-null/asset": {
+    "sha256": "5a8c5c46dc62382c271a0d01f694571574a06bd3ba2f16a47993d0cc3b7dd863",
+    "length": 3112
+  },
+  "scenario-zero/summary": {
+    "sha256": "f24aa0e50c811674c94c148dd1b3ba83e3890264587c9372236eafb965cc5ccd",
+    "length": 2303
+  },
+  "scenario-zero/impact": {
+    "sha256": "e7330d416fcce546dc248e66b8a87033b09f717c06877c11f4490064f41d25f2",
+    "length": 4454
+  },
+  "scenario-zero/exposure": {
+    "sha256": "6ed0c553a448b7047c84453dff32ed554157d965cbd08badeabd1b795dac1473",
+    "length": 3170
+  },
+  "scenario-zero/sector": {
+    "sha256": "81a67d96e1e1d5731e9dd001e329f850d67ac247a44657064824fc65420ee3c0",
+    "length": 3095
+  },
+  "scenario-zero/asset": {
+    "sha256": "5a8c5c46dc62382c271a0d01f694571574a06bd3ba2f16a47993d0cc3b7dd863",
+    "length": 3112
+  },
+  "scenario-one-value/summary": {
+    "sha256": "29f884d38add6cfe8036875c51a1bc33e7d457797e928c850e5c1f3cd78f1b32",
+    "length": 2306
+  },
+  "scenario-one-value/impact": {
+    "sha256": "e7330d416fcce546dc248e66b8a87033b09f717c06877c11f4490064f41d25f2",
+    "length": 4454
+  },
+  "scenario-one-value/exposure": {
+    "sha256": "6ed0c553a448b7047c84453dff32ed554157d965cbd08badeabd1b795dac1473",
+    "length": 3170
+  },
+  "scenario-one-value/sector": {
+    "sha256": "81a67d96e1e1d5731e9dd001e329f850d67ac247a44657064824fc65420ee3c0",
+    "length": 3095
+  },
+  "scenario-one-value/asset": {
+    "sha256": "5a8c5c46dc62382c271a0d01f694571574a06bd3ba2f16a47993d0cc3b7dd863",
+    "length": 3112
+  },
+  "empty/summary": {
+    "sha256": "baace811cfafe3f111f8d5d2733b406660ce3f16fc19c2b73744cfeac8750ed2",
+    "length": 1079
+  },
+  "empty/impact": {
+    "sha256": "d87132cd549ae33c2f9442f6f9c9aeae053dcf0c5acb81040cc2028aa4cff6ee",
+    "length": 2229
+  },
+  "empty/exposure": {
+    "sha256": "b5e3715b961affd905d6a8ead3415eed05679ca91df88c2f37d3e3e7ca7e3f8a",
+    "length": 3170
+  },
+  "empty/sector": {
+    "sha256": "291130e17702037bd500b2cc03a6209d41cb65af895d47e61e1b80294eadf3c2",
+    "length": 3095
+  },
+  "empty/asset": {
+    "sha256": "9c9f95fe9411f011eba347e16a229a43462d915e634d7108b9c506999b67f0dd",
+    "length": 3112
+  },
+  "missing-loss-population/summary": {
+    "sha256": "ee0facfeaa0402810be091846947e2747e01ea27e5a8fa09619d94657b58318a",
+    "length": 51969
+  },
+  "missing-loss-population/impact": {
+    "sha256": "eb76472286f10fdefb2285254911113f3eff9d72533db22b245e8e22ed4eaad8",
+    "length": 2913
+  },
+  "missing-loss-population/exposure": {
+    "sha256": "aa3cfe4ad854f39a4c918a6f60bf51a5e396836253d1f220095e3176dcfea4f4",
+    "length": 3170
+  },
+  "missing-loss-population/sector": {
+    "sha256": "6a26784cd6ca5302abff562318fc46550a9501b1281a12e232e6f7e8f09f9256",
+    "length": 3095
+  },
+  "missing-loss-population/asset": {
+    "sha256": "97abf533086e542e8cd844dbd01f236a3dce4e451a909d0a1f6ffa482d3ff84e",
+    "length": 3112
+  }
+}

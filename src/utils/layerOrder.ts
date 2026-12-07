@@ -42,6 +42,12 @@ export const LAYER_ORDER = {
   'wms-storm-surge-layer': 12,
   'wms-wave-height-layer': 13,
 
+  // Pacific EEZ context: above the WMS rasters, below every data overlay
+  'pacific-eez-outline': 16,
+  'pacific-eez-selected': 17,
+  'pacific-eez-labels': 18,
+  'pacific-eez-labels-minor': 19,
+
   // Rapid Exposure Forecast overlays (see ForecastLayers)
   'forecast-floodplain-fill': 32,
   'forecast-floodplain-line': 33,
@@ -60,12 +66,22 @@ export const LAYER_ORDER = {
   'intensity-heatmap': 35,
 
   // Cyclone tracks and forecasts
+  'forecast-advisory-tracks': 38,
+  'forecast-wind-radii-fill': 38.2,
+  'forecast-wind-radii-line': 38.4,
   'forecast-track-distance-line': 39,
   'cyclone-forecast-track-line': 40,
   'cyclone-forecast-points': 41,
+  'cyclone-category-forecast-line': 40,
+  'cyclone-category-labels': 42,
+  'cyclone-category-hit': 42,
   'cyclone-historical-track': 42,
   'forecast-cyclone-track-casing': 43,
   'forecast-cyclone-track-line': 44,
+  'forecast-track-times-dot': 45,
+  'forecast-track-times-label': 46,
+  'forecast-advisory-origins': 47,
+  'forecast-advisory-origins-label': 48,
 
   // Damaged infrastructure
   'damaged-roads-layer': 50,

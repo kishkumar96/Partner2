@@ -19,13 +19,19 @@ import {
 } from '@/utils/colorSystem';
 import { debugLogger } from '@/utils/debugLogger';
 import { logger } from '@/utils/logger';
+import { whenStyleReady } from '@/utils/whenStyleReady';
+import { enforceLayerStack } from '@/utils/layerStack';
 import type { CycloneForecastPoint } from '@/utils/cycloneAnimationLoader';
 import type { StoryBeat } from '@/utils/cycloneStory';
 import HazardScenarioBadge from './HazardScenarioBadge';
-import RealDataLayers from './RealDataLayers';
+import FloodMapKey from './FloodMapKey';
+import RealDataLayers, { type HazardLayerIssue } from './RealDataLayers';
+import DamagedAreaLabels from './DamagedAreaLabels';
 import RegionalImpactsLayer, { type RegionalImpactsDebugState } from './RegionalImpactsLayer';
 import DamagedBuildingsLayer from './DamagedBuildingsLayer';
 import DamagedRoadsLayer from './DamagedRoadsLayer';
+import PacificEezLayer from './PacificEezLayer';
+import { applyMapViewCommand, type EezStatus, type MapViewCommand } from '@/utils/pacificEez';
 import CycloneAnimationLayer from './CycloneAnimationLayer';
 import CycloneAnimationToggle from './CycloneAnimationToggle';
 import CycloneStoryOverlay from './CycloneStoryOverlay';
@@ -246,6 +252,10 @@ interface MapViewProps {
   showWindLayer?: boolean;
   showInundationLayer?: boolean;
   onLayersLoadingChange?: (isLoading: boolean) => void;
+  /** A hazard scenario that could not be drawn, or null once one is (see HazardLayerStatus) */
+  onHazardLayerIssue?: (issue: HazardLayerIssue | null) => void;
+  /** Bump to try the hazard layers again after a failed read */
+  hazardRetryKey?: number;
   onActiveWmsLayersChange?: (layers: RealWMSLayer[]) => void;
   partnerHazardLayers?: RealWMSLayer[];
   /** Hold hazard raster requests until the dashboard data has loaded */
@@ -255,6 +265,13 @@ interface MapViewProps {
   showImpactShading?: boolean;
   /** Shade areas by Rapid Exposure Forecast wind band instead of loss */
   forecastDanger?: boolean;
+  /** Pacific EEZ outlines under the data overlays. Off unless the dashboard turns them on. */
+  showEez?: boolean;
+  onEezStatusChange?: (status: EezStatus) => void;
+  /** Bump to try the EEZ files again after a failure */
+  eezRetryKey?: number;
+  /** A view change asked for by the controls: Pacific overview, back to the country, or its EEZ */
+  viewCommand?: MapViewCommand | null;
   /** Event layers only, planning-scenario layers only, or both */
   hazardLayerMode?: HazardLayerMode;
   damagedBuildings?: GeoJSON.FeatureCollection<GeoJSON.Geometry, BuildingProperties> | null;
@@ -304,12 +321,18 @@ export default function MapView({
   showWindLayer = true,
   showInundationLayer = true,
   onLayersLoadingChange,
+  onHazardLayerIssue,
+  hazardRetryKey = 0,
   onActiveWmsLayersChange,
   partnerHazardLayers = [],
   dataReady = true,
   hazardScenarioSelection,
   showImpactShading = true,
   forecastDanger = false,
+  showEez = false,
+  onEezStatusChange,
+  eezRetryKey = 0,
+  viewCommand = null,
   hazardLayerMode = 'all',
   damagedBuildings,
   damagedRoads,
@@ -351,6 +374,11 @@ export default function MapView({
   const styleLoadAttemptsRef = useRef(0);
   const mapStyleRef = useRef(mapStyle);
   const appliedBasemapStyleRef = useRef<string | StyleSpecification | null>(null);
+  // For the effect that creates the map, which must not rerun on a basemap change
+  const basemapStyleRef = useRef(basemapStyle);
+  useEffect(() => {
+    basemapStyleRef.current = basemapStyle;
+  }, [basemapStyle]);
   const skipNextCountryFlyToRef = useRef(false);
   const lastFlownCountryRef = useRef<CountryCode | null>(null);
   // Opt-in (?regionalDebug=1) on localhost: always-on, it covers the forecast legend
@@ -650,7 +678,7 @@ export default function MapView({
     }
 
     createMapInstance({
-      styleUrl: basemapStyle,
+      styleUrl: basemapStyleRef.current,
       center: initialCenter as [number, number],
       zoom: initialZoom,
     });
@@ -662,7 +690,9 @@ export default function MapView({
         setMapInstance(null);
       }
     };
-  }, [basemapStyle, createMapInstance, getFallbackCenter, selectedCountry]);
+    // Not basemapStyle: this cleanup runs before the layer components' effects, so they would
+    // restart against a removed map and crash the page. The effect below changes the basemap.
+  }, [createMapInstance, getFallbackCenter, selectedCountry]);
 
   // Handle country-based map positioning when real data is enabled
   useEffect(() => {
@@ -690,6 +720,21 @@ export default function MapView({
       });
     }
   }, [selectedCountry, mapLoaded]);
+
+  // View changes asked for by the Map Controls. Each request carries a nonce, so asking for the same view
+  // twice (after panning away) still moves the map. The command already handled on mount is not replayed.
+  const handledViewCommandRef = useRef<number | null>(viewCommand?.nonce ?? null);
+  useEffect(() => {
+    if (!viewCommand || !mapLoaded || !map.current) return;
+    if (handledViewCommandRef.current === viewCommand.nonce) return;
+    handledViewCommandRef.current = viewCommand.nonce;
+    void applyMapViewCommand(
+      map.current,
+      viewCommand.kind,
+      selectedCountry ?? null,
+      viewCommand.bounds
+    );
+  }, [viewCommand, mapLoaded, selectedCountry]);
 
   useEffect(() => {
     if (typeof isCyclonePlaying !== 'boolean') return;
@@ -994,14 +1039,20 @@ export default function MapView({
       logger.log('[Districts] District layers added successfully');
     };
 
-    // If style already loaded, add layers immediately, otherwise wait for style.load
-    if (m.isStyleLoaded && m.isStyleLoaded()) {
-      addDistrictLayers();
-    } else {
-      logger.log('[Districts] Waiting for style.load event');
-      m.once('style.load', addDistrictLayers);
-    }
+    return whenStyleReady(m, addDistrictLayers);
   }, [mapLoaded, styleChangeCounter]); // Re-run when style changes
+
+  // Whatever order the layers arrived in, draw them in the one order (see layerStack).
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !mapLoaded) return;
+    const apply = () => enforceLayerStack(m);
+    apply();
+    m.on('styledata', apply);
+    return () => {
+      m.off('styledata', apply);
+    };
+  }, [mapLoaded, styleChangeCounter]);
 
   // Update regional impacts 3D extrusion based on selected metric.
   useEffect(() => {
@@ -1038,8 +1089,6 @@ export default function MapView({
         } else {
           m.addLayer(layer);
         }
-      } else if (beforeId) {
-        m.moveLayer(REGIONAL_EXTRUSION_LAYER_ID, beforeId);
       }
     };
 
@@ -1347,6 +1396,10 @@ export default function MapView({
         />
       )}
 
+      {showOverlays && showInundationLayer && hazardScenarioSelection && mapInstance && (
+        <FloodMapKey map={mapInstance} scenarioKey={JSON.stringify(hazardScenarioSelection)} />
+      )}
+
       {showOverlays && wmsWarning && (
         <div className="absolute top-4 right-4 z-[25] max-w-[calc(100vw-2rem)] rounded-lg border border-amber-500/40 bg-slate-900/90 px-3 py-2 text-xs text-amber-200 shadow-lg backdrop-blur">
           {wmsWarning}
@@ -1396,7 +1449,7 @@ export default function MapView({
       {mapInstance && (
         <>
           <RealDataLayers
-            key={`real-data-${selectedCountry}-${basemapStyle}-${styleChangeCounter}`}
+            key={`real-data-${selectedCountry}-${basemapStyle}-${styleChangeCounter}-${hazardRetryKey}`}
             map={mapInstance}
             countryCode={selectedCountry}
             visible={true}
@@ -1411,6 +1464,7 @@ export default function MapView({
             showWindLayer={showWindLayer}
             showInundationLayer={showInundationLayer}
             onLoadingChange={onLayersLoadingChange}
+            onHazardLayerIssue={onHazardLayerIssue}
             onActiveLayersChange={onActiveWmsLayersChange}
             partnerHazardLayers={partnerHazardLayers}
             dataReady={dataReady}
@@ -1435,6 +1489,15 @@ export default function MapView({
             forecastDanger={forecastDanger}
             onDebugStateChange={setRegionalImpactsDebug}
           />
+          <DamagedAreaLabels
+            key={`damaged-labels-${selectedCountry}-${basemapStyle}-${styleChangeCounter}`}
+            map={mapInstance}
+            areas={
+              showImpactShading && mapStyle === 'loss' && !forecastDanger
+                ? regionalImpactsData
+                : null
+            }
+          />
           <DamagedBuildingsLayer
             key={`damaged-buildings-${selectedCountry}-${basemapStyle}-${styleChangeCounter}`}
             map={mapInstance}
@@ -1442,6 +1505,15 @@ export default function MapView({
             thresholds={legendSettings?.buildings}
             visible={!!damagedBuildings}
             styleChangeCounter={styleChangeCounter}
+          />
+          <PacificEezLayer
+            key={`pacific-eez-${basemapStyle}-${styleChangeCounter}`}
+            map={mapInstance}
+            visible={showEez}
+            selectedCountry={selectedCountry ?? ''}
+            dark={typeof basemapStyle === 'string' && /dark/i.test(basemapStyle)}
+            retryKey={eezRetryKey}
+            onStatusChange={onEezStatusChange}
           />
           <DamagedRoadsLayer
             key={`damaged-roads-${selectedCountry}-${basemapStyle}-${styleChangeCounter}`}

@@ -153,7 +153,10 @@ describe('forecastExposure', () => {
       '100–175 km from track',
       '200+ km away from track',
     ]);
-    const total = exposure.byTrackDistance.reduce((sum, band) => sum + band.totals.population, 0);
+    const total = exposure.byTrackDistance.reduce(
+      (sum, band) => sum + (band.totals.population ?? 0),
+      0
+    );
     expect(total).toBe(15279);
   });
 });

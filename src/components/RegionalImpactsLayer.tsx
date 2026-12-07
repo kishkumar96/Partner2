@@ -2,6 +2,8 @@
  * Component to load and display regional impacts GeoJSON layer
  */
 
+import { formatLoss, readLossColumn } from '@/utils/lossValue';
+import { knownLossValue, whenLossKnown } from '@/utils/lossPaint';
 import { useEffect, useRef } from 'react';
 import maplibregl, { Map as MapLibreMap } from 'maplibre-gl';
 import {
@@ -26,6 +28,9 @@ import { isPartnerApiCountryEnabled, isPartnerApiEnabled } from '@/services/part
 import type { LegendSettings } from '@/data/realThreddsLayers';
 import { windDangerColorExpression } from '@/utils/forecastExposure';
 import { formatCount } from '@/utils/formatters';
+
+/** Forecast areas are small islands over the wind zones' tint, so they are drawn more strongly */
+const FORECAST_AREA_BOOST = 1.8;
 
 function escapePopupText(value: unknown): string {
   return String(value ?? '').replace(
@@ -105,7 +110,8 @@ function createDynamicColorExpression(
   // The last color is for values >= the last finite stop.
   const fallbackColor = sortedThresholds.find(t => !isFinite(t.value))?.color || '#cccccc';
 
-  return ['step', ['get', field], fallbackColor, ...stops];
+  // A missing value is its own neutral colour, not the lowest class (TD-021E)
+  return whenLossKnown(field, ['step', knownLossValue(field), fallbackColor, ...stops]);
 }
 
 interface RegionalImpactsLayerProps {
@@ -454,7 +460,8 @@ export default function RegionalImpactsLayer({
                   'fill-opacity': createRegionalFillOpacity(
                     forecastDangerRef.current ? 'wind' : (currentMapStyle as 'wind' | 'loss'),
                     currentSelectedRegion,
-                    currentOpacityScale / 100
+                    (currentOpacityScale / 100) *
+                      (forecastDangerRef.current ? FORECAST_AREA_BOOST : 1)
                   ) as any,
                 },
               },
@@ -646,7 +653,7 @@ export default function RegionalImpactsLayer({
               <div style="font-size: 12px;">
                 <p style="margin: 4px 0;"><strong>Max Wind Gusts:</strong> ${windSpeed} km/h</p>
                 <p style="margin: 4px 0;"><strong>Avg Wind Gusts:</strong> ${Number(props.Average_Wind_Gusts || 0)} km/h</p>
-                <p style="margin: 4px 0;"><strong>Total Loss:</strong> $${Number(props.Total_Loss || 0).toLocaleString()}</p>
+                <p style="margin: 4px 0;"><strong>Total Loss:</strong> ${formatLoss(readLossColumn(props, 'Total_Loss'), n => '$' + n.toLocaleString())}</p>${props.Total_Loss_Note ? `<p style="margin: 4px 0; font-size: 11px; color: #92400e;">${escapePopupText(props.Total_Loss_Note)}</p>` : ''}
                 <p style="margin: 4px 0;"><strong>Buildings Damaged:</strong> ${Number(props.Damaged_Buildings || 0).toLocaleString()}</p>
                 <p style="margin: 4px 0;"><strong>Population Affected:</strong> ${Number(props.Population_Exposed_To_Any_Hazard || 0).toLocaleString()}</p>
                 ${sectorBreakdown}
@@ -822,7 +829,7 @@ export default function RegionalImpactsLayer({
         const opacityExpression = createRegionalFillOpacity(
           forecastDanger ? 'wind' : (mapStyle as 'wind' | 'loss'),
           selectedRegion,
-          layerOpacityScale / 100
+          (layerOpacityScale / 100) * (forecastDanger ? FORECAST_AREA_BOOST : 1)
         );
 
         // Smoothly transition to new color scheme using setPaintProperty only

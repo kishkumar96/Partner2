@@ -1,4 +1,5 @@
 import type { TimelinePoint } from '@/utils/forecastTimeline';
+import type { AdvisoryReleases } from '@/utils/advisoryReleases';
 import type { ForecastExposure } from '@/utils/forecastExposure';
 import type { RealWMSLayer } from '@/data/realThreddsLayers';
 import type { EventRecord } from '@/data/eventRecords';
@@ -162,8 +163,12 @@ export interface RealDataLoadResult {
   regionalSummary: RegionalSummaryRow[];
   regionalSummaryBySector: RegionalSummaryBySectorRow[];
   cycloneForecast: CycloneForecastPoint[] | null;
+  /** Where each advisory of the country's storms begins (partner API only) */
+  advisoryReleases?: AdvisoryReleases | null;
   regionalImpactsData?: any[]; // RegionalImpact[] - structured impact data per region
   sectorSpecificEvents?: any[]; // Event[] - sector-specific events for filtering
+  /** Where each loss table's rows came from; a table with no rows is not listed */
+  lossSources?: Record<string, 'file' | 'partner_api' | 'partner_api_derived'>;
   dataSourceInfo?: {
     countryCode: string;
     cycloneTrackSource: 'partner_api' | 'local_files';
@@ -185,6 +190,9 @@ export interface RealDataLoadResult {
   /** Rapid Exposure Forecast results, when the active event has them: what is
    * exposed to forecast winds, in place of modelled damage. */
   forecastExposure?: ForecastExposure | null;
+  /** Set when the advisory's run has results, none of them for this country: the country, and the other
+   * countries the run does name. Nothing of theirs is shown; the dashboard says so instead. */
+  forecastOutOfCountry?: { country: string; others: string[] } | null;
   /** The advisory before this one (same storm, with results), for "what changed". */
   previousForecast?: { record: EventRecord; exposure: ForecastExposure } | null;
   /** Every advisory of this storm with results, oldest first: what the trend is drawn from. */

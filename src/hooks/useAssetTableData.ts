@@ -193,51 +193,6 @@ export function useAssetTableData<T extends Asset>(rawData: T[] | null, initialP
 }
 
 /**
- * Transform GeoJSON building data into table format
- */
-export function transformBuildingData(geojson: GeoJSON.FeatureCollection | null): BuildingAsset[] {
-  if (!geojson || !geojson.features) return [];
-
-  return geojson.features
-    .map((feature, index) => {
-      const props = feature.properties || {};
-      const geometry = feature.geometry;
-
-      // Extract coordinates
-      let coordinates: [number, number] = [0, 0];
-      if (geometry && geometry.type === 'Point') {
-        coordinates = geometry.coordinates as [number, number];
-      }
-
-      const loss = Number(props.Wind_Loss || props.Loss || 0);
-      const exposure = Number(props.Exposure || 0);
-      const damageRatio = Number(props.Damage_Ratio || 0);
-
-      // Determine damage level
-      let damageLevel: BuildingAsset['damageLevel'] = 'minimal';
-      if (loss >= 500000) damageLevel = 'catastrophic';
-      else if (loss >= 100000) damageLevel = 'severe';
-      else if (loss >= 50000) damageLevel = 'substantial';
-      else if (loss >= 10000) damageLevel = 'moderate';
-      else if (loss >= 5000) damageLevel = 'minor';
-
-      return {
-        id: props.id || props.ID || `building-${index}`,
-        loss,
-        exposure,
-        damageRatio,
-        damageLevel,
-        buildingType: props.BTypeCat || props.Building_Type || 'Unknown',
-        occupancy: props.Occupancy || props.UseType || 'Unknown',
-        region: props.Admin2_Region || props.Admin1_Region || 'Unknown',
-        coordinates,
-        properties: props,
-      };
-    })
-    .filter(asset => asset.loss > 0); // Only show damaged buildings
-}
-
-/**
  * Transform GeoJSON road data into table format
  */
 export function transformRoadData(geojson: GeoJSON.FeatureCollection | null): RoadAsset[] {
