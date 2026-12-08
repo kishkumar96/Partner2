@@ -86,6 +86,7 @@ import {
 } from '@/utils/adminNormalization';
 import AdvancedCharts from './AdvancedCharts';
 import HeroMetric from './HeroMetric';
+import AssessmentHeadline from './AssessmentHeadline';
 import SectorClassificationNote from './SectorClassificationNote';
 import UnmappedRecordsNote from './UnmappedRecordsNote';
 import SectorMapCoverageNote from './SectorMapCoverageNote';
@@ -111,6 +112,18 @@ function areasWithKnownLoss<T extends { totalEconomicDamage: number | null }>(
   return areas.filter(
     (area): area is T & { totalEconomicDamage: number } => area.totalEconomicDamage !== null
   );
+}
+
+/**
+ * True when the road figures cannot mean anything: no road inventory (total missing or 0) and no
+ * damaged length above 0. A "0 km damaged" there is not an assessed zero, so the card shows a dash.
+ */
+function roadsWithoutInventory(
+  row: { Damaged_Road_km?: unknown; Total_Road_km?: unknown } | undefined
+) {
+  const total = knownNumber(row?.Total_Road_km);
+  const damaged = knownNumber(row?.Damaged_Road_km);
+  return (total === null || total === 0) && (damaged === null || damaged === 0);
 }
 
 interface SummaryPanelProps {
@@ -715,7 +728,7 @@ export default function SummaryPanel({
           {scenarioTotals ? (
             <>
               <HeroMetric
-                label="Total Economic Damage"
+                label="Estimated Direct Economic Damage"
                 value={formatSummaryCurrency(scenarioTotals.totalLoss)}
                 subtitle="National loss for this scenario"
                 icon={DollarSign}
@@ -728,7 +741,7 @@ export default function SummaryPanel({
                 </p>
               )}
               <HeroMetric
-                label="Affected Population"
+                label="Estimated Affected Population"
                 value={formatSummaryNumber(scenarioTotals.affectedPopulation)}
                 subtitle="People exposed in this scenario"
                 icon={Users}
@@ -899,11 +912,23 @@ export default function SummaryPanel({
               )}
             </div>
 
+            {!scenarioTotals && displayAggregatedData.length > 0 && (
+              <AssessmentHeadline
+                areas={displayAggregatedData}
+                sectorRows={(filteredImpactBySector ?? []).map((s: any) => ({
+                  sector: s.Sector,
+                  loss: s.Total_Loss,
+                }))}
+                areaSingular={areaLabelSingular}
+                areaPlural={areaLabelPlural}
+              />
+            )}
+
             {/* Hero Metrics */}
             <div className="space-y-3">
               {/* Total Economic Damage */}
               <HeroMetric
-                label="Total Economic Damage"
+                label="Estimated Direct Economic Damage"
                 value={formatSummaryCurrency(
                   scenarioTotals
                     ? scenarioTotals.totalLoss
@@ -924,7 +949,7 @@ export default function SummaryPanel({
 
               {/* Affected Population */}
               <HeroMetric
-                label="Affected Population"
+                label="Estimated Affected Population"
                 value={formatSummaryNumber(
                   scenarioTotals
                     ? scenarioTotals.affectedPopulation
@@ -1261,10 +1286,6 @@ export default function SummaryPanel({
                           totalDamage > 0
                             ? (topDistrict.totalEconomicDamage / totalDamage) * 100
                             : 0;
-                        const avgDamagePerArea = totalDamage / knownAreas.length;
-                        const highImpactAreas = knownAreas.filter(
-                          d => d.totalEconomicDamage > avgDamagePerArea * 1.5
-                        ).length;
                         const hasEconomicDamage = totalDamage > 0;
                         // How few areas hold most of the damage. An average hides that: one
                         // island with 87% of the loss sets it far above every other area.
@@ -1301,50 +1322,33 @@ export default function SummaryPanel({
                               </div>
                             </div>
 
-                            <div className="flex items-start gap-2 p-2 bg-slate-800/50 rounded-lg">
-                              <div className="w-1.5 h-1.5 rounded-full bg-orange-400 mt-1.5 flex-shrink-0" />
-                              <div>
-                                <span className="text-orange-400 font-bold">
-                                  {highImpactAreas}{' '}
-                                  {highImpactAreas === 1
-                                    ? areaLabelSingular.toLowerCase()
-                                    : areaLabelPlural.toLowerCase()}
-                                </span>
-                                <span className="text-slate-400">
-                                  {highImpactAreas === 1 ? ' exceeds ' : ' exceed '}
-                                </span>
-                                <span className="text-slate-300">150% of average</span>
-                                <span className="text-slate-400">
-                                  {' '}
-                                  damage: a concentrated impact pattern
-                                </span>
-                              </div>
-                            </div>
-
-                            <div className="flex items-start gap-2 p-2 bg-slate-800/50 rounded-lg">
-                              <div className="w-1.5 h-1.5 rounded-full bg-cyan-400 mt-1.5 flex-shrink-0" />
-                              <div>
-                                {hasEconomicDamage ? (
-                                  <>
-                                    <span className="text-cyan-400 font-bold">
-                                      {areasForMostDamage} of {knownAreas.length}{' '}
-                                      {knownAreas.length === 1
-                                        ? areaLabelSingular.toLowerCase()
-                                        : areaLabelPlural.toLowerCase()}
-                                    </span>
+                            {/* With one area holding 90%, this only repeats the line above */}
+                            {(!hasEconomicDamage || areasForMostDamage > 1) && (
+                              <div className="flex items-start gap-2 p-2 bg-slate-800/50 rounded-lg">
+                                <div className="w-1.5 h-1.5 rounded-full bg-cyan-400 mt-1.5 flex-shrink-0" />
+                                <div>
+                                  {hasEconomicDamage ? (
+                                    <>
+                                      <span className="text-cyan-400 font-bold">
+                                        {areasForMostDamage} of {knownAreas.length}{' '}
+                                        {knownAreas.length === 1
+                                          ? areaLabelSingular.toLowerCase()
+                                          : areaLabelPlural.toLowerCase()}
+                                      </span>
+                                      <span className="text-slate-400">
+                                        {' '}
+                                        {areasForMostDamage === 1 ? 'holds' : 'hold'} 90% of the
+                                        damage
+                                      </span>
+                                    </>
+                                  ) : (
                                     <span className="text-slate-400">
-                                      {' '}
-                                      {areasForMostDamage === 1 ? 'holds' : 'hold'} 90% of the
-                                      damage
+                                      No damage recorded in this view
                                     </span>
-                                  </>
-                                ) : (
-                                  <span className="text-slate-400">
-                                    No damage recorded in this view
-                                  </span>
-                                )}
+                                  )}
+                                </div>
                               </div>
-                            </div>
+                            )}
                           </>
                         );
                       })()}
@@ -1432,25 +1436,41 @@ export default function SummaryPanel({
                             <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
                               Roads Damaged
                             </p>
-                            <p className="text-2xl font-bold text-orange-400 mt-1 tabular-nums">
-                              {formatSummaryNumber(
-                                knownNumber(nationalSummary[0]?.Damaged_Road_km)
-                              )}{' '}
-                              km
-                            </p>
-                            <p className="text-xs text-slate-400 mt-1">
-                              of{' '}
-                              {formatSummaryNumber(knownNumber(nationalSummary[0]?.Total_Road_km))}{' '}
-                              km total
-                              <span className="text-orange-400 font-semibold ml-1">
-                                (
-                                {formatSummaryPercent(
-                                  nationalSummary[0]?.Damaged_Road_km,
-                                  nationalSummary[0]?.Total_Road_km
-                                )}
-                                )
-                              </span>
-                            </p>
+                            {roadsWithoutInventory(nationalSummary[0]) ? (
+                              <>
+                                <p className="text-2xl font-bold text-orange-400 mt-1 tabular-nums">
+                                  —
+                                </p>
+                                <p className="text-xs text-slate-400 mt-1">
+                                  Not assessed: this dataset has no road network, so a 0 here would
+                                  not mean no damage
+                                </p>
+                              </>
+                            ) : (
+                              <>
+                                <p className="text-2xl font-bold text-orange-400 mt-1 tabular-nums">
+                                  {formatSummaryNumber(
+                                    knownNumber(nationalSummary[0]?.Damaged_Road_km)
+                                  )}{' '}
+                                  km
+                                </p>
+                                <p className="text-xs text-slate-400 mt-1">
+                                  of{' '}
+                                  {formatSummaryNumber(
+                                    knownNumber(nationalSummary[0]?.Total_Road_km)
+                                  )}{' '}
+                                  km total
+                                  <span className="text-orange-400 font-semibold ml-1">
+                                    (
+                                    {formatSummaryPercent(
+                                      nationalSummary[0]?.Damaged_Road_km,
+                                      nationalSummary[0]?.Total_Road_km
+                                    )}
+                                    )
+                                  </span>
+                                </p>
+                              </>
+                            )}
                           </div>
                           <div className="w-9 h-9 rounded-lg bg-orange-400/10 text-orange-400 flex items-center justify-center flex-shrink-0">
                             <Navigation className="w-4 h-4" />
@@ -1521,7 +1541,9 @@ export default function SummaryPanel({
                       (sum, d) => sum + d.totalEconomicDamage,
                       0
                     );
-                    const top5Districts = [...knownAreas]
+                    // Only areas with damage above zero: a ranked zero reads like a finding
+                    const top5Districts = knownAreas
+                      .filter(d => d.totalEconomicDamage > 0)
                       .sort((a, b) => b.totalEconomicDamage - a.totalEconomicDamage)
                       .slice(0, 5);
                     const top5Total = top5Districts.reduce(
@@ -1530,13 +1552,15 @@ export default function SummaryPanel({
                     );
                     const top5Share =
                       nationalTotal > 0 ? formatPercent((top5Total / nationalTotal) * 100) : '0.00';
+                    // No area with damage: the Key Insights card already says so
+                    if (top5Districts.length === 0) return null;
 
                     return (
                       <div className="glass-panel rounded-xl p-3 border border-slate-700/50 animate-fadeSlide">
                         <div className="flex items-center gap-2 mb-3">
                           <Target className="w-4 h-4 text-amber-400" />
                           <h4 className="text-xs font-semibold text-slate-300 uppercase tracking-wide">
-                            Top 5 Impacted {areaLabelPlural}
+                            {areaLabelPlural} with Estimated Damage
                           </h4>
                           {hasActiveFilters && (
                             <span className="px-2 py-0.5 bg-blue-500/20 text-blue-300 text-[10px] font-bold rounded-full">
@@ -1608,7 +1632,11 @@ export default function SummaryPanel({
                         <div className="mt-2 pt-2 border-t border-slate-600">
                           <div className="p-2 bg-slate-700/50 rounded-lg">
                             <div className="flex items-center justify-between text-xs">
-                              <span className="text-slate-300 font-bold">Top 5 Total</span>
+                              <span className="text-slate-300 font-bold">
+                                {top5Districts.length === 1
+                                  ? 'Total'
+                                  : `Top ${top5Districts.length} total`}
+                              </span>
                               <span className="text-white font-bold">
                                 {formatCurrency(top5Total)}
                               </span>
@@ -1646,7 +1674,10 @@ export default function SummaryPanel({
                             )}
                             <div>
                               <span className="text-amber-400 font-semibold">
-                                Top 5 = {top5Share}% of total impact
+                                {top5Districts.length === 1
+                                  ? 'Shown'
+                                  : `Top ${top5Districts.length}`}{' '}
+                                = {top5Share}% of estimated damage
                               </span>
                             </div>
                           </div>
@@ -1682,13 +1713,13 @@ export default function SummaryPanel({
           {regionalComparisonData && (
             <div>
               <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-3">
-                Most Affected Regions
+                Regions with Highest Estimated Damage
               </h4>
               <div className="text-xs text-slate-400 mb-2">
                 Economic loss by administrative region
               </div>
               <PopoutVisualization
-                title="Most Affected Regions"
+                title="Regions with Highest Estimated Damage"
                 subtitle="Economic loss by administrative region"
               >
                 <div className="h-48">
