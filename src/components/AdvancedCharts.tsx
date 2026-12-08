@@ -16,7 +16,7 @@ import {
 import { RegionalSummary, RegionalSummaryBySector } from '@/types';
 import { sectorLabel } from '@/utils/sectorDisplay';
 import { SEVERITY_COLORS, UI_COLORS } from '@/theme/colors';
-import { formatMillionsUsd } from '@/utils/formatters';
+import { formatCurrency } from '@/utils/formatters';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend);
 
@@ -102,17 +102,21 @@ const AdvancedCharts = memo(function AdvancedCharts({
           : usualOrder.length;
     const sectors = present.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 
-    // Create matrix data
-    const matrix = sectors.map(sector => {
+    // Loss in USD per sector and region. null when there is no row or no figure for that pair:
+    // the cell then reads "—" (no data), not "$0" (assessed, no damage).
+    const matrix: (number | null)[][] = sectors.map(sector => {
       return regionsByLoss.map(region => {
         const record = regionalSummaryBySector.find(
           r => r.Region === region && r.Sector === sector
         );
-        return Number(record?.Total_Loss || 0) / 1000000; // Convert to millions
+        const raw = record?.Total_Loss as unknown;
+        if (raw === null || raw === undefined || raw === '') return null;
+        const loss = Number(raw);
+        return Number.isFinite(loss) ? loss : null;
       });
     });
 
-    const flatMatrix = matrix.flat();
+    const flatMatrix = matrix.flat().filter((v): v is number => v !== null);
     const maxValue = flatMatrix.length ? Math.max(...flatMatrix) : 0;
 
     return {
@@ -149,8 +153,8 @@ const AdvancedCharts = memo(function AdvancedCharts({
       labels: regionTotals.map(r => r.region),
       datasets: [
         {
-          label: 'Total Economic Damage (Millions USD)',
-          data: regionTotals.map(r => r.total / 1000000),
+          label: 'Estimated direct economic damage (USD)',
+          data: regionTotals.map(r => r.total),
           backgroundColor: SEVERITY_COLORS.critical.border,
           borderRadius: 4,
         },
@@ -165,7 +169,7 @@ const AdvancedCharts = memo(function AdvancedCharts({
       legend: { display: false },
       tooltip: {
         callbacks: {
-          label: (context: any) => `Loss: $${context.parsed.y.toFixed(2)}M`,
+          label: (context: any) => `Estimated damage: ${formatCurrency(context.parsed.y)}`,
         },
       },
     },
@@ -179,14 +183,15 @@ const AdvancedCharts = memo(function AdvancedCharts({
         grid: { color: UI_COLORS.borderSubtle },
         ticks: {
           font: { size: 9 },
-          callback: (value: any) => `$${value.toFixed(1)}M`,
+          callback: (value: any) => formatCurrency(Number(value)),
         },
       },
     },
   };
 
-  const getHeatmapColor = (value: number, maxValue: number) => {
-    const intensity = value / maxValue;
+  const getHeatmapColor = (value: number | null, maxValue: number) => {
+    if (value === null) return 'transparent'; // no figure: not coloured as "none"
+    const intensity = maxValue > 0 ? value / maxValue : 0;
     if (intensity === 0) return UI_COLORS.glassDark; // Dark background for zero
     if (intensity < 0.2) return 'rgba(34, 197, 94, 0.25)'; // green-500 (low)
     if (intensity < 0.4) return 'rgba(251, 191, 36, 0.45)'; // amber-400 (medium-low)
@@ -203,8 +208,8 @@ const AdvancedCharts = memo(function AdvancedCharts({
           <h4 className="text-sm font-semibold text-slate-100">Regional Economic Analysis</h4>
           <p className="text-xs text-slate-400 mt-1">
             {viewMode === 'heatmap'
-              ? 'Sector-region Damage distribution (darker = higher Damage)'
-              : 'Top regions by aggregate economic Damage'}
+              ? 'Estimated damage by sector and region (darker = higher). — means no figure; $0 means none estimated.'
+              : 'Regions with the highest estimated damage'}
           </p>
         </div>
         <div className="flex gap-2">
@@ -294,10 +299,10 @@ const AdvancedCharts = memo(function AdvancedCharts({
                               style={{
                                 backgroundColor: getHeatmapColor(value, heatmapData.maxValue),
                               }}
-                              title={`${sector} in ${heatmapData.regions[regionIdx]}: $${value.toFixed(2)}M`}
+                              title={`${sector} in ${heatmapData.regions[regionIdx]}: ${value === null ? 'no figure' : formatCurrency(value)}`}
                             >
                               <div className="font-mono font-semibold text-slate-950 drop-shadow-[0_1px_1px_rgba(255,255,255,0.35)]">
-                                {value > 0 ? formatMillionsUsd(value) : '—'}
+                                {formatCurrency(value)}
                               </div>
                             </td>
                           ))}
@@ -308,13 +313,15 @@ const AdvancedCharts = memo(function AdvancedCharts({
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-3 mt-3 text-xs">
-                <span className="text-slate-400">Legend:</span>
+                <span className="text-slate-400">
+                  Scale, relative to the highest cell ({formatCurrency(heatmapData.maxValue)}):
+                </span>
                 <div className="flex items-center gap-1">
                   <div
                     className="w-4 h-4 rounded"
                     style={{ backgroundColor: 'rgba(15, 23, 42, 0.5)' }}
                   ></div>
-                  <span className="text-slate-400">None</span>
+                  <span className="text-slate-400">$0 (none estimated)</span>
                 </div>
                 <div className="flex items-center gap-1">
                   <div
@@ -380,11 +387,11 @@ function ImpactMatrixOverlay({
   heatmapData: {
     sectors: string[];
     regions: string[];
-    matrix: number[][];
+    matrix: (number | null)[][];
     maxValue: number;
   };
   onClose: () => void;
-  getHeatmapColor: (value: number, maxValue: number) => string;
+  getHeatmapColor: (value: number | null, maxValue: number) => string;
   portalRoot: HTMLElement | null;
 }) {
   const content = (
@@ -393,7 +400,9 @@ function ImpactMatrixOverlay({
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-700/60">
           <div>
             <h3 className="text-sm font-semibold text-slate-100">Impact Matrix</h3>
-            <p className="text-xs text-slate-400">Sector Damage by region (Millions USD)</p>
+            <p className="text-xs text-slate-400">
+              Estimated direct damage by sector and region (USD)
+            </p>
           </div>
           <button
             type="button"
@@ -436,10 +445,10 @@ function ImpactMatrixOverlay({
                         style={{
                           backgroundColor: getHeatmapColor(value, heatmapData.maxValue),
                         }}
-                        title={`${sector} in ${heatmapData.regions[regionIdx]}: $${value.toFixed(2)}M`}
+                        title={`${sector} in ${heatmapData.regions[regionIdx]}: ${value === null ? 'no figure' : formatCurrency(value)}`}
                       >
                         <div className="font-mono font-semibold text-slate-950 drop-shadow-[0_1px_1px_rgba(255,255,255,0.35)]">
-                          {value > 0 ? formatMillionsUsd(value) : '—'}
+                          {formatCurrency(value)}
                         </div>
                       </td>
                     ))}
@@ -450,13 +459,15 @@ function ImpactMatrixOverlay({
           </div>
 
           <div className="flex flex-wrap items-center gap-3 mt-4 text-xs">
-            <span className="text-slate-400">Legend:</span>
+            <span className="text-slate-400">
+              Scale, relative to the highest cell ({formatCurrency(heatmapData.maxValue)}):
+            </span>
             <div className="flex items-center gap-1">
               <div
                 className="w-4 h-4 rounded"
                 style={{ backgroundColor: 'rgba(15, 23, 42, 0.5)' }}
               ></div>
-              <span className="text-slate-400">None</span>
+              <span className="text-slate-400">$0 (none estimated)</span>
             </div>
             <div className="flex items-center gap-1">
               <div
