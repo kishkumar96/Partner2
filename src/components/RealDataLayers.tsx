@@ -859,6 +859,10 @@ export default function RealDataLayers({
           : (Object.keys(COUNTRIES) as CountryCode[]);
 
         const countryMatchesTemporalFilters = (country: CountryCode) => {
+          // The partner API's layers were already chosen for the selected event when the data
+          // loaded. The check below only knows the built-in placeholder event, so an API event
+          // picked in the event filter (TC Xavier) would hide every hazard layer of its country.
+          if (partnerHazardLayers.some(layer => layer.countryCode === country)) return true;
           return !countryIsExcludedByTemporalFilters(
             country,
             selectedEventIds,
