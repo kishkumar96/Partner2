@@ -39,7 +39,7 @@ import { knownTotal } from '@/utils/lossFigures';
 import { readLoss } from '@/utils/lossValue';
 import { lossSeverity, overallSeverity, windSeverity } from '@/utils/severity';
 import { coordinateProblem } from '@/utils/geojsonCoordinates';
-import { legacyAssetFeatures, withLegacyImpactNames } from '@/utils/pdieOutputs';
+import { isEventLossRow, legacyAssetFeatures, withLegacyImpactNames } from '@/utils/pdieOutputs';
 import { buildForecastExposure } from '@/utils/forecastExposure';
 import { previousAdvisory } from '@/utils/forecastComparison';
 import { buildForecastTimeline } from '@/utils/forecastTimeline';
@@ -1578,6 +1578,17 @@ function extractPartnerRegionalSummaryRows(
   return [];
 }
 
+/** A feature that sums an area (province, district) rather than describing one asset */
+function isAreaTotalFeature(props: Record<string, unknown>): boolean {
+  return (
+    isEventLossRow(props) ||
+    'Region.ID' in props ||
+    'Region.Region' in props ||
+    'Region_ID' in props ||
+    'Total_Loss_All_Sectors' in props
+  );
+}
+
 export function extractPartnerImpactByAssetRows(
   riskRows: Array<Record<string, unknown>>
 ): Array<Record<string, unknown>> {
@@ -1602,9 +1613,14 @@ export function extractPartnerImpactByAssetRows(
       if (!properties || typeof properties !== 'object') continue;
 
       const props = properties as Record<string, unknown>;
+      // Area totals (a regional impacts map) are not assets: adding them counted every area's loss a
+      // second time on top of its buildings and roads (TC Lola: $34.68M against $25.34M)
+      if (isAreaTotalFeature(props)) continue;
       const asset =
         (typeof props.Asset === 'string' && props.Asset.trim()) ||
         (typeof props.asset === 'string' && props.asset.trim()) ||
+        // PDIE asset maps name the layer an asset came from: Building, Road
+        (typeof props.Input_Layer === 'string' && props.Input_Layer.trim()) ||
         'Unknown';
       const totalLoss =
         toNumber(props.Total_Loss) ?? toNumber(props.Loss) ?? toNumber(props.Wind_Loss) ?? 0;
@@ -1846,6 +1862,10 @@ async function fetchPartnerCollectionUncached(
     }
   };
 
+  // One request that never answers must not hold the whole country on "Loading…" (Samoa sat there
+  // for about a minute): each one gives up after PARTNER_REQUEST_TIMEOUT_MS and counts as failed
+  const timed = withRequestTimeout(signal, PARTNER_REQUEST_TIMEOUT_MS);
+  signal = timed.signal;
   try {
     const response = await fetch(withoutProxyTrailingSlash(normalizePartnerProxyUrl(url)), {
       signal,
@@ -1916,7 +1936,31 @@ async function fetchPartnerCollectionUncached(
     return results;
   } catch {
     return null;
+  } finally {
+    timed.clear();
   }
+}
+
+/** How long one read from the partner API may take (every page of a list, bodies included) before it counts as failed */
+export const PARTNER_REQUEST_TIMEOUT_MS = 60_000;
+
+/** A signal that aborts when `outer` does or after `ms`; `clear` stops the timer */
+export function withRequestTimeout(
+  outer: AbortSignal | undefined,
+  ms: number
+): { signal: AbortSignal; clear: () => void } {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (outer?.aborted) controller.abort();
+  outer?.addEventListener('abort', abort, { once: true });
+  const timer = setTimeout(abort, ms);
+  return {
+    signal: controller.signal,
+    clear: () => {
+      clearTimeout(timer);
+      outer?.removeEventListener('abort', abort);
+    },
+  };
 }
 
 /**

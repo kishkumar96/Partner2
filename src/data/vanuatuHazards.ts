@@ -9,7 +9,9 @@ import {
   Building2,
   Droplet,
   Flame,
+  HeartPulse,
   HelpCircle,
+  LifeBuoy,
   Home,
   Landmark,
   Leaf,
@@ -81,6 +83,19 @@ export const vanuatuSectors: Sector[] = [
     color: '#8B5CF6',
   },
   {
+    id: 'Health',
+    name: 'Health',
+    icon: HeartPulse,
+    color: '#EC4899',
+  },
+  {
+    // The PDIE tables' own sector name (Loss_Emergency management_Sector)
+    id: 'Emergency management',
+    name: 'Emergency management',
+    icon: LifeBuoy,
+    color: '#F59E0B',
+  },
+  {
     id: 'Infrastructure',
     name: 'Infrastructure',
     icon: Building2,
@@ -111,8 +126,9 @@ export const vanuatuSectors: Sector[] = [
     color: '#64748B',
   },
   {
+    // The model's "Unknown" sector: named as the charts name it (sectorDisplay.sectorLabel)
     id: 'Unknown',
-    name: 'Unknown',
+    name: 'Unclassified',
     icon: HelpCircle,
     color: '#9CA3AF',
   },

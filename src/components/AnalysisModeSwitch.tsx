@@ -53,7 +53,9 @@ const ORDER: AnalysisMode[] = ['forecast', 'assessment', 'scenarios', 'history']
 interface AnalysisModeSwitchProps {
   /** Modes this country has data for; the rest are not offered */
   available: AnalysisMode[];
-  active: AnalysisMode;
+  /** null while the country's first load has not yet said which mode its event is in: no mode is shown
+   * as chosen (it used to show Post-disaster Assessment, then jump to Forecast) */
+  active: AnalysisMode | null;
   onChange: (mode: AnalysisMode) => void;
   /** While data loads: shown in place, so the header does not move, but not clickable */
   disabled?: boolean;
@@ -82,7 +84,7 @@ export default function AnalysisModeSwitch({
         // Left/Right move between the modes, as tabs do; Home/End go to the first and last
         onKeyDown={event => {
           if (disabled) return;
-          const index = modes.indexOf(active);
+          const index = active ? modes.indexOf(active) : -1;
           const next =
             event.key === 'ArrowRight'
               ? modes[(index + 1) % modes.length]
@@ -141,11 +143,16 @@ export default function AnalysisModeSwitch({
       <label className="xl:hidden">
         <span className="sr-only">Analysis mode</span>
         <select
-          value={active}
+          value={active ?? ''}
           disabled={disabled}
           onChange={event => onChange(event.target.value as AnalysisMode)}
           className="w-full rounded-lg border border-slate-600/60 bg-slate-900/70 px-2.5 py-1.5 text-xs font-semibold text-slate-100"
         >
+          {active === null && (
+            <option value="" disabled>
+              Loading…
+            </option>
+          )}
           {modes.map(mode => (
             // The name only: the dropdown is as wide as its longest option, and it shares the
             // header's one row; the event line beside it says what is shown

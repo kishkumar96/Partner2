@@ -19,6 +19,7 @@ import HeroMetric from './HeroMetric';
 import {
   formatCurrency,
   formatMeasure,
+  formatKm,
   formatNumber,
   formatPercent,
   formatQuantity,
@@ -811,16 +812,44 @@ function DangerBar({ band, share }: { band: ExposureBand; share: number }) {
 
 type ForecastTab = 'regions' | 'wind' | 'distance' | 'facilities';
 
-const COLUMNS: Array<{ key: keyof ExposureTotals; label: string; money?: boolean }> = [
+const COLUMNS: Array<{
+  key: keyof ExposureTotals;
+  label: string;
+  money?: boolean;
+  km?: boolean;
+}> = [
   { key: 'population', label: 'People' },
   { key: 'buildings', label: 'Buildings' },
   { key: 'buildingValue', label: 'Building value', money: true },
-  { key: 'roadKm', label: 'Road km' },
+  { key: 'roadKm', label: 'Road km', km: true },
   { key: 'cropValue', label: 'Crop value', money: true },
   { key: 'healthFacilities', label: 'Health' },
   { key: 'schools', label: 'Schools' },
   { key: 'evacuationCentres', label: 'Evacuation centres' },
 ];
+
+interface TableRow {
+  label: string;
+  detail: string | null;
+  color: string | null;
+  totals: ExposureTotals;
+  /** Not an area: REF's assets outside every area boundary, so not selectable on the map */
+  outside?: boolean;
+}
+
+/** An area whose every exposure measure is a known zero (a row of zeros in the table) */
+function nothingExposed(totals: ExposureTotals): boolean {
+  return (
+    totals.population === 0 &&
+    totals.buildings === 0 &&
+    totals.roadKm === 0 &&
+    totals.healthFacilities === 0 &&
+    totals.schools === 0 &&
+    totals.evacuationCentres === 0 &&
+    totals.buildingValue === 0 &&
+    totals.cropValue === 0
+  );
+}
 
 export function ForecastExposureTables({
   exposure,
@@ -835,8 +864,10 @@ export function ForecastExposureTables({
 }) {
   const [tab, setTab] = useState<ForecastTab>('regions');
   const [showUnexposed, setShowUnexposed] = useState(false);
+  // Areas with nothing under forecast winds are not counted: "(6)" read as six provinces exposed
+  const exposedAreaCount = exposure.regions.filter(area => !nothingExposed(area.exposed)).length;
   const tabs: Array<{ id: ForecastTab; label: string }> = [
-    { id: 'regions', label: `Exposure by ${areaLabel} (${exposure.regions.length})` },
+    { id: 'regions', label: `Exposure by ${areaLabel} (${exposedAreaCount} exposed)` },
     { id: 'wind', label: 'By forecast wind' },
     { id: 'distance', label: 'By distance from track' },
     ...(exposure.facilities.length > 0
@@ -844,16 +875,32 @@ export function ForecastExposureTables({
       : []),
   ];
 
-  const rows =
+  const rows: TableRow[] =
     tab === 'regions'
-      ? exposure.regions.map(area => ({
-          label: area.name,
-          detail: parseWindBand(area.overallWinds)
-            ? area.overallWinds
-            : windAreaLabel(area.overallWinds),
-          color: windDangerColor(area.overallWinds),
-          totals: area.exposed,
-        }))
+      ? exposure.regions
+          .map(
+            (area): TableRow => ({
+              label: area.name,
+              detail: parseWindBand(area.overallWinds)
+                ? area.overallWinds
+                : windAreaLabel(area.overallWinds),
+              color: windDangerColor(area.overallWinds),
+              totals: area.exposed,
+            })
+          )
+          .concat(
+            exposure.outsideAreas
+              ? [
+                  {
+                    label: exposure.outsideAreas.name,
+                    detail: 'in the national totals, in no area',
+                    color: null,
+                    totals: exposure.outsideAreas.exposed,
+                    outside: true,
+                  },
+                ]
+              : []
+          )
       : (tab === 'wind' ? exposure.byWindDanger : exposure.byTrackDistance).map(band => ({
           label: band.label,
           detail: null,
@@ -862,15 +909,6 @@ export function ForecastExposureTables({
         }));
 
   // Areas with nothing under forecast winds are rows of zeros; fold them away once there are several
-  const nothingExposed = (totals: ExposureTotals) =>
-    totals.population === 0 &&
-    totals.buildings === 0 &&
-    totals.roadKm === 0 &&
-    totals.healthFacilities === 0 &&
-    totals.schools === 0 &&
-    totals.evacuationCentres === 0 &&
-    totals.buildingValue === 0 &&
-    totals.cropValue === 0;
   const isPicked = (label: string) =>
     !!selectedRegion && label.toLowerCase() === selectedRegion.toLowerCase();
   const unexposed =
@@ -912,8 +950,10 @@ export function ForecastExposureTables({
         </p>
         {tab === 'regions' && (
           <p className="mb-2 text-xs text-slate-400">
-            Exposed to gale-force winds or stronger, by the strongest forecast wind reaching each{' '}
-            {areaLabel.toLowerCase()}.
+            Exposed to gale-force winds or stronger.{' '}
+            {exposure.regions.every(area => area.windsBasis === 'strongest')
+              ? `Each ${areaLabel.toLowerCase()} is labelled by the strongest forecast wind reaching any part of it.`
+              : `Each ${areaLabel.toLowerCase()} is labelled by the wind band most of its assets are under (REF's label); stronger winds can reach part of it.`}
           </p>
         )}
         {tab === 'distance' && (
@@ -967,7 +1007,7 @@ export function ForecastExposureTables({
                     className={`border-b border-white/5 ${selected ? 'bg-sky-500/10' : ''}`}
                   >
                     <th scope="row" className="py-1.5 pr-3 text-left font-normal">
-                      {tab === 'regions' && onRegionSelect ? (
+                      {tab === 'regions' && onRegionSelect && !row.outside ? (
                         <button
                           type="button"
                           className="text-left hover:text-sky-300"
@@ -983,7 +1023,9 @@ export function ForecastExposureTables({
                       <td key={column.key} className="py-1.5 px-2 text-right tabular-nums">
                         {column.money
                           ? formatCurrency(row.totals[column.key])
-                          : formatNumber(row.totals[column.key])}
+                          : column.km
+                            ? formatKm(row.totals[column.key])
+                            : formatNumber(row.totals[column.key])}
                       </td>
                     ))}
                   </tr>
@@ -1037,8 +1079,15 @@ export function FacilityList({
   const [kind, setKind] = useState('all');
   const region = (selectedRegion ?? '').trim().toLowerCase();
   const inRegion = region
-    ? facilities.filter(facility => facility.area.trim().toLowerCase() === region)
+    ? facilities.filter(
+        facility =>
+          facility.area.trim().toLowerCase() === region ||
+          (facility.parentArea ?? '').trim().toLowerCase() === region
+      )
     : facilities;
+  // REF names each facility's own area, which can be finer than the table's (an area council, not its
+  // province): the column then says so instead of calling area councils provinces
+  const areasAreFiner = facilities.some(facility => !!facility.parentArea);
   // A region that has no facilities (or an id that names no area) shows them all
   const scoped = inRegion.length > 0 ? inRegion : facilities;
   const matcher = FACILITY_KINDS.find(item => item.id === kind)!.match;
@@ -1083,7 +1132,7 @@ export function FacilityList({
               Type
             </th>
             <th scope="col" className="py-1.5 px-2 font-medium">
-              {areaLabel}
+              {areasAreFiner ? 'Local area' : areaLabel}
             </th>
             <th scope="col" className="py-1.5 px-2 font-medium">
               Forecast wind
@@ -1100,7 +1149,12 @@ export function FacilityList({
                 {facility.name}
               </th>
               <td className="py-1.5 px-2">{facility.asset}</td>
-              <td className="py-1.5 px-2">{facility.area}</td>
+              <td className="py-1.5 px-2">
+                {facility.area || <span className="text-slate-400">Outside any area</span>}
+                {areasAreFiner && facility.parentArea && (
+                  <span className="text-slate-400"> · {facility.parentArea}</span>
+                )}
+              </td>
               <td className="py-1.5 px-2">
                 {facility.danger ?? 'Not exposed'}
                 {/* REF's WindSpeed_kmph is the band's lower limit, not the wind at the facility */}

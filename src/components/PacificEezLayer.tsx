@@ -23,6 +23,18 @@ const LAYERS = [
   'pacific-eez-outline',
 ] as const;
 
+/**
+ * The basemap's own country names (CARTO styles, upper case). With the EEZ labels on, each country was
+ * named twice ("VANUATU" and "Vanuatu"), so they are hidden while the EEZ labels show and restored after.
+ */
+const BASEMAP_COUNTRY_LABELS = ['place_country_1', 'place_country_2'];
+
+function setBasemapCountryLabels(map: MapLibreMap, visibility: 'visible' | 'none') {
+  for (const id of BASEMAP_COUNTRY_LABELS) {
+    if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visibility);
+  }
+}
+
 // Same glyph set the forecast overlays use; text only shows if the basemap style has glyphs
 const LABEL_FONT = ['Open Sans Bold', 'Arial Unicode MS Bold'];
 
@@ -111,6 +123,7 @@ function addToMap(map: MapLibreMap, assets: EezAssets, country: string, dark: bo
     );
   label(['<=', ['get', 'rank'], 2], 2, 'pacific-eez-labels');
   label(['>=', ['get', 'rank'], 3], 4.5, 'pacific-eez-labels-minor');
+  setBasemapCountryLabels(map, 'none');
 }
 
 function removeFromMap(map: MapLibreMap) {
@@ -118,6 +131,7 @@ function removeFromMap(map: MapLibreMap) {
     for (const id of LAYERS) if (map.getLayer(id)) map.removeLayer(id);
     if (map.getSource(OUTLINES)) map.removeSource(OUTLINES);
     if (map.getSource(LABELS)) map.removeSource(LABELS);
+    setBasemapCountryLabels(map, 'visible');
   } catch {
     // The map or its style is already gone
   }

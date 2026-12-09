@@ -85,7 +85,11 @@ import {
 } from '@/utils/forecastRuns';
 import AssessmentPendingNotice from '@/components/AssessmentPendingNotice';
 import { withRiskSource } from '@/utils/dataSourceLabel';
-import { LoadingDataWorkspace, LoadingSummaryPanel } from '@/components/LoadingPanels';
+import {
+  LoadingDataWorkspace,
+  LoadingSummaryPanel,
+  SlowLoadNote,
+} from '@/components/LoadingPanels';
 import {
   loadAllRealData,
   loadSupplementaryRealData,
@@ -131,6 +135,8 @@ import { damageFrame } from '@/utils/damageFrame';
 import { showsScenarioDepths } from '@/utils/hazardZarrMapLayer';
 import { advisoryFreshness, forecastWindowLine, formatUtc } from '@/utils/forecastBrief';
 import { highlightPoint } from '@/utils/mapHighlight';
+import { whenStyleReady } from '@/utils/whenStyleReady';
+import { framePadding } from '@/utils/framePadding';
 import { CODE_TO_SLUG } from '@/utils/countrySlug';
 import { normalizeHazardIds } from '@/utils/hazardIds';
 import {
@@ -987,7 +993,7 @@ export default function DashboardView({
       // A camera move doesn't need the style loaded. Waiting on isStyleLoaded() and then on
       // 'load' never fires when tiles are still arriving, because 'load' already happened.
       mapInstance.fitBounds(bounds, {
-        padding: 80,
+        padding: framePadding(mapInstance.getContainer(), 80),
         maxZoom: 14,
         duration: 900,
       });
@@ -1187,32 +1193,25 @@ export default function DashboardView({
         return;
       }
 
-      const flyTo = () => {
-        mapInstance.flyTo({
-          center: coordinates,
-          zoom: zoom,
-          duration: 1200,
-          essential: true,
+      // Not isStyleLoaded() + once('load'): isStyleLoaded() is false while any tiles load, and
+      // 'load' fires once per map, so on a busy map every Zoom click was dropped (see whenStyleReady).
+      mapInstance.flyTo({
+        center: coordinates,
+        zoom: zoom,
+        duration: 1200,
+        essential: true,
+      });
+      // Pulse the spot once the camera arrives
+      mapInstance.once('moveend', () => {
+        whenStyleReady(mapInstance, () => {
+          highlightPoint(mapInstance, coordinates, {
+            duration: 3000,
+            pulseCount: 4,
+            color: '#fbbf24', // Amber
+            maxRadius: 60,
+          });
         });
-
-        // Add pulsing highlight animation after the flyTo animation completes
-        setTimeout(() => {
-          if (mapInstance.isStyleLoaded()) {
-            highlightPoint(mapInstance, coordinates, {
-              duration: 3000, // 3 seconds
-              pulseCount: 4, // 4 pulses
-              color: '#fbbf24', // Amber color
-              maxRadius: 60, // Larger radius for visibility
-            });
-          }
-        }, 1200); // Wait for flyTo animation to complete
-      };
-
-      if (mapInstance.isStyleLoaded()) {
-        flyTo();
-      } else {
-        mapInstance.once('load', flyTo);
-      }
+      });
     },
     [mapInstance]
   );
@@ -3881,7 +3880,7 @@ export default function DashboardView({
             {/* Always shown, disabled while loading: hiding it moved the buttons under the cursor */}
             <AnalysisModeSwitch
               available={shownAnalysisModes}
-              active={analysisMode}
+              active={modeUnresolved ? null : analysisMode}
               onChange={handleAnalysisModeChange}
               disabled={isLoadingData}
             />
@@ -4373,6 +4372,7 @@ export default function DashboardView({
                   <p className="text-sm text-slate-300">
                     Getting the latest forecasts, hazard layers and impact data
                   </p>
+                  <SlowLoadNote />
                 </div>
               </div>
             )}

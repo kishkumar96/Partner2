@@ -1397,38 +1397,43 @@ export default function SummaryPanel({
                       </span>
                     </div>
                     <div className="grid grid-cols-1 gap-3">
-                      <div className="glass-panel rounded-xl p-3 border border-slate-700/50">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                              Households Affected
-                            </p>
-                            <p className="text-2xl font-bold text-blue-400 mt-1 tabular-nums">
-                              {formatSummaryNumber(
-                                knownNumber(nationalSummary[0]?.Exposed_Households)
-                              )}
-                            </p>
-                            <p className="text-xs text-slate-400 mt-1">
-                              of{' '}
-                              {formatSummaryNumber(
-                                knownNumber(nationalSummary[0]?.Total_Households)
-                              )}{' '}
-                              total
-                              <span className="text-blue-400 font-semibold ml-1">
-                                (
-                                {formatSummaryPercent(
-                                  nationalSummary[0]?.Exposed_Households,
-                                  nationalSummary[0]?.Total_Households
+                      {/* A card only for a figure the dataset has: "— of — total (—)" said nothing */}
+                      {knownNumber(nationalSummary[0]?.Exposed_Households) !== null && (
+                        <div className="glass-panel rounded-xl p-3 border border-slate-700/50">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                Households Affected
+                              </p>
+                              <p className="text-2xl font-bold text-blue-400 mt-1 tabular-nums">
+                                {formatSummaryNumber(
+                                  knownNumber(nationalSummary[0]?.Exposed_Households)
                                 )}
-                                )
-                              </span>
-                            </p>
-                          </div>
-                          <div className="w-9 h-9 rounded-lg bg-blue-400/10 text-blue-400 flex items-center justify-center flex-shrink-0">
-                            <Home className="w-4 h-4" />
+                              </p>
+                              {knownNumber(nationalSummary[0]?.Total_Households) !== null && (
+                                <p className="text-xs text-slate-400 mt-1">
+                                  of{' '}
+                                  {formatSummaryNumber(
+                                    knownNumber(nationalSummary[0]?.Total_Households)
+                                  )}{' '}
+                                  total
+                                  <span className="text-blue-400 font-semibold ml-1">
+                                    (
+                                    {formatSummaryPercent(
+                                      nationalSummary[0]?.Exposed_Households,
+                                      nationalSummary[0]?.Total_Households
+                                    )}
+                                    )
+                                  </span>
+                                </p>
+                              )}
+                            </div>
+                            <div className="w-9 h-9 rounded-lg bg-blue-400/10 text-blue-400 flex items-center justify-center flex-shrink-0">
+                              <Home className="w-4 h-4" />
+                            </div>
                           </div>
                         </div>
-                      </div>
+                      )}
 
                       <div className="glass-panel rounded-xl p-3 border border-slate-700/50">
                         <div className="flex items-start justify-between gap-2">
@@ -1454,21 +1459,23 @@ export default function SummaryPanel({
                                   )}{' '}
                                   km
                                 </p>
-                                <p className="text-xs text-slate-400 mt-1">
-                                  of{' '}
-                                  {formatSummaryNumber(
-                                    knownNumber(nationalSummary[0]?.Total_Road_km)
-                                  )}{' '}
-                                  km total
-                                  <span className="text-orange-400 font-semibold ml-1">
-                                    (
-                                    {formatSummaryPercent(
-                                      nationalSummary[0]?.Damaged_Road_km,
-                                      nationalSummary[0]?.Total_Road_km
-                                    )}
-                                    )
-                                  </span>
-                                </p>
+                                {knownNumber(nationalSummary[0]?.Total_Road_km) !== null && (
+                                  <p className="text-xs text-slate-400 mt-1">
+                                    of{' '}
+                                    {formatSummaryNumber(
+                                      knownNumber(nationalSummary[0]?.Total_Road_km)
+                                    )}{' '}
+                                    km total
+                                    <span className="text-orange-400 font-semibold ml-1">
+                                      (
+                                      {formatSummaryPercent(
+                                        nationalSummary[0]?.Damaged_Road_km,
+                                        nationalSummary[0]?.Total_Road_km
+                                      )}
+                                      )
+                                    </span>
+                                  </p>
+                                )}
                               </>
                             )}
                           </div>
@@ -1478,56 +1485,64 @@ export default function SummaryPanel({
                         </div>
                       </div>
 
-                      <div className="glass-panel rounded-xl p-3 border border-slate-700/50">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                              Agricultural Damage
-                            </p>
-                            <p className="text-2xl font-bold text-green-400 mt-1 tabular-nums">
-                              {nationalSummary[0]?.Crop_Loss == null
-                                ? '—'
-                                : formatSummaryCurrency(nationalSummary[0].Crop_Loss)}
-                            </p>
-                            <p className="text-xs text-slate-400 mt-1">
-                              of{' '}
-                              {formatSummaryCurrency(
-                                knownNumber(nationalSummary[0]?.Total_Crop_Value)
-                              )}{' '}
-                              value
-                              <span className="text-green-400 font-semibold ml-1">
-                                (
-                                {formatSummaryPercent(
-                                  nationalSummary[0]?.Crop_Loss,
-                                  nationalSummary[0]?.Total_Crop_Value
-                                )}
-                                )
-                              </span>
-                            </p>
-                          </div>
-                          <div className="w-9 h-9 rounded-lg bg-green-400/10 text-green-400 flex items-center justify-center flex-shrink-0">
-                            <Wheat className="w-4 h-4" />
+                      {knownNumber(nationalSummary[0]?.Crop_Loss) !== null && (
+                        <div className="glass-panel rounded-xl p-3 border border-slate-700/50">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                Agricultural Damage
+                              </p>
+                              <p className="text-2xl font-bold text-green-400 mt-1 tabular-nums">
+                                {nationalSummary[0]?.Crop_Loss == null
+                                  ? '—'
+                                  : formatSummaryCurrency(nationalSummary[0].Crop_Loss)}
+                              </p>
+                              {knownNumber(nationalSummary[0]?.Total_Crop_Value) !== null && (
+                                <p className="text-xs text-slate-400 mt-1">
+                                  of{' '}
+                                  {formatSummaryCurrency(
+                                    knownNumber(nationalSummary[0]?.Total_Crop_Value)
+                                  )}{' '}
+                                  value
+                                  <span className="text-green-400 font-semibold ml-1">
+                                    (
+                                    {formatSummaryPercent(
+                                      nationalSummary[0]?.Crop_Loss,
+                                      nationalSummary[0]?.Total_Crop_Value
+                                    )}
+                                    )
+                                  </span>
+                                </p>
+                              )}
+                            </div>
+                            <div className="w-9 h-9 rounded-lg bg-green-400/10 text-green-400 flex items-center justify-center flex-shrink-0">
+                              <Wheat className="w-4 h-4" />
+                            </div>
                           </div>
                         </div>
-                      </div>
+                      )}
 
-                      <div className="glass-panel rounded-xl p-3 border border-slate-700/50">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                              Peak Wind Gust
-                            </p>
-                            <p className="text-2xl font-bold text-cyan-400 mt-1 tabular-nums">
-                              {formatSummaryNumber(knownNumber(nationalSummary[0]?.Max_Wind_Gusts))}{' '}
-                              km/h
-                            </p>
-                            <p className="text-xs text-slate-400 mt-1">Maximum modelled gusts</p>
-                          </div>
-                          <div className="w-9 h-9 rounded-lg bg-cyan-400/10 text-cyan-400 flex items-center justify-center flex-shrink-0">
-                            <Wind className="w-4 h-4" />
+                      {knownNumber(nationalSummary[0]?.Max_Wind_Gusts) !== null && (
+                        <div className="glass-panel rounded-xl p-3 border border-slate-700/50">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                Peak Wind Gust
+                              </p>
+                              <p className="text-2xl font-bold text-cyan-400 mt-1 tabular-nums">
+                                {formatSummaryNumber(
+                                  knownNumber(nationalSummary[0]?.Max_Wind_Gusts)
+                                )}{' '}
+                                km/h
+                              </p>
+                              <p className="text-xs text-slate-400 mt-1">Maximum modelled gusts</p>
+                            </div>
+                            <div className="w-9 h-9 rounded-lg bg-cyan-400/10 text-cyan-400 flex items-center justify-center flex-shrink-0">
+                              <Wind className="w-4 h-4" />
+                            </div>
                           </div>
                         </div>
-                      </div>
+                      )}
                     </div>
                   </>
                 )}
@@ -1988,6 +2003,11 @@ export default function SummaryPanel({
           {/* Building Damage Distribution by Loss Range */}
           {filteredImpactBySector &&
             filteredImpactBySector.length > 0 &&
+            // The 2026 PDIE outputs have no loss-range columns: drawing them gave an empty 0-1 chart
+            // beside thousands of damaged buildings, so the chart shows only when the source has them
+            filteredImpactBySector.some((sector: any) =>
+              Object.keys(sector ?? {}).some(key => key.startsWith('By_Loss.'))
+            ) &&
             (() => {
               const totalData = filteredImpactBySector.reduce(
                 (acc: any, sector: any) => {
