@@ -2288,18 +2288,34 @@ function defaultHazardBbox(countryCode: CountryCode): [number, number, number, n
   return [lng - 1, lat - 1, lng + 1, lat + 1];
 }
 
-function buildPartnerHazardLayers(
+/**
+ * The partner API's hazard rows as map layers.
+ *
+ * The shared API cannot list an event's hazards (its Event has no `hazards`), so a row says which
+ * event it belongs to through its `model_run`: a row whose run is one of an event's runs is that
+ * event's layer. With `activeEventId`, another event's layers are left out, so a country with two
+ * storms (Meena and Xavier on Cook Islands) shows only the open storm's wind and flooding. Rows with
+ * no run, or a run no event lists, are shown as before.
+ */
+export function buildPartnerHazardLayers(
   countryCode: CountryCode,
   hazardRows: Array<Record<string, unknown>>,
-  eventRecords: EventRecord[] = []
+  eventRecords: EventRecord[] = [],
+  activeEventId?: string
 ): RealWMSLayer[] {
   const layers: RealWMSLayer[] = [];
   const hazardIdToEventId = new Map<string, string>();
+  const runIdToEventId = new Map<string, string>();
 
   eventRecords.forEach(eventRecord => {
     (eventRecord.backendHazardIds ?? []).forEach(hazardId => {
       if (!hazardIdToEventId.has(hazardId)) {
         hazardIdToEventId.set(hazardId, eventRecord.id);
+      }
+    });
+    (eventRecord.backendModelRunIds ?? []).forEach(runId => {
+      if (!runIdToEventId.has(runId)) {
+        runIdToEventId.set(runId, eventRecord.id);
       }
     });
   });
@@ -2388,15 +2404,20 @@ function buildPartnerHazardLayers(
     // A row tagged with model_run came from an actual RiskScape run against
     // a specific cyclone forecast (see the `model` app: ModelRun links a
     // Model to a CycloneTrack) rather than a pre-built static/probabilistic
-    // catalog -- it gets its own category regardless of whether it also
-    // happens to carry an SLR value, since "which live run" is the
-    // meaningful axis here, not sea level rise. No rows carry this yet
-    // (the run pipeline itself isn't wired to anything), so this is purely
-    // forward-looking: the moment one does, it lands in its own place
-    // instead of being folded into a static scenario catalog.
+    // catalog. When an event lists that run, the row is the event's own
+    // hazard (TC Xavier's wind and flooding for its post-disaster run): it
+    // belongs to that event, not to the planning scenarios, and another
+    // event's layers are left out. A run no event lists gets its own
+    // scenario category, since "which live run" is the meaningful axis
+    // there, not sea level rise.
     const wmsModelRunId = toNumber(row.model_run);
+    const runEventId =
+      wmsModelRunId !== null ? runIdToEventId.get(String(wmsModelRunId)) : undefined;
+    if (runEventId && activeEventId && runEventId !== activeEventId) {
+      return;
+    }
     const wmsHazardScenario =
-      wmsModelRunId !== null
+      wmsModelRunId !== null && !runEventId
         ? {
             product: 'rapid_impact_assessment',
             slrScenarioM: wmsSlrScenarioM ?? 0,
@@ -2415,7 +2436,7 @@ function buildPartnerHazardLayers(
 
     layers.push({
       id: `partner-${countryCode.toLowerCase()}-${layerIdBase}-${hazardType}`,
-      eventId: hazardIdToEventId.get(String(row.id)) ?? undefined,
+      eventId: hazardIdToEventId.get(String(row.id)) ?? runEventId,
       name:
         (typeof row.layer_name === 'string' && row.layer_name.trim()) ||
         (typeof row.protocol === 'string' && row.protocol.trim()) ||
@@ -2798,7 +2819,7 @@ async function loadPartnerApiCountryData(
       },
       riskData: activeRiskBundle,
       hazardLayers: mergeHazardLayers(
-        buildPartnerHazardLayers(countryCode, hazardRows, eventRecords),
+        buildPartnerHazardLayers(countryCode, hazardRows, eventRecords, activeEventRecord.id),
         await loadZarrHazardLayers(countryCode, COUNTRIES[countryCode].name, hazardRows)
       ),
       forecastTrackUrl,
