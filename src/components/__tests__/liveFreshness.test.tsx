@@ -102,8 +102,9 @@ describe('live freshness on screen', () => {
 
       pass(15 * 60_000); // Xavier is past 72 h, Wati is not
       expect(screen.getByText(/Earlier cyclone events \(1\)/)).toBeInTheDocument();
-      pass(60 * 60_000); // now Wati too
-      expect(screen.getByText(/Earlier cyclone events \(2\)/)).toBeInTheDocument();
+      pass(60 * 60_000); // now Wati too: the most recent storm stays on show, only Xavier is earlier
+      expect(screen.getByText(/Earlier cyclone events \(1\)/)).toBeInTheDocument();
+      expect(screen.queryByText(/Earlier cyclone events \(2\)/)).toBeNull();
     });
   });
 });

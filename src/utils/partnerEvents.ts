@@ -70,13 +70,28 @@ export function annotateEventTypeNames(
   });
 }
 
+/**
+ * An event title as typed into the shared API, with its two known slips put right for display:
+ * "Tropical Lola" (the word Cyclone left out) and "Cyclpone". Anything else is kept as given.
+ */
+export function tidyEventTitle(title: string): string {
+  return title
+    .replace(/\bCyclpone\b/gi, 'Cyclone')
+    .replace(
+      /^(\s*Tropical)\s+(?!Cyclone\b|Storm\b|Depression\b|Disturbance\b|Low\b)(?=[A-Z])/,
+      '$1 Cyclone '
+    );
+}
+
 /** Normalize one Partner API Event row (shared by the loader and /api/events). */
 export function normalizePartnerEventRow(
   countryCode: CountryCode,
   row: Record<string, unknown>
 ): EventRecord | null {
   const country = COUNTRIES[countryCode];
-  const name = firstString(row, ['event_name', 'name', 'title', 'cyclone_name', 'CycloneName']);
+  const name = tidyEventTitle(
+    firstString(row, ['event_name', 'name', 'title', 'cyclone_name', 'CycloneName'])
+  );
   const date = firstString(row, [
     'event_datetime',
     'event_date',
@@ -340,8 +355,13 @@ export function attachModelRunDetails(
   const storm = stormOfEvent({ name: String(eventRow.title ?? '') });
   const trackName = (id: string | null) =>
     trackRows.find(track => id !== null && toIdString(track.id) === id)?.cyclone_name;
+  // The run's time is the advisory's: its track's `issued_time` on this API is when the file was
+  // uploaded (TC Lola's track says 14 Oct 2026 for a 23 Oct 2023 advisory). Without it a one-run
+  // forecast had no issue time at all and its priorities showed as unverified.
+  const runTime = typeof current.model_run_time === 'string' ? current.model_run_time : '';
   return {
     ...eventRow,
+    ...(runTime && !eventRow.track_issued_time ? { track_issued_time: runTime } : {}),
     risks: toIdList(current.risks),
     cyclone_track: current.tc_track ?? null,
     forecast_runs:

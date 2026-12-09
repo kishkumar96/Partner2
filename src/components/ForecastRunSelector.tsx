@@ -208,7 +208,10 @@ export default function ForecastRunSelector({
   });
   const selected = groups.find(group => group.storm === selectedAll.storm) ?? selectedAll;
   const active = groups.filter(group => group.active);
-  const past = groups.filter(group => !group.active);
+  // With no storm active, the most recent one is still shown on its own, not filed under "Earlier"
+  // (TC Xavier, the latest storm, was listed among the earlier ones days after its last advisory)
+  const latestPast = active.length === 0 ? groups.filter(group => !group.active).slice(0, 1) : [];
+  const past = groups.filter(group => !group.active && !latestPast.includes(group));
   const showSearch = allGroups.length >= STORM_FILTER_MIN_STORMS;
   const showResultsToggle = runs.some(run => run.status && run.status !== 'complete');
   const choose = (group: StormGroup) => {
@@ -264,7 +267,7 @@ export default function ForecastRunSelector({
             </p>
           )}
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Storm">
-            {active.map(group => (
+            {[...active, ...latestPast].map(group => (
               <StormChip
                 key={group.storm}
                 group={group}
@@ -274,7 +277,10 @@ export default function ForecastRunSelector({
             ))}
           </div>
           {past.length > 0 && (
-            <details open={!selected.active} className="text-[11px] text-slate-400">
+            <details
+              open={!selected.active && !latestPast.includes(selected)}
+              className="text-[11px] text-slate-400"
+            >
               <summary className="cursor-pointer">Earlier cyclone events ({past.length})</summary>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {past.map(group => (

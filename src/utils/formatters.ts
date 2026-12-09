@@ -76,6 +76,18 @@ export function formatNumber(value: number | undefined | null): string {
 }
 
 /**
+ * A road length in km, the same way at every size: whole km with separators ("1,340", "580"), one decimal
+ * under 10 km ("4.2") so a short length is not rounded away. formatNumber's "1.34K" beside "580.26" in one
+ * column read as two different units.
+ */
+export function formatKm(value: number | undefined | null): string {
+  if (value == null || !Number.isFinite(value)) return '—';
+  return value.toLocaleString('en-US', {
+    maximumFractionDigits: Math.abs(value) < 10 ? 1 : 0,
+  });
+}
+
+/**
  * A percentage that never rounds a real, non-zero share down to "0%".
  * `digits` is the number of decimals shown; a share too small for them reads
  * as "<1%" (or "<0.1%"), because "0%" would claim nothing is there.

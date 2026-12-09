@@ -63,7 +63,16 @@ export interface ExposureArea {
   name: string;
   /** The area's id in REF's tables (Region_ID), for joining to map layers; national rows have none */
   code?: string | null;
+  /**
+   * The strongest forecast wind band reaching the area. REF's own `Overall_Winds` is the band most of the
+   * area's assets fall in (RiskScape's `mode`), so a province with storm winds over one island can read
+   * "Gale Winds"; where the area's sub-areas are known, the strongest of their bands is used instead.
+   */
   overallWinds: string | null;
+  /** REF's own label: the band most of the area's assets fall in */
+  refOverallWinds?: string | null;
+  /** How `overallWinds` was found: from the sub-areas ('strongest'), or REF's own label ('most-common') */
+  windsBasis?: 'strongest' | 'most-common';
   minWindKmph: number | null;
   maxWindKmph: number | null;
   /** Under gale-force winds or stronger */
@@ -90,6 +99,8 @@ export interface ExposedFacility {
   /** e.g. Hospital, Dispensary, Host household */
   useType: string;
   area: string;
+  /** The larger area (province) the facility's area lies in, when the ids say; null otherwise */
+  parentArea?: string | null;
   danger: string | null;
   windKmph: number | null;
   trackDistance: string;
@@ -108,6 +119,12 @@ export interface ExposureBand {
 export interface ForecastExposure {
   national: ExposureArea | null;
   regions: ExposureArea[];
+  /**
+   * REF's blank-region row: assets that fall outside every area's boundary (Vila Central Hospital, on the
+   * coast, is one). They are in the national totals, so the table shows them as their own row; null when the
+   * row is absent or holds nothing.
+   */
+  outsideAreas?: ExposureArea | null;
   byWindDanger: ExposureBand[];
   byTrackDistance: ExposureBand[];
   facilities: ExposedFacility[];
@@ -356,6 +373,72 @@ function areaIdsByName(
 }
 
 /**
+ * The parent area (province) of a sub-area (area council), from its id, for the countries whose ids say it.
+ * Vanuatu's area council ids start with their province's: VU01 Torba ... VU06 Tafea. Other countries' REF ids
+ * do not carry the parent, so their areas keep REF's own label.
+ */
+const PARENT_AREA_BY_ID_PREFIX: Array<[RegExp, string]> = [
+  [/^VU01/i, 'torba'],
+  [/^VU02/i, 'sanma'],
+  [/^VU03/i, 'penama'],
+  [/^VU04/i, 'malampa'],
+  [/^VU05/i, 'shefa'],
+  [/^VU06/i, 'tafea'],
+];
+
+export function parentAreaOf(subAreaId: string | null | undefined): string | null {
+  if (!subAreaId) return null;
+  const hit = PARENT_AREA_BY_ID_PREFIX.find(([pattern]) => pattern.test(subAreaId.trim()));
+  return hit ? hit[1] : null;
+}
+
+/** The region (as named in the regions list) a sub-area id lies in, or null */
+function parentNameOf(subAreaId: string | undefined, regions: ExposureArea[]): string | null {
+  const parent = parentAreaOf(subAreaId);
+  if (!parent) return null;
+  return regions.find(area => area.name.trim().toLowerCase() === parent)?.name ?? null;
+}
+
+/** The strongest band among each parent area's sub-areas, by lower-cased parent name */
+function strongestSubAreaBands(
+  collection: GeoJSON.FeatureCollection | null | undefined
+): Map<string, { label: string; maxWindKmph: number | null }> {
+  const strongest = new Map<string, { label: string; maxWindKmph: number | null }>();
+  for (const feature of collection?.features ?? []) {
+    const props = (feature.properties ?? {}) as Row;
+    const parent = parentAreaOf(text(props['Region.ID']) || text(props.Region_ID));
+    const label = text(props.Overall_Winds);
+    if (!parent || !label) continue;
+    const maxWindKmph = optionalNum(props.Max_WindSpeed_kmph);
+    const current = strongest.get(parent);
+    if (
+      !current ||
+      windDangerRank(label, maxWindKmph) > windDangerRank(current.label, current.maxWindKmph)
+    ) {
+      strongest.set(parent, { label, maxWindKmph });
+    }
+  }
+  return strongest;
+}
+
+/** The area labelled by the strongest band reaching it, when its sub-areas say so */
+function withStrongestWinds(
+  area: ExposureArea,
+  sub: { label: string; maxWindKmph: number | null } | undefined
+): ExposureArea {
+  const own = area.overallWinds;
+  if (!sub) return { ...area, refOverallWinds: own, windsBasis: 'most-common' };
+  const stronger =
+    windDangerRank(sub.label, sub.maxWindKmph) > windDangerRank(own, area.maxWindKmph);
+  return {
+    ...area,
+    overallWinds: stronger ? sub.label : own,
+    refOverallWinds: own,
+    windsBasis: 'strongest',
+  };
+}
+
+/**
  * A REF exposure table: exposure columns and no loss columns. Recognised by ANY `Exposed_*` column, not by one
  * particular column: a row whose population column is missing is still a REF row with an unavailable measure,
  * and must not be dropped as "not a REF row" (which would make its area, or the whole national row, disappear
@@ -389,6 +472,27 @@ function trackDistanceBandLabel(
   return `${previous.value}–${band.value} km from track`;
 }
 
+/**
+ * A facility's name from REF's `Details`, which is "Name, Area" with either part sometimes empty:
+ * ", Port Vila" (no name) and "Vaemauri, " (no area). Stray commas go; a facility with no name of its own
+ * is called "Unnamed health facility".
+ */
+export function facilityName(details: string, asset: string, area: string): string {
+  const parts = details
+    .split(',')
+    .map(part => part.trim())
+    .filter(Boolean);
+  // The area is repeated at the end of the name; it has its own column
+  if (parts.length > 1 && area && parts[parts.length - 1].toLowerCase() === area.toLowerCase()) {
+    parts.pop();
+  }
+  const name = parts.join(', ');
+  if (!name || (area && name.toLowerCase() === area.toLowerCase())) {
+    return `Unnamed ${asset.toLowerCase()}`;
+  }
+  return name;
+}
+
 function toFacilities(collection: GeoJSON.FeatureCollection | null | undefined): ExposedFacility[] {
   const dangerRank = (danger: string | null) =>
     danger ? (WIND_DANGER_ORDER as readonly string[]).indexOf(danger) : -1;
@@ -397,12 +501,13 @@ function toFacilities(collection: GeoJSON.FeatureCollection | null | undefined):
       const props = (feature.properties ?? {}) as Row;
       const asset = text(props['exposure.Asset']) || text(props.ClusterType) || text(props.Asset);
       if (!asset) return null;
+      const area = text(props.Region);
       return {
         id: String(index),
-        name: text(props['exposure.Details']) || text(props.Details) || asset,
+        name: facilityName(text(props['exposure.Details']) || text(props.Details), asset, area),
         asset,
         useType: text(props['exposure.UseType']) || text(props.UseType),
-        area: text(props.Region),
+        area,
         danger: text(props.Danger) || null,
         windKmph: optionalNum(props.WindSpeed_kmph),
         trackDistance: normaliseTrackDistance(text(props.Track_distance)),
@@ -440,10 +545,12 @@ export function buildForecastExposure(tables: {
   if (!nationalRow && regionalRows.length === 0) return null;
 
   const idByArea = areaIdsByName(tables.areaFeatures);
+  const strongestBySubArea = strongestSubAreaBands(tables.areaFeatures);
   const regions = regionalRows
     // The blank-region row holds assets outside every province
     .filter(row => text(row.Region) !== '')
     .map(row => toArea(row, text(row.Region), idByArea.get(text(row.Region).trim().toLowerCase())))
+    .map(area => withStrongestWinds(area, strongestBySubArea.get(area.name.trim().toLowerCase())))
     // Most people first; an area whose count is unavailable sorts after every area with a known count
     .sort((a, b) => (b.exposed.population ?? -1) - (a.exposed.population ?? -1));
 
@@ -482,14 +589,25 @@ export function buildForecastExposure(tables: {
       label: trackDistanceBandLabel(band, bands[index - 1]),
     }));
 
+  const blankRow = regionalRows.find(row => text(row.Region) === '');
+  const outside = blankRow ? toArea(blankRow, 'Outside any area boundary') : null;
+  const outsideAreas =
+    outside && Object.values(outside.exposed).some(value => typeof value === 'number' && value > 0)
+      ? outside
+      : null;
+
   return {
     national: nationalRow
       ? toArea(nationalRow, text(nationalRow.Region) || text(nationalRow.Country) || 'National')
       : null,
     regions,
+    outsideAreas,
     byWindDanger,
     byTrackDistance,
-    facilities: toFacilities(tables.facilities),
+    facilities: toFacilities(tables.facilities).map(facility => ({
+      ...facility,
+      parentArea: parentNameOf(idByArea.get(facility.area.trim().toLowerCase()), regions),
+    })),
     layers: {
       facilities: tables.facilities ?? null,
       windSwaths: tables.windSwaths ?? null,

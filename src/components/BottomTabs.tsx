@@ -121,10 +121,16 @@ export default function BottomTabs({
   // summary CSV already is the district level, and finer features would
   // contradict the totals shown in the summary.
   const hasFinerDistrictLevel = geographyUi.focusAreaSingular !== geographyUi.broaderAreaSingular;
-  const districtRows = useMemo(
-    () => (hasFinerDistrictLevel ? districtImpactRows(regionalImpacts) : []),
-    [hasFinerDistrictLevel, regionalImpacts]
-  );
+  const districtRows = useMemo(() => {
+    if (!hasFinerDistrictLevel) return [];
+    const rows = districtImpactRows(regionalImpacts);
+    // The 2026 PDIE map is drawn per province, not per district: its rows are the provinces again, and
+    // were listed under a "District" header. Only a map with more areas than the summary is finer.
+    const provinceCount = (regionalSummary ?? []).filter(
+      (row: any) => typeof row?.Region === 'string' && row.Region.trim() !== ''
+    ).length;
+    return provinceCount > 0 && rows.length <= provinceCount ? [] : rows;
+  }, [hasFinerDistrictLevel, regionalImpacts, regionalSummary]);
 
   const regionMatchesSelection = (row: any, selection: string | null) =>
     areaMatchesSelection(row, selection);
@@ -519,8 +525,8 @@ export default function BottomTabs({
                   hasFinerDistrictLevel &&
                   districtRows.length === 0 && (
                     <div className="text-[10px] text-slate-400 mt-0.5">
-                      {geographyUi.focusAreaSingular}-level data unavailable, showing{' '}
-                      {geographyUi.broaderAreaPlural.toLowerCase()} totals
+                      {geographyUi.focusAreaSingular}-level data unavailable, showing totals by{' '}
+                      {geographyUi.broaderAreaSingular.toLowerCase()}
                     </div>
                   )}
               </div>
@@ -949,6 +955,34 @@ export default function BottomTabs({
                 <div className="text-sm text-slate-400">
                   Economic damage aggregated by individual asset type. For sector-level aggregates,
                   see the &ldquo;Economic by Sector&rdquo; tab.
+                  {(() => {
+                    // The asset files hold buildings and roads; the sector table holds every loss.
+                    // Say so when they differ, rather than leave two totals side by side unexplained.
+                    const assetTotal = knownTotal(
+                      filteredAssetEconomicData.map(damage => damage.totalLoss)
+                    );
+                    const sectorTotal = knownTotal(
+                      filteredSectorEconomicData.map(damage => damage.totalLoss)
+                    );
+                    if (
+                      assetTotal === null ||
+                      sectorTotal === null ||
+                      sectorTotal <= 0 ||
+                      Math.abs(sectorTotal - assetTotal) / sectorTotal < 0.01
+                    ) {
+                      return null;
+                    }
+                    return (
+                      <div
+                        className="text-[11px] text-amber-200/90 mt-1"
+                        data-testid="asset-total-note"
+                      >
+                        These assets add up to {formatCurrency(assetTotal)} of the{' '}
+                        {formatCurrency(sectorTotal)} total: losses to assets not in the asset files
+                        are in the sector table only.
+                      </div>
+                    );
+                  })()}
                   {hasHazardEventOrDateFilters && (
                     <div className="text-[10px] text-slate-400 mt-1">
                       Hazard, event, date, and sector filters are applied to these event-linked
