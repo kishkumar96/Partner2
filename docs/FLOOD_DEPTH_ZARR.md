@@ -45,6 +45,7 @@ exactly that. Per area, `<product>/<area>/`:
 | `depth_1` ... `depth_n` | | each level half the resolution of the one before, each cell the **deepest** of the 2 x 2 it covers, down to one chunk |
 | `present_<k>` | [rp, slr, chunk rows, chunk cols] | 1 where `depth_<k>` has a chunk |
 | `wet_cells`, `max_depth` | [rp, slr] | cells deeper than 0 m, and the deepest |
+| `negative_cells` | [rp, slr] | negative depths stored as no data (only with `--negative-as-nodata`) |
 | `complete` | [rp, slr] | 1 once the scenario was written and read back |
 
 Group attributes: `title`, `epsg` (4326), `model_transformation` (lon = a*col + tx, lat = e*row + ty
@@ -74,10 +75,20 @@ python middleware/runners/build_flood_zarr.py --country TO --out /data/flood_to.
 python middleware/runners/build_flood_zarr.py --country VU --out /data/flood_vu.zarr --source-root /mnt/thredds/POP/Partner2
 ```
 
-Run it again after a failure or an interruption: finished scenarios are skipped. A scenario is marked
+Run it again after a failure or an interruption: finished scenarios are skipped, and an area that
+already exists is not downloaded again to check its grid. A scenario is marked
 complete only after its grid matched the area's grid exactly, no depth was negative, and sampled
 chunks (with water and without) were read back from the store and compared value for value with the
 source. A file that fails stays incomplete and is reported; the others go on.
+
+A negative depth fails the file. Tanna's river flooding has 11,700-13,100 such cells per file, with
+values like -9998.6 and -5500: the -9999 no-data value blended into the edge of the data when the
+GeoTIFFs were converted. `--negative-as-nodata` stores them as no data and counts them in
+`negative_cells`; use it only for files checked to be like that:
+
+```bash
+python middleware/runners/build_flood_zarr.py --country VU --product fluvial_flood --out /data/flood_vu.zarr --negative-as-nodata
+```
 
 ## Publishing
 
@@ -106,15 +117,27 @@ country's id: VU 2, TO 4, WS 5), as for the Cook Islands row (id 10).
 - **Tiles made in the browser** (`floodDepthStore.ts`, `floodTileProtocol.ts`). The layer is a
   MapLibre raster source with `p2flood://` tiles, limited to the areas' bounds. For each tile the
   handler picks the coarsest level that still has a cell per screen pixel, reads only the chunks
-  under the tile that `present_<k>` lists (64 decoded chunks are kept), colours depths deeper than
-  0 m with the ramp the legend uses (`depthRgb`), and returns a PNG. A 0 m cell is modelled and dry:
-  it is not painted, and a click says so.
+  under the tile that `present_<k>` lists (64 decoded chunks are kept), colours the water with the
+  ramp the legend uses (`depthRgb`), and returns a PNG.
+- **Water shallower than 0.1 m is not painted** (`FLOOD_DISPLAY_MIN_M`), as the THREDDS layers of
+  these products never painted below their rows' `min` of 0.1 m. About 30% of Santo's and Tanna's
+  wet cells are shallower (rain lying on the ground); painting them colours whole hillsides. Both
+  depth keys say so, and a click still reads the exact depth. A 0 m cell is modelled and dry.
 - **Clicks and "Zoom to flooding"** read the full-resolution cell, or a coarse level (up to 2048
   cells a side) ranked in ~1 km blocks across areas.
 - **THREDDS rows give way only where the store covers them** (`mergeHazardLayers`): a row is dropped
   when the store has its scenario **and** its path lies under one of the layer's `source_prefix`
   folders. A store holding three of Tonga's six areas leaves the other three on THREDDS.
 - `NEXT_PUBLIC_HAZARD_ZARR_DIRECT=false` turns all of this off, as for the Cook Islands store.
+
+## Found in the data (for the hazard modellers)
+
+- **Efate river flooding: three return periods are one file, and two more are another.** ARI 2, 5 and
+  10 are identical cell for cell, and so are ARI 100 and 200; the GeoTIFFs on THREDDS are too (same
+  sizes). The store reproduces this faithfully; the source needs fixing.
+- **Efate river depths reach 36.6 m, and half its wet cells are deeper than 4.9 m**; Santo and Tanna
+  reach 25-28 m. Likely reservoirs, the sea, or pits in the terrain model counted as flooding.
+- **Tanna's files carry blended no-data values** at the edge of the data (above).
 
 ## Checked
 
@@ -123,4 +146,20 @@ country's id: VU 2, TO 4, WS 5), as for the Cook Islands row (id 10).
   grid or negative depths, upload order, re-runs, pruning, refusing an unfinished store).
 - Jest: `floodDepthStore.test.ts`, `floodTileProtocol.test.ts`, against a store made by the real build
   script (`fixtures/make_flood_store_mini.py`), including that no absent chunk is ever requested.
-- Browser: `next dev` with the shared API's hazard rows plus one local `zarr` row; see WORKING.md.
+- Browser (10 Dec, `next dev` against the live shared API, its hazard rows plus one `zarr` row pointing
+  at a local copy served with CORS): Tonga 'Eua 100-yr / +1 m, Niuatoputapu MHWS / +0.5 m, Vanuatu
+  Santo river flooding 100-yr. Tiles land on the coastline; a click on a known cell reads its stored
+  depth exactly (0.75 m); Zoom to flooding steps through five areas; no failed store request.
+
+## Pilot (10 Dec)
+
+Built from THREDDS over a home connection (about 4-6 MB/s in total; the conversion itself is seconds):
+
+| Store | Areas | Scenarios | Source | Store | Objects |
+|---|---|---|---|---|---|
+| `flood_to.zarr` | 'Eua, Niuafo'ou, Niuatoputapu | 441 of 441 | 22 GB | 292 MB | 29,770 |
+| `flood_vu.zarr` | Efate, Santo, Tanna (river) | 15 of 15 | 2 GB | 88 MB | 1,939 |
+
+'Eua shrank 235 times, Niuafo'ou 220 times, Niuatoputapu 19 times (much more of its grid floods).
+The rest of the 2.5 TB should come to tens of GB. From here the remaining download would take days:
+build the large provinces where the files are, with `--source-root`.
