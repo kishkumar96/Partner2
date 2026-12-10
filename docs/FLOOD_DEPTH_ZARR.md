@@ -160,6 +160,12 @@ Built from THREDDS over a home connection (about 4-6 MB/s in total; the conversi
 | `flood_to.zarr` | 'Eua, Niuafo'ou, Niuatoputapu | 441 of 441 | 22 GB | 292 MB | 29,770 |
 | `flood_vu.zarr` | Efate, Santo, Tanna (river) | 15 of 15 | 2 GB | 88 MB | 1,939 |
 
+**Published 10 Dec** (public, CORS `*`; every object's size and MD5 checked after upload):
+`https://s3.ap-southeast-2.wasabisys.com/spc-zarr-file/flood_depth/flood_to.zarr` and
+`.../flood_depth/flood_vu.zarr`. Read from there in the browser: the 0.75 m Niuatoputapu cell reads
+the same, and no request failed. No API row points at them yet. On Efate the sea west of Port Vila
+is painted as 5 m+ river flooding, which supports the modellers' note above.
+
 'Eua shrank 235 times, Niuafo'ou 220 times, Niuatoputapu 19 times (much more of its grid floods).
 The rest of the 2.5 TB should come to tens of GB. From here the remaining download would take days:
 build the large provinces where the files are, with `--source-root`.
