@@ -161,6 +161,24 @@ export function zarrStoreUrls(hazardRows: Array<Record<string, unknown>>): strin
   return [...new Set(urls)];
 }
 
+/**
+ * The store addresses of one country's pointer rows. The shared API ignores `?country=`, so its
+ * hazard list holds every country's rows: taking the first `zarr` row of it would take another
+ * country's store (and, for the scenario-loss files beside it, the wrong folder). A row with no
+ * country is kept, and with no country id every row is.
+ */
+export function zarrStoreUrlsForCountry(
+  hazardRows: Array<Record<string, unknown>>,
+  countryId: number | null
+): string[] {
+  if (countryId === null) return zarrStoreUrls(hazardRows);
+  return zarrStoreUrls(
+    hazardRows.filter(
+      row => row.country === null || row.country === undefined || Number(row.country) === countryId
+    )
+  );
+}
+
 const catalogs = new Map<string, Promise<ZarrCatalog>>();
 
 /** One listing per store address; a failed or partial listing is not remembered, so the next load tries again. */

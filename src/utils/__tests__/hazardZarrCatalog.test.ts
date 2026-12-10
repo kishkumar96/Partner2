@@ -10,6 +10,7 @@ import {
   mergeHazardLayers,
   scenarioLayerName,
   zarrStoreUrls,
+  zarrStoreUrlsForCountry,
 } from '../hazardZarrCatalog';
 import { ZarrHttpStore } from '../zarrReader';
 
@@ -326,5 +327,27 @@ describe('mergeHazardLayers', () => {
   it('leaves the rows alone when the store offers nothing', () => {
     const rowLayers = [layer('row-a', scenario(0.5, 100))];
     expect(mergeHazardLayers(rowLayers, [])).toBe(rowLayers);
+  });
+});
+
+describe('zarrStoreUrlsForCountry', () => {
+  // the shared API lists every country's rows, newest first
+  const rows = [
+    { id: 15, protocol: 'zarr', country: 2, url: 'https://s3/b/flood_depth/flood_vu.zarr' },
+    { id: 14, protocol: 'zarr', country: 4, url: 'https://s3/b/flood_depth/flood_to.zarr' },
+    { id: 13, protocol: 'wms', country: 3, url: 'https://thredds/wms/x.nc' },
+    { id: 10, protocol: 'zarr', country: 3, url: 'https://s3/b/hazard_catalog.zarr' },
+  ];
+
+  it("takes only the country's own store, not the newest row's", () => {
+    expect(zarrStoreUrlsForCountry(rows, 3)).toEqual(['https://s3/b/hazard_catalog.zarr']);
+    expect(zarrStoreUrlsForCountry(rows, 2)).toEqual(['https://s3/b/flood_depth/flood_vu.zarr']);
+    expect(zarrStoreUrlsForCountry(rows, 5)).toEqual([]);
+  });
+
+  it('keeps a row with no country, and every row when the country is unknown', () => {
+    const open = [...rows, { id: 16, protocol: 'zarr', url: 'https://s3/b/other.zarr' }];
+    expect(zarrStoreUrlsForCountry(open, 5)).toEqual(['https://s3/b/other.zarr']);
+    expect(zarrStoreUrlsForCountry(rows, null)).toHaveLength(3);
   });
 });
