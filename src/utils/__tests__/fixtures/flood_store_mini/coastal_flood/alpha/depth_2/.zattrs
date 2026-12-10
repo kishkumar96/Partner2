@@ -1,0 +1,11 @@
+{
+  "_ARRAY_DIMENSIONS": [
+    "return_period",
+    "slr",
+    "y_2",
+    "x_2"
+  ],
+  "units": "m",
+  "long_name": "flood depth",
+  "factor": 4
+}

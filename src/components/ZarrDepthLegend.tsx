@@ -1,6 +1,7 @@
 import type { RealWMSLayer } from '@/data/realThreddsLayers';
 import { DEPTH_ALPHA, DEPTH_RAMP_MAX_M, depthRgb } from '@/utils/hazardZarr';
 import { DEPTH_LAYER_OPACITY } from '@/utils/hazardZarrMapLayer';
+import { shallowestShownM } from '@/utils/floodDepthStore';
 
 /**
  * The legend of a hazard scenario drawn from the Zarr store: the exact colour scale the picture is
@@ -21,7 +22,18 @@ export function depthScaleGradient(): string {
   return `linear-gradient(to right, ${stops.join(', ')}), #e2e8f0`;
 }
 
-export default function ZarrDepthLegend({ layer }: { layer: Pick<RealWMSLayer, 'name'> }) {
+/** What an unpainted cell means: no water, or (for the flood-depth products) too little to paint. */
+export function noColourText(shallowest: number | null | undefined): string {
+  return shallowest
+    ? `No colour: no flooding modelled, or shallower than ${shallowest} m.`
+    : 'No colour: no flooding modelled.';
+}
+
+export default function ZarrDepthLegend({
+  layer,
+}: {
+  layer: Pick<RealWMSLayer, 'name'> & Partial<Pick<RealWMSLayer, 'hazardScenario'>>;
+}) {
   return (
     <div className="bg-black/20 rounded-lg p-2" data-testid="zarr-depth-legend">
       <div className="text-xs font-semibold text-slate-200 mb-2">{layer.name}</div>
@@ -54,7 +66,7 @@ export default function ZarrDepthLegend({ layer }: { layer: Pick<RealWMSLayer, '
           className="inline-block h-3 w-4 rounded-sm border border-dashed border-slate-500"
           aria-hidden="true"
         />
-        No colour: no flooding modelled.
+        {noColourText(shallowestShownM(layer.hazardScenario?.product))}
       </p>
       <p className="mt-1 text-xs text-slate-400">
         Click the map to read the depth at a point. From the keyboard, focus the map, move it with

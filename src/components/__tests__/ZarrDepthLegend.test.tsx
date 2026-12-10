@@ -57,4 +57,23 @@ describe('ZarrDepthLegend', () => {
     expect(screen.getByText(/Click the map to read the depth at a point/)).toBeInTheDocument();
     expect(screen.getByText(/press Enter to read the depth at its centre/)).toBeInTheDocument();
   });
+
+  it('says that shallow water is not painted for the flood-depth products', () => {
+    render(
+      <ZarrDepthLegend
+        layer={{
+          name: 'Tonga coastal flood depth',
+          hazardScenario: {
+            product: 'coastal_flood',
+            slrScenarioM: 1,
+            returnPeriodYears: 100,
+            eventLabel: null,
+          },
+        }}
+      />
+    );
+    expect(
+      screen.getByText('No colour: no flooding modelled, or shallower than 0.1 m.')
+    ).toBeInTheDocument();
+  });
 });

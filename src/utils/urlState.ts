@@ -12,6 +12,7 @@ import { BASEMAP_STYLES } from '@/utils/basemaps';
 import { SHARED_MOBILE_PANELS, type SharedMobilePanel } from '@/utils/mobilePanel';
 import { parseAdvisoryPin } from '@/utils/advisoryLink';
 import { HAZARD_PRODUCTS } from '@/utils/hazardZarr';
+import { FLOOD_PRODUCTS } from '@/utils/floodDepthStore';
 import { MAP_LAYER_IDS, parseLayerTokens } from '@/utils/overlayLayers';
 
 /**
@@ -343,7 +344,7 @@ export function inspectMapState(params: URLSearchParams): {
   const mode = word('mode', ['event', 'planning'] as const);
   if (mode) state.viewMode = mode;
 
-  const product = word('hazProduct', Object.keys(HAZARD_PRODUCTS));
+  const product = word('hazProduct', [...Object.keys(HAZARD_PRODUCTS), ...FLOOD_PRODUCTS]);
   if (product) {
     state.hazardScenarioProduct = product;
     const slr = decimal('hazSlr', 0, 10);

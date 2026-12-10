@@ -28,7 +28,7 @@ export interface ZarrArrayMeta {
   zarr_format: number;
 }
 
-type NumericArray =
+export type NumericArray =
   | Float32Array
   | Float64Array
   | Int32Array
@@ -204,6 +204,29 @@ export class ZarrHttpStore {
       }
       await new Promise(resolve => setTimeout(resolve, delays[attempt]));
     }
+  }
+
+  /**
+   * One chunk of a numeric array, as the chunk's full block in C order, or null when it was never
+   * written (the array's fill value applies). A failed read throws; it is never taken for an empty chunk.
+   */
+  async chunk(path: string, index: number[]): Promise<NumericArray | null> {
+    const meta = await this.arrayMeta(path);
+    const dtype = NUMERIC_DTYPES[meta.dtype];
+    if (!dtype) throw new ZarrError(`'${path}' is not numeric`);
+    if (
+      index.length !== meta.shape.length ||
+      index.some(
+        (at, axis) =>
+          !Number.isInteger(at) || at < 0 || at >= Math.ceil(meta.shape[axis] / meta.chunks[axis])
+      )
+    ) {
+      throw new ZarrError(`'${path}' has no chunk ${index.join('.')}`);
+    }
+    const bytes = await this.chunkBytes(path, index, meta);
+    if (!bytes) return null;
+    const own = bytes.byteOffset === 0 ? bytes : bytes.slice();
+    return dtype.create(own.buffer as ArrayBuffer, product(meta.chunks));
   }
 
   /** A whole 1-D array (a coordinate): numbers, or strings for '<U' arrays. */

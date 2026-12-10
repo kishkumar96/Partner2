@@ -1,0 +1,121 @@
+{
+  "title": "Alpha",
+  "product": "coastal_flood",
+  "epsg": 4326,
+  "model_transformation": [
+    0.0010000000000012221,
+    0.0,
+    0.0,
+    -175.0,
+    0.0,
+    -0.001000000000000038,
+    0.0,
+    -15.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+  ],
+  "units": "m",
+  "levels": [
+    {
+      "array": "depth_0",
+      "presence": "present_0",
+      "factor": 1,
+      "shape": [
+        10,
+        9
+      ],
+      "model_transformation": [
+        0.0010000000000012221,
+        0.0,
+        0.0,
+        -175.0,
+        0.0,
+        -0.001000000000000038,
+        0.0,
+        -15.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "array": "depth_1",
+      "presence": "present_1",
+      "factor": 2,
+      "shape": [
+        5,
+        5
+      ],
+      "model_transformation": [
+        0.0020000000000024443,
+        0.0,
+        0.0,
+        -174.99949999999998,
+        0.0,
+        -0.002000000000000076,
+        0.0,
+        -15.000499999999999,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "array": "depth_2",
+      "presence": "present_2",
+      "factor": 4,
+      "shape": [
+        3,
+        3
+      ],
+      "model_transformation": [
+        0.0040000000000048885,
+        0.0,
+        0.0,
+        -174.99849999999998,
+        0.0,
+        -0.004000000000000152,
+        0.0,
+        -15.0015,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    }
+  ],
+  "downsample": "max of each 2x2 block, NaN ignored",
+  "row_order": "north to south",
+  "source": "https://gemthreddshpc.spc.int/thredds/catalog/POP/Partner2",
+  "source_prefix": "POP/Partner2/SLR/TO/Coastal/alpha/",
+  "complete": [
+    [
+      1,
+      1
+    ],
+    [
+      1,
+      1
+    ]
+  ]
+}

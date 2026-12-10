@@ -1,0 +1,24 @@
+{
+  "shape": [
+    2,
+    2,
+    2,
+    2
+  ],
+  "chunks": [
+    1,
+    1,
+    2,
+    2
+  ],
+  "dtype": "|u1",
+  "fill_value": null,
+  "order": "C",
+  "filters": null,
+  "dimension_separator": ".",
+  "compressor": {
+    "id": "zstd",
+    "level": 5
+  },
+  "zarr_format": 2
+}
