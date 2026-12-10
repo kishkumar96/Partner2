@@ -1,0 +1,11 @@
+{
+  "schema": "partner2-flood-depth/1",
+  "country": "TO",
+  "products": {
+    "coastal_flood": [
+      "alpha",
+      "beta"
+    ]
+  },
+  "updated": "2026-12-10T03:21:13+00:00"
+}

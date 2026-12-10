@@ -157,6 +157,12 @@ export interface RealWMSLayer {
    * With it the map can read the depth raster straight from the store (through the API's
    * `hazard_zarr` endpoint) and draw one picture, instead of asking the server for tiles. */
   zarrScenario?: HazardScenarioRef;
+  /**
+   * For a layer from a flood-depth store: the THREDDS paths (relative to the server's data root, such as
+   * `POP/Partner2/SLR/TO/Coastal/eua/`) of the areas it draws. Only the catalogue rows under these paths
+   * give way to it, so a store that holds some of a country's islands leaves the rest on THREDDS.
+   */
+  replacesSources?: string[];
   /** Scenario dimensions for multi-scenario hazard catalogs (currently only
    * Cook Islands' Zarr-backed xyz layers). One catalog can contain thousands
    * of (product x SLR x return-period/event) combinations, so a UI selector

@@ -26,6 +26,11 @@ export interface HazardScenarioRef {
   slr: number;
   /** A return period in years, or an event label */
   selector: string;
+  /**
+   * Which kind of store: unset for the Cook Islands catalogue (one picture per scenario),
+   * `flood-depth-v1` for the per-country flood stores drawn as tiles (floodDepthStore.ts).
+   */
+  format?: 'flood-depth-v1';
 }
 
 const TILE_URL =
@@ -126,6 +131,24 @@ export function depthToRgba(
   return rgba;
 }
 
+/**
+ * From a grid's own coordinates to longitude and latitude, and back: degrees already for EPSG:4326
+ * (the Vanuatu, Samoa and Tonga flood grids), a UTM zone's metres otherwise (the Cook Islands store).
+ */
+export function crsToLonLat(epsg: number): (x: number, y: number) => [number, number] {
+  if (epsg === 4326) return (x, y) => [x, y];
+  const zone = utmZoneFromEpsg(epsg);
+  return (x, y) => utmToLonLat(x, y, zone);
+}
+
+export function lonLatToCrs(
+  epsg: number
+): (longitude: number, latitude: number) => [number, number] {
+  if (epsg === 4326) return (longitude, latitude) => [longitude, latitude];
+  const zone = utmZoneFromEpsg(epsg);
+  return (longitude, latitude) => lonLatToUtm(longitude, latitude, zone);
+}
+
 export interface Georeference {
   epsg: number;
   /** [a, b, 0, tx, d, e, 0, ty, ...]: x = a*col + b*row + tx, y = d*col + e*row + ty, at pixel centres */
@@ -152,9 +175,9 @@ export function imageCorners(
 ): { corners: ImageCorners; flipRows: boolean } {
   const [a, b, , tx, d, e, , ty] = georeference.model_transformation;
   if (a <= 0) throw new ZarrError('columns that run west is not supported');
-  const zone = utmZoneFromEpsg(georeference.epsg);
+  const toLonLat = crsToLonLat(georeference.epsg);
   const at = (col: number, row: number): [number, number] =>
-    utmToLonLat(a * col + b * row + tx, d * col + e * row + ty, zone);
+    toLonLat(a * col + b * row + tx, d * col + e * row + ty);
   const flipRows = e > 0; // row 0 is the southern edge
   const top = flipRows ? height - 0.5 : -0.5;
   const bottom = flipRows ? -0.5 : height - 0.5;
@@ -209,7 +232,7 @@ export function probeDepth(
 ): DepthReading {
   const { georeference, width, height, depth } = scenario;
   const [a, b, , tx, d, e, , ty] = georeference.model_transformation;
-  const [x, y] = lonLatToUtm(longitude, latitude, utmZoneFromEpsg(georeference.epsg));
+  const [x, y] = lonLatToCrs(georeference.epsg)(longitude, latitude);
   const determinant = a * e - b * d;
   const col = Math.round(((x - tx) * e - b * (y - ty)) / determinant);
   const row = Math.round((a * (y - ty) - d * (x - tx)) / determinant);

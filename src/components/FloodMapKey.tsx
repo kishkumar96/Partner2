@@ -3,8 +3,8 @@
 import { useRef, useState } from 'react';
 import { depthScaleGradient } from './ZarrDepthLegend';
 import { DEPTH_RAMP_MAX_M } from '@/utils/hazardZarr';
-import { hazardZarrLayersOn, readScenarioRaster } from '@/utils/hazardZarrMapLayer';
-import { floodAreas, type FloodArea } from '@/utils/floodAreas';
+import { hazardZarrLayersOn, scenarioFloodAreas } from '@/utils/hazardZarrMapLayer';
+import type { FloodArea } from '@/utils/floodAreas';
 
 export interface FloodKeyMap {
   getLayer(id: string): unknown;
@@ -44,7 +44,7 @@ export default function FloodMapKey({ map, scenarioKey }: FloodMapKeyProps) {
     setMessage(null);
     try {
       if (areas.current?.key !== top.layerId) {
-        const list = floodAreas(await readScenarioRaster(top.scenario));
+        const list = await scenarioFloodAreas(top.scenario);
         areas.current = { key: top.layerId, list };
       }
       const { list } = areas.current;

@@ -132,6 +132,14 @@ describe('a damaged or hostile link', () => {
     expect(state.hazardScenarioSlr).toBe(0.25);
     expect(read('hazProduct=tc&hazRp=100.9').hazardScenarioReturnPeriod).toBeUndefined();
   });
+
+  it('reads the flood-depth products of Vanuatu, Samoa and Tonga, MHWS included', () => {
+    const state = read('hazProduct=coastal_flood&hazSlr=0.5&hazEvent=MHWS');
+    expect(state.hazardScenarioProduct).toBe('coastal_flood');
+    expect(state.hazardScenarioSlr).toBe(0.5);
+    expect(state.hazardScenarioEvent).toBe('MHWS');
+    expect(read('hazProduct=fluvial_flood&hazRp=50').hazardScenarioProduct).toBe('fluvial_flood');
+  });
 });
 
 describe('sharing', () => {

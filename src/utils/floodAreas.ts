@@ -1,5 +1,4 @@
-import type { Georeference } from './hazardZarr';
-import { utmToLonLat, utmZoneFromEpsg } from './utm';
+import { crsToLonLat, type Georeference } from './hazardZarr';
 
 /**
  * Where to look for the flooding. Flooding often rings a whole island, so a box round all of it is
@@ -21,6 +20,15 @@ export interface FloodRaster {
 const BLOCK = 200;
 
 export function floodAreas(raster: FloodRaster, limit = 5, block = BLOCK): FloodArea[] {
+  return rankedFloodAreas(raster, limit, block).map(({ area }) => area);
+}
+
+/** The same blocks with how many flooded cells each holds, to rank blocks from several grids together. */
+export function rankedFloodAreas(
+  raster: FloodRaster,
+  limit = 5,
+  block = BLOCK
+): Array<{ area: FloodArea; wet: number }> {
   const { depth, width, height, georeference } = raster;
   const across = Math.ceil(width / block);
   const blocks = new Map<number, { wet: number; c0: number; c1: number; r0: number; r1: number }>();
@@ -53,7 +61,7 @@ export function floodAreas(raster: FloodRaster, limit = 5, block = BLOCK): Flood
   }
 
   const [a, b, , tx, d, e, , ty] = georeference.model_transformation;
-  const zone = utmZoneFromEpsg(georeference.epsg);
+  const toLonLat = crsToLonLat(georeference.epsg);
   return chosen.map(key => {
     const { c0, c1, r0, r1 } = blocks.get(key)!;
     const corners = [
@@ -61,9 +69,12 @@ export function floodAreas(raster: FloodRaster, limit = 5, block = BLOCK): Flood
       [c1 + 0.5, r0 - 0.5],
       [c0 - 0.5, r1 + 0.5],
       [c1 + 0.5, r1 + 0.5],
-    ].map(([col, row]) => utmToLonLat(a * col + b * row + tx, d * col + e * row + ty, zone));
+    ].map(([col, row]) => toLonLat(a * col + b * row + tx, d * col + e * row + ty));
     const lons = corners.map(corner => corner[0]);
     const lats = corners.map(corner => corner[1]);
-    return [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)];
+    return {
+      area: [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)],
+      wet: blocks.get(key)!.wet,
+    };
   });
 }

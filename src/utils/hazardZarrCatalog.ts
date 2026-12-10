@@ -2,6 +2,14 @@ import type { RealWMSLayer } from '@/data/realThreddsLayers';
 import type { CountryCode } from '@/types/thredds';
 import { HAZARD_PRODUCTS, hazardProductBounds, hazardZarrEnabled, storeFor } from './hazardZarr';
 import { ZarrError, type ZarrHttpStore } from './zarrReader';
+import {
+  FLOOD_DEPTH_FORMAT,
+  FLOOD_TILE_MAX_ZOOM,
+  floodCatalogOf,
+  floodScenarios,
+  isFloodDepthStore,
+  type FloodStoreCatalog,
+} from './floodDepthStore';
 
 /**
  * The hazard scenarios a Zarr store holds, as dashboard layers.
@@ -175,6 +183,66 @@ export function clearZarrCatalogCache(): void {
   catalogs.clear();
 }
 
+const FLOOD_PRODUCT_WORDS: Record<string, string> = {
+  coastal_flood: 'coastal flood depth',
+  fluvial_flood: 'river and rain flood depth',
+};
+
+/**
+ * One layer per scenario of a flood-depth store (Vanuatu, Samoa, Tonga). A layer covers every area
+ * that holds the scenario, drawn as tiles, and stands for the same scenario as the per-island THREDDS
+ * rows: product, sea-level rise, and a return period or "MHWS".
+ */
+export function buildFloodStoreLayers(options: {
+  countryCode: CountryCode;
+  countryName: string;
+  storeUrl: string;
+  catalog: FloodStoreCatalog;
+}): RealWMSLayer[] {
+  const { countryCode, countryName, catalog } = options;
+  const storeUrl = options.storeUrl.replace(/\/+$/, '');
+  return floodScenarios(catalog).map(({ product, slr, returnPeriod, areas }) => {
+    const years = /^\d+$/.test(returnPeriod) ? Number(returnPeriod) : null;
+    const when = years !== null ? `${years}-yr return period` : returnPeriod;
+    const slrPart = product === 'fluvial_flood' ? '' : `, SLR ${slr} m`;
+    const title = `${countryName} ${FLOOD_PRODUCT_WORDS[product] ?? product}${slrPart}, ${when}`;
+    const layerName = `${product}_slr${slr}_${years !== null ? `rp${years}` : `event${returnPeriod}`}`;
+    const bbox: [number, number, number, number] = [
+      Math.min(...areas.map(area => area.bounds[0])),
+      Math.min(...areas.map(area => area.bounds[1])),
+      Math.max(...areas.map(area => area.bounds[2])),
+      Math.max(...areas.map(area => area.bounds[3])),
+    ];
+    return {
+      id: `zarr-${countryCode.toLowerCase()}-${layerName.replace(/[^A-Za-z0-9_.-]+/g, '_')}`,
+      name: title,
+      countryCode,
+      ncFile: layerName,
+      layerName,
+      description: `${title} (${areas.map(area => area.title).join(', ')})`,
+      hazardType: 'flood',
+      bbox,
+      styleConfig: { colorScaleRange: '0,5' },
+      source: 'partner_api',
+      maxNativeZoom: FLOOD_TILE_MAX_ZOOM,
+      replacesSources: areas.flatMap(area => (area.sourcePrefix ? [area.sourcePrefix] : [])),
+      zarrScenario: {
+        storeUrl,
+        source: product,
+        slr,
+        selector: returnPeriod,
+        format: FLOOD_DEPTH_FORMAT,
+      },
+      hazardScenario: {
+        product,
+        slrScenarioM: slr,
+        returnPeriodYears: years,
+        eventLabel: years === null ? returnPeriod : null,
+      },
+    } satisfies RealWMSLayer;
+  });
+}
+
 /** The layers of every Zarr store the country's hazard rows name; none if there are no such rows or a store is unreachable. */
 export async function loadZarrHazardLayers(
   countryCode: CountryCode,
@@ -185,6 +253,18 @@ export async function loadZarrHazardLayers(
   const layers: RealWMSLayer[] = [];
   for (const storeUrl of zarrStoreUrls(hazardRows)) {
     try {
+      const store = storeFor(storeUrl);
+      if (await isFloodDepthStore(store)) {
+        layers.push(
+          ...buildFloodStoreLayers({
+            countryCode,
+            countryName,
+            storeUrl,
+            catalog: await floodCatalogOf(store),
+          })
+        );
+        continue;
+      }
       layers.push(
         ...buildZarrHazardLayers({
           countryCode,
@@ -210,15 +290,35 @@ const scenarioKey = (layer: RealWMSLayer) => {
     : null;
 };
 
+const decoded = (path: string) => {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+};
+
 /**
  * The catalogue rows' layers and the store's layers together. A scenario both describe is offered
  * once, from the store, so a country that still has per-scenario rows does not list everything twice.
+ * A flood-depth store layer replaces only the rows of the areas it draws (`replacesSources`); a row of
+ * another island, or one whose path cannot be read, stays.
  */
 export function mergeHazardLayers(
   rowLayers: RealWMSLayer[],
   zarrLayers: RealWMSLayer[]
 ): RealWMSLayer[] {
   if (zarrLayers.length === 0) return rowLayers;
-  const fromStore = new Set(zarrLayers.map(scenarioKey));
-  return [...rowLayers.filter(layer => !fromStore.has(scenarioKey(layer))), ...zarrLayers];
+  const fromStore = new Map<string | null, RealWMSLayer[]>();
+  for (const layer of zarrLayers) {
+    const key = scenarioKey(layer);
+    fromStore.set(key, [...(fromStore.get(key) ?? []), layer]);
+  }
+  const replaced = (row: RealWMSLayer) =>
+    (fromStore.get(scenarioKey(row)) ?? []).some(store => {
+      if (!store.replacesSources) return true; // the Cook Islands catalogue: the whole scenario
+      const path = row.datasetPath ? decoded(row.datasetPath) : null;
+      return path !== null && store.replacesSources.some(prefix => path.includes(prefix));
+    });
+  return [...rowLayers.filter(layer => !replaced(layer)), ...zarrLayers];
 }

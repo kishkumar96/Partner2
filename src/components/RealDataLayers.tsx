@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useMemo } from 'react';
-import { Map as MapLibreMap, Marker } from 'maplibre-gl';
+import { Map as MapLibreMap, Marker, addProtocol } from 'maplibre-gl';
 import { CountryCode, COUNTRIES } from '@/types/thredds';
 import { FilterState } from '@/types';
 import {
@@ -15,6 +15,7 @@ import {
 import { loadCycloneForecastTrack } from '@/utils/cycloneAnimationLoader';
 import { hazardZarrEnabled } from '@/utils/hazardZarr';
 import { addHazardZarrLayer } from '@/utils/hazardZarrMapLayer';
+import { registerFloodTileProtocol } from '@/utils/floodTileProtocol';
 import { attachDepthProbe, type DepthProbeMap, type ProbeMarker } from '@/utils/hazardDepthProbe';
 import {
   loadCycloneTrackData,
@@ -1033,6 +1034,10 @@ export default function RealDataLayers({
                         'damaged-buildings-clusters',
                         'cyclone-forecast-track-line',
                       ].find(existingId => map.getLayer(existingId));
+                      if (layer.zarrScenario.format && typeof addProtocol === 'function') {
+                        // a flood-depth store is drawn as tiles made in the browser
+                        registerFloodTileProtocol(addProtocol);
+                      }
                       void addHazardZarrLayer(map, {
                         sourceId,
                         layerId,
