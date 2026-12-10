@@ -222,6 +222,77 @@ class Build(unittest.TestCase):
         self.assertEqual(int(g["negative_cells"][:].sum()), 2)
 
 
+class Download(unittest.TestCase):
+    """fetch() against a local server that drops the connection part-way, as THREDDS does."""
+
+    PAYLOAD = bytes(range(256)) * 4096  # 1 MiB
+
+    def serve(self, cut_after, honour_range=True, fail_every_time=False):
+        import http.server
+        import threading
+
+        payload, requests = self.PAYLOAD, []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                requests.append(self.headers.get("Range"))
+                start = 0
+                rng = self.headers.get("Range")
+                if rng and honour_range:
+                    start = int(rng.split("=")[1].rstrip("-"))
+                    self.send_response(206)
+                    self.send_header("Content-Range", f"bytes {start}-{len(payload) - 1}/{len(payload)}")
+                else:
+                    self.send_response(200)
+                body = payload[start:]
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                if fail_every_time or len(requests) == 1:
+                    self.wfile.write(body[:cut_after])
+                    self.wfile.flush()
+                    self.connection.shutdown(2)  # the connection drops mid-file
+                    return
+                self.wfile.write(body)
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_address[1]}", requests
+
+    def fetch(self, base):
+        scratch = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(scratch))
+        with mock.patch.object(b, "THREDDS", base), mock.patch.object(b.time, "sleep"):
+            return b.fetch("SLR/x.nc", None, scratch), scratch
+
+    def test_a_dropped_download_resumes_where_it_stopped(self):
+        base, requests = self.serve(cut_after=300_000)
+        (path, downloaded), _ = self.fetch(base)
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), self.PAYLOAD)
+        self.assertTrue(downloaded)
+        self.assertEqual(requests, [None, "bytes=300000-"])
+
+    def test_a_server_without_ranges_is_read_again_from_the_start(self):
+        base, requests = self.serve(cut_after=300_000, honour_range=False)
+        (path, _), _ = self.fetch(base)
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), self.PAYLOAD)
+
+    def test_it_gives_up_when_nothing_arrives_and_leaves_no_file(self):
+        base, _ = self.serve(cut_after=0, fail_every_time=True)
+        scratch = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(scratch))
+        with mock.patch.object(b, "THREDDS", base), mock.patch.object(b.time, "sleep"):
+            with self.assertRaises(OSError):
+                b.fetch("SLR/x.nc", None, scratch)
+        self.assertEqual(os.listdir(scratch), [])
+
+
 class ThreadPool:
     """ProcessPoolExecutor's interface on threads, so patches reach the workers in tests."""
 

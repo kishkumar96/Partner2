@@ -239,30 +239,55 @@ class Raster:
 
 
 def fetch(relative: str, source_root: str | None, scratch: str) -> tuple[str, bool]:
-    """A local path to the file, and whether it is a downloaded copy to delete afterwards."""
+    """A local path to the file, and whether it is a downloaded copy to delete afterwards.
+
+    A dropped connection resumes where it stopped (HTTP Range), so a 4 GB Vanuatu file is not fetched
+    from the start each time THREDDS closes a connection. It gives up after five failures in a row
+    without progress.
+    """
     if source_root:
         return os.path.join(source_root, relative), False
     url = f"{THREDDS}/fileServer/{PARTNER2_ROOT}/{urllib.parse.quote(relative)}"
     fd, target = tempfile.mkstemp(suffix=".nc", dir=scratch)
     os.close(fd)
-    for attempt in range(1, 6):
-        try:
-            request = urllib.request.Request(url, headers={"User-Agent": "partner2-build-flood-zarr"})
-            with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_S) as response, open(target, "wb") as out:
-                expected = int(response.headers.get("Content-Length") or -1)
-                shutil.copyfileobj(response, out, length=8 << 20)
-            if expected >= 0 and os.path.getsize(target) != expected:
-                raise OSError(f"short download: {os.path.getsize(target)} of {expected} bytes")
-            return target, True
-        except urllib.error.HTTPError:
-            os.unlink(target)
-            raise
-        except (urllib.error.URLError, OSError, TimeoutError):
-            if attempt == 5:
-                os.unlink(target)
+    total: int | None = None
+    stalls = 0
+    try:
+        while True:
+            have = os.path.getsize(target)
+            if total is not None and have == total:
+                return target, True
+            headers = {"User-Agent": "partner2-build-flood-zarr"}
+            if have:
+                headers["Range"] = f"bytes={have}-"
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers=headers),
+                                            timeout=REQUEST_TIMEOUT_S) as response:
+                    if have and response.status != 206:
+                        have = 0  # the server sent the whole file again: start over
+                    length = int(response.headers.get("Content-Length") or -1)
+                    content_range = response.headers.get("Content-Range") or ""
+                    if content_range.rpartition("/")[2].isdigit():
+                        total = int(content_range.rpartition("/")[2])
+                    elif length >= 0:
+                        total = have + length
+                    with open(target, "r+b" if have else "wb") as out:
+                        out.seek(have)
+                        out.truncate()
+                        shutil.copyfileobj(response, out, length=8 << 20)
+                if total is None or os.path.getsize(target) == total:
+                    return target, True
+                raise OSError(f"short download: {os.path.getsize(target)} of {total} bytes")
+            except urllib.error.HTTPError:
                 raise
-            time.sleep(3 * attempt)
-    raise AssertionError("unreachable")
+            except (urllib.error.URLError, OSError, TimeoutError, ConnectionError):
+                stalls = 0 if os.path.getsize(target) > have else stalls + 1
+                if stalls >= 5:
+                    raise
+                time.sleep(3 * max(stalls, 1))
+    except BaseException:
+        os.unlink(target)
+        raise
 
 
 # ---------------------------------------------------------------------------------------------- grid
