@@ -60,3 +60,10 @@ it.each([
   await screen.findByText(text);
   expect(map.fitBounds).not.toHaveBeenCalled();
 });
+
+it('says that shallow water is not painted when the product leaves it out', () => {
+  render(<FloodMapKey map={map} scenarioKey="one" shallowestShownM={0.1} />);
+  expect(
+    screen.getByText(/shallower than 0\.1 m\. Click the map for a depth\./)
+  ).toBeInTheDocument();
+});

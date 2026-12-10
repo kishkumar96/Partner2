@@ -206,6 +206,21 @@ class Build(unittest.TestCase):
         FakeRaster.files[bad][0][0, 1] = -0.5
         self.assertEqual(self.run_build(), 1)
 
+    def test_negative_depths_can_be_stored_as_no_data_and_are_counted(self):
+        bad = os.path.join(self.root, "SLR/TO/Coastal/eua", "FloodDepth_eua_10_0.nc")
+        data = FakeRaster.files[bad][0]
+        data[0, 1], data[2, 2] = -9998.6, -5500.0  # no data blended in by a resampling
+        self.assertEqual(self.run_build("--negative-as-nodata"), 0)
+        g = zarr.open_group(self.out, mode="r", zarr_format=2)["coastal_flood/eua"]
+        stored = g["depth_0"][0, 0]
+        self.assertTrue(np.isnan(stored[0, 1]) and np.isnan(stored[2, 2]))
+        expected = data.copy()
+        expected[expected < 0] = np.nan
+        np.testing.assert_array_equal(stored, expected)
+        np.testing.assert_array_equal(g["depth_1"][0, 0], b.downsample_max(expected))
+        self.assertEqual(int(g["negative_cells"][0, 0]), 2)
+        self.assertEqual(int(g["negative_cells"][:].sum()), 2)
+
 
 class ThreadPool:
     """ProcessPoolExecutor's interface on threads, so patches reach the workers in tests."""

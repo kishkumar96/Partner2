@@ -20,6 +20,19 @@ import { ZarrError, type NumericArray, type ZarrHttpStore } from './zarrReader';
 export const FLOOD_STORE_SCHEMA = 'partner2-flood-depth/1';
 /** The products these stores hold; the same names as the THREDDS rows' scenarios */
 export const FLOOD_PRODUCTS = ['coastal_flood', 'fluvial_flood'] as const;
+
+/**
+ * Water shallower than this is stored but not painted, as the THREDDS layers of these products were
+ * never painted below their rows' `min` of 0.1 m. A third of the wet cells of Santo's and Tanna's river
+ * flooding are shallower: rain lying on the ground, which would otherwise colour whole hillsides.
+ * A click still reads the exact depth.
+ */
+export const FLOOD_DISPLAY_MIN_M = 0.1;
+
+/** The shallowest water painted for a scenario product, or null when every depth above 0 m is painted. */
+export function shallowestShownM(product: string | null | undefined): number | null {
+  return (FLOOD_PRODUCTS as readonly string[]).includes(product ?? '') ? FLOOD_DISPLAY_MIN_M : null;
+}
 /** `HazardScenarioRef.format` of a scenario that lives in such a store */
 export const FLOOD_DEPTH_FORMAT = 'flood-depth-v1';
 export const FLOOD_TILE_PROTOCOL = 'p2flood';
@@ -420,12 +433,12 @@ export async function tileDepths(
   return result;
 }
 
-/** Depths to RGBA in the depth ramp; only cells deeper than 0 m are painted. */
-export function tileRgba(depths: Float32Array): Uint8ClampedArray {
+/** Depths to RGBA in the depth ramp; only water deeper than 0 m and at least `shallowest` is painted. */
+export function tileRgba(depths: Float32Array, shallowest = 0): Uint8ClampedArray {
   const rgba = new Uint8ClampedArray(depths.length * 4);
   for (let i = 0; i < depths.length; i += 1) {
     const value = depths[i];
-    if (!(value > 0)) continue;
+    if (!(value > 0) || value < shallowest) continue;
     const [red, green, blue] = depthRgb(value);
     rgba[i * 4] = red;
     rgba[i * 4 + 1] = green;
@@ -530,6 +543,9 @@ export async function floodHotspots(
       Int32Array.from({ length: height }, (_, i) => i),
       Int32Array.from({ length: width }, (_, i) => i)
     );
+    // only the water that is painted counts, so each step shows something on the map
+    const shallowest = shallowestShownM(scenario.product) ?? 0;
+    if (shallowest > 0) depth.forEach((value, i) => value < shallowest && (depth[i] = Number.NaN));
     const metresPerCell = level.model_transformation[0] * 111_320;
     const block = Math.max(1, Math.round(1000 / metresPerCell));
     ranked.push(

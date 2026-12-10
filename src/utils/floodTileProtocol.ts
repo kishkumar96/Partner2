@@ -5,6 +5,7 @@ import {
   floodCatalogOf,
   floodScenarioOf,
   parseFloodTileUrl,
+  shallowestShownM,
   tileDepths,
   tileRgba,
 } from './floodDepthStore';
@@ -66,8 +67,11 @@ export async function renderFloodTile(
   const catalog = await floodCatalogOf(store);
   const depths = await tileDepths(store, catalog, floodScenarioOf(parsed.ref), parsed.tile);
   if (signal?.aborted) throw new DOMException('the tile is no longer wanted', 'AbortError');
-  if (!depths || !depths.some(value => value > 0)) return transparentTile(encode);
-  return encode(tileRgba(depths), FLOOD_TILE_SIZE);
+  const shallowest = shallowestShownM(parsed.ref.source) ?? 0;
+  if (!depths || !depths.some(value => value > 0 && value >= shallowest)) {
+    return transparentTile(encode);
+  }
+  return encode(tileRgba(depths, shallowest), FLOOD_TILE_SIZE);
 }
 
 type AddProtocol = (

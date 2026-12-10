@@ -14,6 +14,7 @@ import {
   parseFloodTileUrl,
   readFloodStore,
   scenarioBounds,
+  shallowestShownM,
   tileBounds,
   tileDepths,
   tileRgba,
@@ -216,6 +217,15 @@ describe('tileRgba', () => {
     const rgba = tileRgba(Float32Array.of(Number.NaN, 0, 1.5));
     expect(Array.from(rgba.slice(0, 8))).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
     expect(Array.from(rgba.slice(8))).toEqual([...depthRgb(1.5), DEPTH_ALPHA]);
+  });
+
+  it('leaves water shallower than the threshold unpainted, as the THREDDS layers did', () => {
+    const rgba = tileRgba(Float32Array.of(0.05, 0.1, 0.3), shallowestShownM('fluvial_flood')!);
+    expect(rgba[3]).toBe(0);
+    expect(rgba[7]).toBe(DEPTH_ALPHA);
+    expect(rgba[11]).toBe(DEPTH_ALPHA);
+    expect(shallowestShownM('coastal_flood')).toBe(0.1);
+    expect(shallowestShownM('tc')).toBeNull();
   });
 });
 

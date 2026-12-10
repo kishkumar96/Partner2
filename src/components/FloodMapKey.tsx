@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { depthScaleGradient } from './ZarrDepthLegend';
+import { depthScaleGradient, noColourText } from './ZarrDepthLegend';
 import { DEPTH_RAMP_MAX_M } from '@/utils/hazardZarr';
 import { hazardZarrLayersOn, scenarioFloodAreas } from '@/utils/hazardZarrMapLayer';
 import type { FloodArea } from '@/utils/floodAreas';
@@ -16,6 +16,8 @@ interface FloodMapKeyProps {
   map: FloodKeyMap;
   /** Changes with the scenario, so the stepping starts again */
   scenarioKey: string;
+  /** Water shallower than this is not painted (the flood-depth products: 0.1 m) */
+  shallowestShownM?: number | null;
 }
 
 const TICKS = Array.from({ length: DEPTH_RAMP_MAX_M + 1 }, (_, metres) => metres);
@@ -24,7 +26,7 @@ const TICKS = Array.from({ length: DEPTH_RAMP_MAX_M + 1 }, (_, metres) => metres
  * The key to the flood depths on the map, and a way to get close enough to see them: at island scale
  * a strip of water a few cells wide is narrower than a screen pixel.
  */
-export default function FloodMapKey({ map, scenarioKey }: FloodMapKeyProps) {
+export default function FloodMapKey({ map, scenarioKey, shallowestShownM }: FloodMapKeyProps) {
   const [step, setStep] = useState<{ key: string; at: number; of: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ key: string; text: string } | null>(null);
@@ -83,7 +85,7 @@ export default function FloodMapKey({ map, scenarioKey }: FloodMapKeyProps) {
         ))}
       </div>
       <p className="mt-1 hidden text-[10px] text-slate-400 sm:block">
-        No colour: no flooding modelled. Click the map for a depth.
+        {noColourText(shallowestShownM)} Click the map for a depth.
       </p>
       <button
         type="button"

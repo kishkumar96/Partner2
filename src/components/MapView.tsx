@@ -25,6 +25,7 @@ import type { CycloneForecastPoint } from '@/utils/cycloneAnimationLoader';
 import type { StoryBeat } from '@/utils/cycloneStory';
 import HazardScenarioBadge from './HazardScenarioBadge';
 import FloodMapKey from './FloodMapKey';
+import { shallowestShownM } from '@/utils/floodDepthStore';
 import RealDataLayers, { type HazardLayerIssue } from './RealDataLayers';
 import DamagedAreaLabels from './DamagedAreaLabels';
 import RegionalImpactsLayer, { type RegionalImpactsDebugState } from './RegionalImpactsLayer';
@@ -1397,7 +1398,11 @@ export default function MapView({
       )}
 
       {showOverlays && showInundationLayer && hazardScenarioSelection && mapInstance && (
-        <FloodMapKey map={mapInstance} scenarioKey={JSON.stringify(hazardScenarioSelection)} />
+        <FloodMapKey
+          map={mapInstance}
+          scenarioKey={JSON.stringify(hazardScenarioSelection)}
+          shallowestShownM={shallowestShownM(hazardScenarioSelection.product)}
+        />
       )}
 
       {showOverlays && wmsWarning && (

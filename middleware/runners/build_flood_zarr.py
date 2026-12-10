@@ -38,6 +38,8 @@ What it writes (schema ``partner2-flood-depth/1``, Zarr v2, every array zstd, no
                                index instead of requesting them (a missing object answers 404 without CORS
                                headers, which a browser cannot tell from a network failure)
     wet_cells, max_depth       int64 / float32 [return_period, slr]: cells deeper than 0 m, and the deepest
+    negative_cells             int64 [return_period, slr]: negative depths stored as no data (only with
+                               --negative-as-nodata; otherwise a file with any is refused)
     complete                   uint8 [return_period, slr]: 1 once that scenario was written and read back;
                                a reader offers only complete scenarios
 
@@ -333,35 +335,40 @@ def small_array(group, name, data, dims, chunks=None):
     return arr
 
 
-def prepare_area(root, area: Area, first: Raster, force: bool) -> None:
-    """Creates the area's group and arrays, or checks that an existing one matches this inventory."""
-    transform = georeference(first.lat, first.lon)
+def describe_area(area: Area) -> dict:
+    """The area's descriptive attributes, which may be refreshed without touching its data."""
+    return {
+        "title": area.title, "product": area.product, "epsg": 4326, "units": "m",
+        "downsample": "max of each 2x2 block, NaN ignored", "row_order": "north to south",
+        "source": f"{THREDDS}/catalog/{PARTNER2_ROOT}", "source_prefix": f"{PARTNER2_ROOT}/{area.source_prefix}",
+    }
+
+
+def prepare_area(root, area: Area, first: "Raster | None", force: bool) -> None:
+    """Creates the area's group and arrays from its first file, or checks an existing group against the inventory.
+
+    An existing group needs no file: every scenario is checked against the stored grid when it is written.
+    """
     rps, slrs = area.return_periods(), area.slrs()
+    existing = root.get(area.group)
+    if existing is not None and not force:
+        if list(existing["return_period"][:]) != rps or [float(v) for v in existing["slr"][:]] != slrs:
+            raise BuildError(f"{area.group} exists with other scenarios; rebuild it with --force")
+        existing.attrs.update(describe_area(area))
+        if "negative_cells" not in existing:  # stores made before it was counted
+            small_array(existing, "negative_cells", np.zeros((len(rps), len(slrs)), np.int64),
+                        ["return_period", "slr"], (1, 1))
+        return
+    if first is None:
+        raise BuildError(f"{area.group}: a new group needs its first file")
+    transform = georeference(first.lat, first.lon)
     shapes = level_shapes(first.shape)
     levels = [
         {"array": f"depth_{k}", "presence": f"present_{k}", "factor": 2**k, "shape": list(s),
          "model_transformation": level_transform(transform, 2**k)}
         for k, s in enumerate(shapes)
     ]
-    attrs = {
-        "title": area.title, "product": area.product, "epsg": 4326, "model_transformation": transform,
-        "units": "m", "levels": levels, "downsample": "max of each 2x2 block, NaN ignored",
-        "row_order": "north to south", "source": f"{THREDDS}/catalog/{PARTNER2_ROOT}",
-        "source_prefix": f"{PARTNER2_ROOT}/{area.source_prefix}",
-    }
-    existing = root.get(area.group)
-    if existing is not None and not force:
-        same = (
-            existing.attrs.get("levels") == levels
-            and list(existing["return_period"][:]) == rps
-            and [float(v) for v in existing["slr"][:]] == slrs
-            and np.array_equal(existing["lat"][:], first.lat)
-            and np.array_equal(existing["lon"][:], first.lon)
-        )
-        if not same:
-            raise BuildError(f"{area.group} exists with another grid or other scenarios; rebuild it with --force")
-        existing.attrs.update(attrs)  # same grid: descriptive attributes may still be newer
-        return
+    attrs = {**describe_area(area), "model_transformation": transform, "levels": levels}
     group = root.require_group(area.product).create_group(area.key, overwrite=True)
     group.attrs.update(attrs)
     small_array(group, "lat", first.lat, ["lat"])
@@ -373,6 +380,7 @@ def prepare_area(root, area: Area, first: Raster, force: bool) -> None:
     small_array(group, "complete", np.zeros((n_rp, n_slr), np.uint8), ["return_period", "slr"], per_plane)
     small_array(group, "wet_cells", np.zeros((n_rp, n_slr), np.int64), ["return_period", "slr"], per_plane)
     small_array(group, "max_depth", np.full((n_rp, n_slr), np.nan, np.float32), ["return_period", "slr"], per_plane)
+    small_array(group, "negative_cells", np.zeros((n_rp, n_slr), np.int64), ["return_period", "slr"], per_plane)
     for k, (h, w) in enumerate(shapes):
         y, x = ("lat", "lon") if k == 0 else (f"y_{k}", f"x_{k}")
         group.create_array(
@@ -433,7 +441,8 @@ class Pyramid:
             self.group[f"present_{level}"][self.at[0], self.at[1]] = self.present[level]
 
 
-def verify_plane(group, raster: Raster, i_rp: int, i_slr: int, present: np.ndarray, samples: int, seed: int) -> int:
+def verify_plane(group, raster: Raster, i_rp: int, i_slr: int, present: np.ndarray, samples: int, seed: int,
+                 clean=lambda band: band) -> int:
     """Reads chunks back from the store and compares them, value for value, with the source."""
     rng = random.Random(seed)
     filled = [tuple(c) for c in np.argwhere(present == 1)]
@@ -442,15 +451,24 @@ def verify_plane(group, raster: Raster, i_rp: int, i_slr: int, present: np.ndarr
     h, w = raster.shape
     for row, col in picks:
         r0, c0 = row * CHUNK, col * CHUNK
-        source = raster.rows(r0, min(r0 + CHUNK, h))[:, c0:min(c0 + CHUNK, w)]
+        source = clean(raster.rows(r0, min(r0 + CHUNK, h)))[:, c0:min(c0 + CHUNK, w)]
         stored = group["depth_0"][i_rp, i_slr, r0:r0 + source.shape[0], c0:c0 + source.shape[1]]
         if not np.array_equal(source, stored, equal_nan=True):
             raise BuildError(f"{group.path} [{i_rp},{i_slr}] chunk {row}.{col} differs from the source after writing")
     return len(picks)
 
 
+def negatives_to_nodata(band: np.ndarray) -> np.ndarray:
+    band = band.copy()
+    band[band < 0] = np.nan
+    return band
+
+
 def build_plane(store_path: str, area_group: str, scenario: Scenario, source_root: str | None, scratch: str,
-                samples: int) -> dict:
+                samples: int, negative_as_nodata: bool = False) -> dict:
+    """Writes one scenario. A negative depth is refused, unless ``negative_as_nodata``: then it is stored
+    as no data and counted in ``negative_cells`` (seen on Tanna's river flooding: values such as -9998.6
+    and -5500 at the edge of the data, the -9999 no-data value blended in when the GeoTIFFs were converted)."""
     root = zarr.open_group(store_path, mode="r+", zarr_format=2)
     group = root[area_group]
     rps = list(group["return_period"][:])
@@ -472,23 +490,29 @@ def build_plane(store_path: str, area_group: str, scenario: Scenario, source_roo
                 band = raster.rows(start, min(start + CHUNK, shapes[0][0]))
                 finite = band[np.isfinite(band)]
                 wet += int((finite > 0).sum())
-                negative += int((finite < 0).sum())
+                below = int((finite < 0).sum())
+                if below and not negative_as_nodata:
+                    raise BuildError(f"{scenario.path}: cells with a negative depth (pass --negative-as-nodata "
+                                     "if they are known no-data artefacts)")
+                negative += below
                 if finite.size:
                     deepest = max(deepest, float(finite.max()))
-                pyramid.push(0, band)
+                pyramid.push(0, negatives_to_nodata(band) if below else band)
             pyramid.finish()
-            if negative:
-                raise BuildError(f"{scenario.path}: {negative} cells have a negative depth")
-            checked = verify_plane(group, raster, i_rp, i_slr, pyramid.present[0], samples, zlib.crc32(scenario.path.encode()))
+            clean = negatives_to_nodata if negative_as_nodata else (lambda band: band)
+            checked = verify_plane(group, raster, i_rp, i_slr, pyramid.present[0], samples,
+                                   zlib.crc32(scenario.path.encode()), clean)
         finally:
             raster.close()
     finally:
         if downloaded:
             os.unlink(path)
     group["wet_cells"][i_rp, i_slr] = wet
+    group["negative_cells"][i_rp, i_slr] = negative
     group["max_depth"][i_rp, i_slr] = deepest if np.isfinite(deepest) else np.nan
     group["complete"][i_rp, i_slr] = 1  # last: only now is the scenario offered
-    return {"path": scenario.path, "wet": wet, "max": deepest, "chunks": int(pyramid.present[0].sum()),
+    return {"path": scenario.path, "wet": wet, "max": deepest, "negative": negative,
+            "chunks": int(pyramid.present[0].sum()),
             "checked": checked, "seconds": round(time.time() - started, 1)}
 
 
@@ -523,6 +547,8 @@ def main(argv=None) -> int:
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--samples", type=int, default=4, help="chunks with data read back per scenario")
     ap.add_argument("--force", action="store_true", help="rewrite the selected areas from scratch")
+    ap.add_argument("--negative-as-nodata", action="store_true",
+                    help="store negative depths as no data (counted in negative_cells) instead of refusing the file")
     ap.add_argument("--list", action="store_true", help="only show what would be built")
     args = ap.parse_args(argv)
 
@@ -541,14 +567,17 @@ def main(argv=None) -> int:
     root = zarr.open_group(args.out, mode="a", zarr_format=2)
     jobs = []
     for area in areas:
-        path, downloaded = fetch(area.scenarios[0].path, args.source_root, scratch)
-        try:
-            first = Raster(path)
-            prepare_area(root, area, first, args.force)
-            first.close()
-        finally:
-            if downloaded:
-                os.unlink(path)
+        if root.get(area.group) is not None and not args.force:
+            prepare_area(root, area, None, False)
+        else:
+            path, downloaded = fetch(area.scenarios[0].path, args.source_root, scratch)
+            try:
+                first = Raster(path)
+                prepare_area(root, area, first, args.force)
+                first.close()
+            finally:
+                if downloaded:
+                    os.unlink(path)
         group = root[area.group]
         rps = list(group["return_period"][:])
         slrs = [float(v) for v in group["slr"][:]]
@@ -562,14 +591,16 @@ def main(argv=None) -> int:
 
     failures = 0
     with cf.ProcessPoolExecutor(max_workers=args.workers) as pool:
-        futures = {pool.submit(build_plane, args.out, g, s, args.source_root, scratch, args.samples): (g, s)
+        futures = {pool.submit(build_plane, args.out, g, s, args.source_root, scratch, args.samples,
+                               args.negative_as_nodata): (g, s)
                    for g, s in jobs}
         for n, future in enumerate(cf.as_completed(futures), 1):
             g, s = futures[future]
             try:
                 r = future.result()
+                dropped = f"{r['negative']} negative cells set to no data, " if r["negative"] else ""
                 print(f"[{n}/{len(jobs)}] {g} rp={s.rp} slr={s.slr}: {r['wet']} wet cells, max {r['max']:.2f} m, "
-                      f"{r['chunks']} chunks, {r['checked']} read back, {r['seconds']} s", flush=True)
+                      f"{dropped}{r['chunks']} chunks, {r['checked']} read back, {r['seconds']} s", flush=True)
             except Exception as error:  # one bad file must not stop the others; it stays incomplete
                 failures += 1
                 print(f"[{n}/{len(jobs)}] FAILED {g} rp={s.rp} slr={s.slr}: {error}", file=sys.stderr, flush=True)
