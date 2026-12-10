@@ -56,7 +56,12 @@ import {
   scopeRiskRowsToEvent,
 } from '@/utils/partnerEvents';
 import { listCountryCodes } from '@/config/registry';
-import { loadZarrHazardLayers, mergeHazardLayers, zarrStoreUrls } from '@/utils/hazardZarrCatalog';
+import {
+  loadZarrHazardLayers,
+  mergeHazardLayers,
+  zarrStoreUrls,
+  zarrStoreUrlsForCountry,
+} from '@/utils/hazardZarrCatalog';
 import type { DataSource } from '@/utils/dataSourceLabel';
 import { hazardZarrEnabled, parseHazardTileUrl } from '@/utils/hazardZarr';
 import {
@@ -1970,13 +1975,17 @@ export function withRequestTimeout(
  */
 function scenarioLossesBaseFor(
   countryCode: CountryCode,
+  countryId: number | null,
   hazardUrl: string,
   signal?: AbortSignal
 ): Promise<string | null> {
   if (!hazardZarrEnabled()) return Promise.resolve(null);
   return scenarioLossesBaseOf(countryCode, async () =>
     scenarioLossesBase(
-      zarrStoreUrls(toArrayPayload(await fetchPartnerCollection(hazardUrl, signal)))
+      zarrStoreUrlsForCountry(
+        toArrayPayload(await fetchPartnerCollection(hazardUrl, signal)),
+        countryId
+      )
     )
   );
 }
@@ -2028,6 +2037,7 @@ export async function fetchHazardScenarioRiskSummary(
     if (results.length === 0) {
       const base = await scenarioLossesBaseFor(
         countryCode,
+        mapping.countryId,
         mapping.scopedUrls.hazard_information,
         signal
       );
@@ -2080,6 +2090,7 @@ export async function fetchHazardScenarioCurve(
     if (rows.length === 0) {
       const base = await scenarioLossesBaseFor(
         countryCode,
+        mapping.countryId,
         mapping.scopedUrls.hazard_information,
         signal
       );
@@ -2173,6 +2184,7 @@ export async function fetchHazardScenarioBreakdown(
     if (sectors.length === 0 && assetTypes.length === 0 && mapping.scopedUrls) {
       const bucket = await scenarioLossesBaseFor(
         countryCode,
+        mapping.countryId,
         mapping.scopedUrls.hazard_information,
         signal
       );
