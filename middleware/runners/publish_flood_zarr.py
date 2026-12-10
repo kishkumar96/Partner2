@@ -21,6 +21,7 @@ The store is already Zarr v2, so nothing is converted. In order:
 from __future__ import annotations
 
 import argparse
+import concurrent.futures as cf
 import hashlib
 import json
 import os
@@ -136,6 +137,7 @@ def main(argv=None) -> int:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--prune", action="store_true", help="delete objects at the destination the store does not have")
     ap.add_argument("--allow-incomplete", action="store_true")
+    ap.add_argument("--workers", type=int, default=16, help="chunk uploads at a time")
     args = ap.parse_args(argv)
 
     root_attrs = check_local(args.store, args.allow_incomplete)
@@ -160,11 +162,24 @@ def main(argv=None) -> int:
         print("Dry run: nothing uploaded.")
         return 0
 
-    for n, name in enumerate(to_send, 1):
-        target = f"{root.rstrip('/')}/{name}"
-        put_with_retries(fs, os.path.join(args.store, name), target)
-        if n % 500 == 0 or n == len(to_send):
-            print(f"  uploaded {n} of {len(to_send)}", flush=True)
+    # chunks in parallel (a store has tens of thousands of small objects), then the metadata in order,
+    # only once every chunk is up
+    chunks = [f for f in to_send if f.rsplit("/", 1)[-1] not in METADATA]
+    metadata = [f for f in to_send if f.rsplit("/", 1)[-1] in METADATA]
+    done = 0
+
+    def put(name):
+        put_with_retries(fs, os.path.join(args.store, name), f"{root.rstrip('/')}/{name}")
+
+    with cf.ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
+        for _ in pool.map(put, chunks):
+            done += 1
+            if done % 500 == 0:
+                print(f"  uploaded {done} of {len(to_send)}", flush=True)
+    for name in metadata:
+        put(name)
+        done += 1
+    print(f"  uploaded {done} of {len(to_send)}", flush=True)
     if args.prune and stale:
         for name in stale:
             fs.rm_file(f"{root.rstrip('/')}/{name}")
