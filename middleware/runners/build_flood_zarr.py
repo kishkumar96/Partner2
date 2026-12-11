@@ -494,7 +494,7 @@ def build_plane(store_path: str, area_group: str, scenario: Scenario, source_roo
     """Writes one scenario. A negative depth is refused, unless ``negative_as_nodata``: then it is stored
     as no data and counted in ``negative_cells`` (seen on Tanna's river flooding: values such as -9998.6
     and -5500 at the edge of the data, the -9999 no-data value blended in when the GeoTIFFs were converted)."""
-    root = zarr.open_group(store_path, mode="r+", zarr_format=2)
+    root = zarr.open_group(store_path, mode="r+", zarr_format=2, use_consolidated=False)
     group = root[area_group]
     rps = list(group["return_period"][:])
     slrs = [float(v) for v in group["slr"][:]]
@@ -589,7 +589,7 @@ def main(argv=None) -> int:
 
     scratch = args.scratch or tempfile.gettempdir()
     os.makedirs(scratch, exist_ok=True)
-    root = zarr.open_group(args.out, mode="a", zarr_format=2)
+    root = zarr.open_group(args.out, mode="a", zarr_format=2, use_consolidated=False)
     jobs = []
     for area in areas:
         if root.get(area.group) is not None and not args.force:
@@ -629,7 +629,7 @@ def main(argv=None) -> int:
             except Exception as error:  # one bad file must not stop the others; it stays incomplete
                 failures += 1
                 print(f"[{n}/{len(jobs)}] FAILED {g} rp={s.rp} slr={s.slr}: {error}", file=sys.stderr, flush=True)
-    describe_root(zarr.open_group(args.out, mode="r+", zarr_format=2), args.country)
+    describe_root(zarr.open_group(args.out, mode="r+", zarr_format=2, use_consolidated=False), args.country)
     zarr.consolidate_metadata(args.out, zarr_format=2)
     report = summary(zarr.open_group(args.out, mode="r", zarr_format=2))
     print(json.dumps(report, indent=1))
