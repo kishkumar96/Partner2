@@ -190,6 +190,25 @@ class Build(unittest.TestCase):
         with mock.patch.object(b, "build_plane", side_effect=AssertionError("rebuilt")):
             self.assertEqual(self.run_build(), 0)
 
+    def test_an_area_can_be_added_to_a_finished_store(self):
+        self.assertEqual(self.run_build(), 0)
+        # a second island, in a store whose consolidated metadata does not know it yet
+        folder = os.path.join(self.root, "SLR/TO/Coastal/vavau_group")
+        os.makedirs(folder)
+        lat, lon = grid(self.H, self.W)
+        for rp in ("10", "MHWS"):
+            name = f"FloodDepth_vavau_group_{rp}_0.nc"
+            open(os.path.join(folder, name), "w").close()
+            FakeRaster.files[os.path.join(folder, name)] = (depths(self.H, self.W, 7), lat - 1, lon)
+        with open(os.devnull, "w") as quiet, mock.patch("sys.stdout", new=quiet), mock.patch("sys.stderr", new=quiet):
+            code = b.main(["--country", "TO", "--out", self.out, "--source-root", self.root, "--area", "eua",
+                           "--area", "vavau_group", "--product", "coastal_flood", "--workers", "2"])
+        self.assertEqual(code, 0)
+        root = zarr.open_group(self.out, mode="r", zarr_format=2)
+        self.assertEqual(root.attrs["products"], {"coastal_flood": ["eua", "vavau_group"]})
+        self.assertEqual(root["coastal_flood/vavau_group"].attrs["complete"], [[1], [1]])
+        self.assertEqual(root["coastal_flood/eua"].attrs["complete"], [[1, 1], [1, 1], [1, 1]])
+
     def test_a_file_on_another_grid_stays_incomplete(self):
         # not the first file listed, which sets the area's grid
         bad = os.path.join(self.root, "SLR/TO/Coastal/eua", "FloodDepth_eua_MHWS_0.5.nc")
