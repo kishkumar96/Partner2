@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { partnerTargetPath } from '@/utils/partnerProxyPath';
+import { ThreddsBusyError, threddsGate } from '@/utils/threddsGate';
 
 const PARTNER_API_BASE = process.env.PARTNER_API_BASE_URL ?? 'http://localhost:8000';
 
@@ -30,7 +31,9 @@ const PARTNER_DATA_CACHE_CONTROL = 'private, max-age=120, stale-while-revalidate
 const DEFAULT_UPSTREAM_TIMEOUT_MS = 20000;
 const DEFAULT_PARTNER_DATA_TIMEOUT_MS = 60000;
 const DEFAULT_THREDDS_WMS_TIMEOUT_MS = 30000;
-const WMS_MAX_ATTEMPTS = 3;
+// One more try only when the connection itself dropped. A slow or failing THREDDS (timeout,
+// 5xx) is overloaded: trying again tripled the load at the moment it could least take it.
+const WMS_MAX_ATTEMPTS = 2;
 
 type RouteContext = { params: Promise<{ path: string[] }> };
 
@@ -47,6 +50,42 @@ function getQueryParamCaseInsensitive(searchParams: URLSearchParams, key: string
 function backoffMsForAttempt(attempt: number): number {
   // Keep retries quick while still giving the upstream a small recovery window.
   return 250 * attempt;
+}
+
+function isTimeoutOrAbort(error: unknown): boolean {
+  return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+}
+
+/** The upstream body, handing back the THREDDS slot once it has been read or abandoned. */
+function releasingBody(
+  body: ReadableStream<Uint8Array> | null,
+  release: () => void
+): ReadableStream<Uint8Array> | null {
+  if (!body) {
+    release();
+    return null;
+  }
+  const reader = body.getReader();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          release();
+          controller.close();
+          return;
+        }
+        controller.enqueue(value);
+      } catch (error) {
+        release();
+        controller.error(error);
+      }
+    },
+    cancel(reason) {
+      release();
+      return reader.cancel(reason);
+    },
+  });
 }
 
 async function proxyRequest(request: NextRequest, context: RouteContext): Promise<Response> {
@@ -90,11 +129,10 @@ async function proxyRequest(request: NextRequest, context: RouteContext): Promis
     body = await request.arrayBuffer();
   }
 
-  const getTimeoutMs = (attempt: number): number => {
+  const getTimeoutMs = (): number => {
     if (isThreddsRequest && isGetMapRequest) {
       // Large ncWMS GetMap requests can take significantly longer than generic API calls.
-      const base = Number(process.env.THREDDS_WMS_TIMEOUT_MS) || DEFAULT_THREDDS_WMS_TIMEOUT_MS;
-      return base + attempt * 5000;
+      return Number(process.env.THREDDS_WMS_TIMEOUT_MS) || DEFAULT_THREDDS_WMS_TIMEOUT_MS;
     }
 
     if (isPartnerDataRequest) {
@@ -104,12 +142,17 @@ async function proxyRequest(request: NextRequest, context: RouteContext): Promis
     return Number(process.env.PARTNER_PROXY_TIMEOUT_MS) || DEFAULT_UPSTREAM_TIMEOUT_MS;
   };
 
-  const fetchUpstream = (attempt: number) =>
+  // A viewer who pans on cancels the tiles they no longer need; stop asking THREDDS for them
+  // too. Before, the proxy kept every abandoned tile request running (and retried it).
+  const clientSignal: AbortSignal | undefined = request.signal;
+  const fetchUpstream = () =>
     fetch(targetUrl, {
       method: request.method,
       headers: forwardHeaders,
       body,
-      signal: AbortSignal.timeout(getTimeoutMs(attempt)),
+      signal: clientSignal
+        ? AbortSignal.any([clientSignal, AbortSignal.timeout(getTimeoutMs())])
+        : AbortSignal.timeout(getTimeoutMs()),
       // @ts-expect-error Node 18+ fetch supports duplex for streaming
       duplex: body ? 'half' : undefined,
     });
@@ -132,6 +175,23 @@ async function proxyRequest(request: NextRequest, context: RouteContext): Promis
     });
   };
 
+  // Every THREDDS request, from every viewer, waits for one of a few slots (see threddsGate)
+  let release: () => void = () => {};
+  if (isThreddsRequest) {
+    try {
+      release = await threddsGate.acquire(clientSignal);
+    } catch (err) {
+      if (err instanceof ThreddsBusyError) {
+        return NextResponse.json(
+          { error: 'Map server busy, try again shortly' },
+          { status: 503, headers: { 'Retry-After': '5', 'Cache-Control': 'no-store' } }
+        );
+      }
+      // the viewer went away while waiting: nobody reads this answer
+      return new Response(null, { status: 499 });
+    }
+  }
+
   const canRetryWms = isThreddsRequest && isGetMapRequest;
   const maxAttempts = canRetryWms ? WMS_MAX_ATTEMPTS : 1;
   let upstream: Response | null = null;
@@ -139,27 +199,24 @@ async function proxyRequest(request: NextRequest, context: RouteContext): Promis
 
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     try {
-      upstream = await fetchUpstream(attempt);
-
-      const isUpstream5xx = upstream.status >= 500 && upstream.status <= 599;
-      const shouldRetry = canRetryWms && isUpstream5xx && attempt < maxAttempts - 1;
-      if (shouldRetry) {
-        await new Promise(resolve => setTimeout(resolve, backoffMsForAttempt(attempt + 1)));
-        continue;
-      }
-
+      upstream = await fetchUpstream();
       break;
     } catch (err) {
       lastError = err;
-      const isTimeout =
-        err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+      const isTimeout = isTimeoutOrAbort(err);
 
-      // Retry transient THREDDS transport errors before returning 5xx.
-      if (canRetryWms && attempt < maxAttempts - 1) {
+      if (clientSignal?.aborted) {
+        release();
+        return new Response(null, { status: 499 });
+      }
+
+      // Only a dropped connection is tried again; a timeout means THREDDS is already struggling
+      if (canRetryWms && !isTimeout && attempt < maxAttempts - 1) {
         await new Promise(resolve => setTimeout(resolve, backoffMsForAttempt(attempt + 1)));
         continue;
       }
 
+      release();
       logProxyFailure(isTimeout ? 'Upstream request timed out' : 'Upstream request failed', err);
 
       return NextResponse.json(
@@ -178,6 +235,7 @@ async function proxyRequest(request: NextRequest, context: RouteContext): Promis
     request.method === 'GET' &&
     OPTIONAL_LIST_ENDPOINTS.some(prefix => targetPath.startsWith(prefix))
   ) {
+    release();
     return NextResponse.json(
       { count: 0, next: null, previous: null, results: [] },
       { status: 200, headers: { 'X-Partner-Endpoint-Missing': 'true' } }
@@ -185,6 +243,7 @@ async function proxyRequest(request: NextRequest, context: RouteContext): Promis
   }
 
   if (!upstream) {
+    release();
     const isTimeout =
       lastError instanceof Error &&
       (lastError.name === 'TimeoutError' || lastError.name === 'AbortError');
@@ -230,7 +289,7 @@ async function proxyRequest(request: NextRequest, context: RouteContext): Promis
     responseHeaders.set('Cache-Control', PARTNER_DATA_CACHE_CONTROL);
   }
 
-  return new Response(upstream.body, {
+  return new Response(releasingBody(upstream.body, release), {
     status: upstream.status,
     headers: responseHeaders,
   });
