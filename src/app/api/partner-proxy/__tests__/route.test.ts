@@ -87,4 +87,43 @@ describe('partner-proxy forwarded headers', () => {
     expect(response.headers.get('x-upstream-content-length')).toBe('8503954');
     expect(response.headers.get('content-length')).toBeNull();
   });
+
+  const wmsUrl =
+    'https://x/partner2/api/partner-proxy/thredds/wms/POP/a.nc?SERVICE=WMS&REQUEST=GetMap&BBOX=0,0,1,1';
+  const wmsPath = { params: Promise.resolve({ path: ['thredds', 'wms', 'POP', 'a.nc'] }) };
+
+  it('does not ask an overloaded THREDDS again for a tile it failed to draw', async () => {
+    const fetchMock = jest.fn(async () => new Response('busy', { status: 500 }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const response = await GET(new NextRequest(wmsUrl), wmsPath);
+    await response.text();
+    expect(response.status).toBe(500);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops the THREDDS request when the viewer cancels the tile', async () => {
+    let upstreamSignal: AbortSignal | undefined;
+    global.fetch = jest.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          upstreamSignal = init?.signal ?? undefined;
+          upstreamSignal?.addEventListener('abort', () =>
+            reject(new DOMException('Aborted', 'AbortError'))
+          );
+        })
+    ) as unknown as typeof fetch;
+    const controller = new AbortController();
+    const pending = GET(new NextRequest(wmsUrl, { signal: controller.signal }), wmsPath);
+    await new Promise(resolve => setImmediate(resolve));
+    controller.abort();
+    const response = await pending;
+    expect(upstreamSignal?.aborted).toBe(true);
+    expect(response.status).toBe(499);
+    // the slot was given back: a following tile goes straight through
+    global.fetch = jest.fn(
+      async () => new Response('png', { status: 200 })
+    ) as unknown as typeof fetch;
+    const next = await GET(new NextRequest(wmsUrl), wmsPath);
+    expect(await next.text()).toBe('png');
+  });
 });
