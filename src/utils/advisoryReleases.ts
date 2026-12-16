@@ -228,3 +228,50 @@ export function releaseSteps(releases: AdvisoryReleases | null): ReleaseStep[] {
     }))
     .sort((a, b) => Date.parse(a.issuedAt) - Date.parse(b.issuedAt));
 }
+
+export type AdvisoryPathCollection = GeoJSON.FeatureCollection<
+  GeoJSON.LineString,
+  { storm: string; count: number }
+>;
+
+/** When the storm was at an advisory's start point: the track's first time, else the issue time. */
+function originTime(origin: GeoJSON.Feature<GeoJSON.Point, AdvisoryOriginProperties>): number {
+  const position = origin.properties.positionTime
+    ? Date.parse(origin.properties.positionTime)
+    : NaN;
+  return Number.isNaN(position) ? Date.parse(origin.properties.issuedAt) : position;
+}
+
+/**
+ * One line through the start of each advisory, oldest first: where the storm was at each release,
+ * joined up. It is the path the advisories reported, not an analysed best track. Two advisories
+ * at the same place and time (a re-issue) count once.
+ *
+ * Null when fewer than two distinct starts are left (nothing to join).
+ */
+export function buildAdvisoryPath(
+  origins: AdvisoryOriginCollection | null | undefined
+): AdvisoryPathCollection | null {
+  if (!origins) return null;
+  const ordered = [...origins.features].sort((a, b) => originTime(a) - originTime(b));
+  const coordinates: GeoJSON.Position[] = [];
+  let lastKey = '';
+  for (const origin of ordered) {
+    const [lon, lat] = origin.geometry.coordinates;
+    const key = `${originTime(origin)}|${lon}|${lat}`;
+    if (key === lastKey) continue;
+    lastKey = key;
+    coordinates.push([lon, lat]);
+  }
+  if (coordinates.length < 2) return null;
+  return {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates },
+        properties: { storm: ordered[0].properties.storm, count: coordinates.length },
+      },
+    ],
+  };
+}

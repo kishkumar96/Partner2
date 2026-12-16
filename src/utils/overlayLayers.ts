@@ -16,6 +16,7 @@ export const FORECAST_LAYER_IDS = [
   'floodplain',
   'priority',
   'origins',
+  'path',
   'releases',
   'times',
   'radii',

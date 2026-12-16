@@ -61,6 +61,9 @@ const RULES: Rule[] = [
   { match: /^forecast-track-distance-line$/, rank: 34 },
   { match: /^forecast-cyclone-track-casing$/, rank: 36 },
   { match: /^forecast-cyclone-track-line$/, rank: 37 },
+  // joins the advisory starts, which sit on the tracks: drawn over them
+  { match: /^forecast-advisory-path-casing$/, rank: 38 },
+  { match: /^forecast-advisory-path$/, rank: 38.5 },
   // the animation's own shapes and lines keep the order they were added in
   { match: /^cyclone-/, rank: 35 },
   { match: /^damaged-roads-/, rank: 40 },

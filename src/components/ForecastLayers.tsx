@@ -41,6 +41,7 @@ type OverlayId =
   | 'floodplain'
   | 'priority'
   | 'origins'
+  | 'path'
   | 'releases'
   | 'times'
   | 'radii';
@@ -53,6 +54,7 @@ const SOURCES: Record<OverlayId, string> = {
   floodplain: 'forecast-floodplain',
   priority: 'forecast-priority',
   origins: 'forecast-advisory-origins',
+  path: 'forecast-advisory-path',
   releases: 'forecast-advisory-tracks',
   times: 'forecast-track-times',
   radii: 'forecast-wind-radii',
@@ -281,6 +283,30 @@ function addOverlay(
         } as maplibregl.LineLayerSpecification['paint'],
       },
       getBeforeLayerId(map, 'forecast-advisory-tracks')
+    );
+  }
+
+  if (id === 'path') {
+    // A thin white casing so the line reads over the tracks and the wind shading
+    map.addLayer(
+      {
+        id: 'forecast-advisory-path-casing',
+        type: 'line',
+        source,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#ffffff', 'line-width': 4.5, 'line-opacity': 0.85 },
+      },
+      getBeforeLayerId(map, 'forecast-advisory-path-casing')
+    );
+    map.addLayer(
+      {
+        id: 'forecast-advisory-path',
+        type: 'line',
+        source,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': ORIGIN_COLORS.path, 'line-width': 2.5, 'line-opacity': 0.95 },
+      },
+      getBeforeLayerId(map, 'forecast-advisory-path')
     );
   }
 
@@ -586,6 +612,7 @@ function removeOverlay(map: MapLibreMap, id: OverlayId) {
     floodplain: ['forecast-floodplain-line', 'forecast-floodplain-fill'],
     priority: ['forecast-priority-line', 'forecast-priority-casing', 'forecast-priority-hit'],
     origins: ['forecast-advisory-origins-label', 'forecast-advisory-origins'],
+    path: ['forecast-advisory-path', 'forecast-advisory-path-casing'],
     releases: ['forecast-advisory-tracks'],
     times: ['forecast-track-times-label', 'forecast-track-times-dot'],
     radii: ['forecast-wind-radii-line', 'forecast-wind-radii-fill'],
@@ -800,6 +827,7 @@ export function ForecastLegend({
             active.track ||
             active.priority ||
             active.origins ||
+            active.path ||
             active.releases ||
             active.radii ||
             active.times) && (
@@ -882,6 +910,16 @@ export function ForecastLegend({
                     />
                     Start of the storm&apos;s other advisories (outlined: the latest)
                   </span>
+                </li>
+              )}
+              {active.path && (
+                <li className="flex items-center gap-1.5">
+                  <span
+                    className="w-3 flex-shrink-0 border-t-[3px]"
+                    style={{ borderColor: ORIGIN_COLORS.path }}
+                    aria-hidden="true"
+                  />
+                  Path through the advisory starts (oldest to newest)
                 </li>
               )}
               {active.releases && (

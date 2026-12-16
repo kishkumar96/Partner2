@@ -1,4 +1,5 @@
 import {
+  buildAdvisoryPath,
   buildAdvisoryReleases,
   formatUtcStamp,
   releaseSteps,
@@ -133,5 +134,46 @@ describe('formatUtcStamp', () => {
     expect(formatUtcStamp('2026-11-19T06:30:00Z')).toBe('19 Nov 06Z');
     expect(formatUtcStamp('soon')).toBe('soon');
     expect(formatUtcStamp(null)).toBe('');
+  });
+});
+
+describe('buildAdvisoryPath', () => {
+  const selected = () => selectAdvisoryReleases(buildAdvisoryReleases(rows, records, 'CK'), 'b');
+
+  it('joins the storm’s advisory starts oldest first, leaving other storms out', () => {
+    const origins = selected()!.origins;
+    // listed out of order: the line still runs in time order
+    const shuffled = { ...origins, features: [...origins.features].reverse() };
+    const path = buildAdvisoryPath(shuffled)!;
+    expect(path.features).toHaveLength(1);
+    expect(path.features[0].geometry.coordinates).toEqual([
+      [-178, -10],
+      [179, -11],
+      [-177, -12],
+    ]);
+    expect(path.features[0].properties).toEqual({ storm: 'Xavier', count: 3 });
+  });
+
+  it('orders by where the storm was when that is recorded, else by issue time', () => {
+    const origins = selected()!.origins;
+    const timed = {
+      ...origins,
+      features: origins.features.map(f =>
+        // the 10Z advisory's track starts before the 00Z one's
+        f.properties.runId === 'b'
+          ? { ...f, properties: { ...f.properties, positionTime: '2026-11-17T18:00:00Z' } }
+          : f
+      ),
+    };
+    expect(buildAdvisoryPath(timed)!.features[0].geometry.coordinates[0]).toEqual([179, -11]);
+  });
+
+  it('draws nothing with fewer than two distinct starts', () => {
+    expect(buildAdvisoryPath(null)).toBeNull();
+    const origins = selected()!.origins;
+    const one = origins.features[0];
+    expect(buildAdvisoryPath({ ...origins, features: [one] })).toBeNull();
+    // a re-issue at the same place and time is one start
+    expect(buildAdvisoryPath({ ...origins, features: [one, { ...one }] })).toBeNull();
   });
 });
