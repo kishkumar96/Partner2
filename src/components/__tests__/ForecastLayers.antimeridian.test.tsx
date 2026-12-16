@@ -109,11 +109,12 @@ describe('advisory starts and track times', () => {
     );
     const both = {
       ...controls,
-      shown: { origins: true, times: true, releases: true },
-      data: { origins, times, releases: tracks },
+      shown: { origins: true, times: true, releases: true, path: true },
+      data: { origins, times, releases: tracks, path: tracks },
       options: [
         { id: 'origins', label: 'o', short: 'o', available: true },
         { id: 'releases', label: 'r', short: 'r', available: true },
+        { id: 'path', label: 'p', short: 'p', available: true },
         { id: 'times', label: 't', short: 't', available: true },
       ],
     } as unknown as ForecastLayerControls;
@@ -126,6 +127,8 @@ describe('advisory starts and track times', () => {
         'forecast-advisory-origins',
         'forecast-advisory-origins-label',
         'forecast-advisory-tracks',
+        'forecast-advisory-path-casing',
+        'forecast-advisory-path',
         'forecast-track-times-dot',
         'forecast-track-times-label',
       ])

@@ -78,6 +78,8 @@ export const LAYER_ORDER = {
   'cyclone-historical-track': 42,
   'forecast-cyclone-track-casing': 43,
   'forecast-cyclone-track-line': 44,
+  'forecast-advisory-path-casing': 44.2,
+  'forecast-advisory-path': 44.4,
   'forecast-track-times-dot': 45,
   'forecast-track-times-label': 46,
   'forecast-advisory-origins': 47,

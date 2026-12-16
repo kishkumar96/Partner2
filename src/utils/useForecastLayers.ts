@@ -9,6 +9,7 @@ import {
   selectAdvisoryReleases,
   type AdvisoryReleases,
   type ReleaseStep,
+  buildAdvisoryPath,
 } from '@/utils/advisoryReleases';
 import {
   buildWindRadiiAt,
@@ -33,6 +34,7 @@ export type ForecastOverlayId =
   | 'floodplain'
   | 'priority'
   | 'origins'
+  | 'path'
   | 'releases'
   | 'times'
   | 'radii';
@@ -106,6 +108,7 @@ const DEFAULT_SHOWN: Record<ForecastOverlayId, boolean> = {
   // The comparison and detail layers start off: the first screen is the selected track and its wind
   // swaths, and the rest are one switch away under Map Controls
   origins: false,
+  path: false,
   releases: false,
   times: false,
   radii: false,
@@ -149,6 +152,7 @@ export function useForecastLayers(
     () => selectAdvisoryReleases(extras?.advisoryReleases ?? null, extras?.activeRunId ?? null),
     [extras?.advisoryReleases, extras?.activeRunId]
   );
+  const advisoryPath = useMemo(() => buildAdvisoryPath(releases?.origins), [releases]);
   const timeLabels = useMemo(
     () => buildTrackTimeLabels(extras?.trackPoints, { mode: timeZoneMode, countryCode }),
     [extras?.trackPoints, timeZoneMode, countryCode]
@@ -293,6 +297,13 @@ export function useForecastLayers(
         note: 'Where the storm was when each advisory was issued. Click one to open it.',
       },
       {
+        id: 'path',
+        label: 'Line joining the advisory starts',
+        short: 'Advisory path',
+        available: !!advisoryPath,
+        note: 'The storm’s position at each advisory, joined oldest to newest: the path the advisories reported so far (not an analysed best track).',
+      },
+      {
         id: 'releases',
         label: 'Earlier forecast tracks',
         short: 'Earlier tracks',
@@ -333,6 +344,7 @@ export function useForecastLayers(
         floodplain,
         priority: priorityFeatures,
         origins: releases?.origins ?? null,
+        path: advisoryPath,
         releases: releases && releases.tracks.features.length > 0 ? releases.tracks : null,
         times: timeLabels,
         radii: windRadii,
@@ -363,6 +375,7 @@ export function useForecastLayers(
     floodplainState,
     priorityFeatures,
     releases,
+    advisoryPath,
     timeLabels,
     windRadii,
     radiiPoints,

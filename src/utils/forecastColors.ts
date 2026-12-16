@@ -28,5 +28,7 @@ export const WIND_RADIUS_COLORS = {
 export const ORIGIN_COLORS = {
   selected: '#f59e0b',
   other: '#a78bfa',
+  /** The line joining the advisory starts */
+  path: '#7c3aed',
   day: '#f97316',
 };
