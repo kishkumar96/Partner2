@@ -23,5 +23,14 @@
     "broaderAreaSingular": "District",
     "broaderAreaPlural": "Districts",
     "nationalLabel": "National"
+  },
+  "timeZone": "Pacific/Apia",
+  "currency": {
+    "code": "WST",
+    "name": "Samoan tālā",
+    "symbol": "WS$",
+    "perUsd": 2.8385,
+    "rateDate": "2026-12-17",
+    "rateSource": "Frankfurter reference rate (combined providers; configured fallback)"
   }
 }

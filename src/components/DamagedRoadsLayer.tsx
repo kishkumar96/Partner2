@@ -1,9 +1,11 @@
 'use client';
 
+import { useCurrencyPopup } from '@/utils/useCurrencyPopup';
 import { assetTypeLabel, tidy } from '@/utils/classificationLabels';
 import { whenStyleReady } from '@/utils/whenStyleReady';
 import { withRoadTotalLoss } from '@/utils/lossTotals';
 import { formatLoss, readLossColumn } from '@/utils/lossValue';
+import { formatCurrency } from '@/utils/formatters';
 import { knownLossValue, whenLossKnown } from '@/utils/lossPaint';
 import { useEffect, useRef } from 'react';
 import maplibregl, { Map as MapLibreMap, MapMouseEvent } from 'maplibre-gl';
@@ -35,6 +37,7 @@ export default function DamagedRoadsLayer({
   const layerIdOutline = 'damaged-roads-outline';
   // The setup effect re-runs without a data change, and must refill the source it recreates
   const dataRef = useRef(data);
+  const currencyPopup = useCurrencyPopup();
   useEffect(() => {
     dataRef.current = data;
   }, [data]);
@@ -65,8 +68,7 @@ export default function DamagedRoadsLayer({
       damageP.appendChild(damageStrong);
       damageP.appendChild(
         document.createTextNode(
-          ' ' +
-            formatLoss(readLossColumn(props as never, 'Total_Loss'), n => '$' + n.toLocaleString())
+          ' ' + formatLoss(readLossColumn(props as never, 'Total_Loss'), formatCurrency)
         )
       );
       popupContent.appendChild(damageP);
@@ -93,7 +95,10 @@ export default function DamagedRoadsLayer({
       );
       popupContent.appendChild(surfaceP);
 
-      new maplibregl.Popup().setLngLat(e.lngLat).setDOMContent(popupContent).addTo(map);
+      currencyPopup.current = new maplibregl.Popup()
+        .setLngLat(e.lngLat)
+        .setDOMContent(popupContent)
+        .addTo(map);
     };
 
     const handleMouseEnter = () => {
@@ -265,7 +270,7 @@ export default function DamagedRoadsLayer({
         // Layers/sources might not exist
       }
     };
-  }, [map, styleChangeCounter, visible, thresholds]); // Re-run if thresholds/visibility/style change (data handled in Effect 2)
+  }, [map, styleChangeCounter, visible, thresholds, currencyPopup]); // Re-run if thresholds/visibility/style change (data handled in Effect 2)
 
   // Effect 2: Update data in existing source when data changes
   useEffect(() => {

@@ -2,6 +2,7 @@
  * Component to load and display regional impacts GeoJSON layer
  */
 
+import { useCurrencyPopup } from '@/utils/useCurrencyPopup';
 import { formatLoss, readLossColumn } from '@/utils/lossValue';
 import { knownLossValue, whenLossKnown } from '@/utils/lossPaint';
 import { useEffect, useRef } from 'react';
@@ -27,7 +28,7 @@ import {
 import { isPartnerApiCountryEnabled, isPartnerApiEnabled } from '@/services/partnerApiService';
 import type { LegendSettings } from '@/data/realThreddsLayers';
 import { windDangerColorExpression } from '@/utils/forecastExposure';
-import { formatCount } from '@/utils/formatters';
+import { formatCount, formatCurrency } from '@/utils/formatters';
 
 /** Forecast areas are small islands over the wind zones' tint, so they are drawn more strongly */
 const FORECAST_AREA_BOOST = 1.8;
@@ -189,6 +190,7 @@ export default function RegionalImpactsLayer({
   const forecastDangerRef = useRef(forecastDanger);
   const regionalSummaryDataRef = useRef(regionalSummaryData);
 
+  const currencyPopup = useCurrencyPopup();
   useEffect(() => {
     if (!onDebugStateChange) return;
     const features = regionalImpactsData?.features ?? [];
@@ -567,7 +569,7 @@ export default function RegionalImpactsLayer({
                   <p style="margin:2px 0;"><strong>Building value exposed:</strong> $${formatPopupNumber(props.Exposed_Building_Value)}</p>
                   <p style="margin:2px 0;"><strong>In floodplains:</strong> ${formatPopupNumber(props.Population_in_Floodplains)} people</p>
                 </div>`;
-              new maplibregl.Popup({ maxWidth: '280px' })
+              currencyPopup.current = new maplibregl.Popup({ maxWidth: '280px' })
                 .setLngLat(e.lngLat)
                 .setHTML(popupContent)
                 .addTo(map);
@@ -653,7 +655,7 @@ export default function RegionalImpactsLayer({
               <div style="font-size: 12px;">
                 <p style="margin: 4px 0;"><strong>Max Wind Gusts:</strong> ${windSpeed} km/h</p>
                 <p style="margin: 4px 0;"><strong>Avg Wind Gusts:</strong> ${Number(props.Average_Wind_Gusts || 0)} km/h</p>
-                <p style="margin: 4px 0;"><strong>Total Loss:</strong> ${formatLoss(readLossColumn(props, 'Total_Loss'), n => '$' + n.toLocaleString())}</p>${props.Total_Loss_Note ? `<p style="margin: 4px 0; font-size: 11px; color: #92400e;">${escapePopupText(props.Total_Loss_Note)}</p>` : ''}
+                <p style="margin: 4px 0;"><strong>Total Loss:</strong> ${formatLoss(readLossColumn(props, 'Total_Loss'), formatCurrency)}</p>${props.Total_Loss_Note ? `<p style="margin: 4px 0; font-size: 11px; color: #92400e;">${escapePopupText(props.Total_Loss_Note)}</p>` : ''}
                 <p style="margin: 4px 0;"><strong>Buildings Damaged:</strong> ${Number(props.Damaged_Buildings || 0).toLocaleString()}</p>
                 <p style="margin: 4px 0;"><strong>Population Affected:</strong> ${Number(props.Population_Exposed_To_Any_Hazard || 0).toLocaleString()}</p>
                 ${sectorBreakdown}
@@ -661,7 +663,10 @@ export default function RegionalImpactsLayer({
             </div>
           `;
 
-            new maplibregl.Popup().setLngLat(e.lngLat).setHTML(popupContent).addTo(map);
+            currencyPopup.current = new maplibregl.Popup()
+              .setLngLat(e.lngLat)
+              .setHTML(popupContent)
+              .addTo(map);
           };
 
           handlersRef.current.handleMouseEnter = () => {
@@ -802,7 +807,7 @@ export default function RegionalImpactsLayer({
         isLoadingRef.current = false;
       }
     };
-  }, [map, visible, styleChangeCounter, countryCode, regionalImpactsData]); // styleChangeCounter needed to recreate layers after basemap changes
+  }, [map, visible, styleChangeCounter, countryCode, regionalImpactsData, currencyPopup]); // styleChangeCounter needed to recreate layers after basemap changes
 
   // Separate effect to update colors when style changes (without recreating layers)
   useEffect(() => {

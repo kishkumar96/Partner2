@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useNow } from '@/utils/useNow';
+import { formatDisplayDateTime } from '@/utils/displayTime';
 import { issueTimeOf } from '@/utils/forecastRuns';
 import {
   AlertTriangle,
@@ -23,7 +24,6 @@ import {
   formatNumber,
   formatPercent,
   formatQuantity,
-  formatUtcDateTime,
 } from '@/utils/formatters';
 import {
   isExposedDanger,
@@ -111,12 +111,12 @@ export function ForecastFreshness({ event }: { event: EventRecord | null }) {
         Source:{' '}
         {event.dataSource === 'rapid_exposure_forecast' ? 'Rapid Exposure Forecast' : 'Partner API'}
       </p>
-      {issued && <p>Advisory issued: {formatUtcDateTime(issued)}</p>}
+      {issued && <p>Advisory issued: {formatDisplayDateTime(issued)}</p>}
       {event.modelRunFinishedAt && (
-        <p>Run completed: {formatUtcDateTime(event.modelRunFinishedAt)}</p>
+        <p>Run completed: {formatDisplayDateTime(event.modelRunFinishedAt)}</p>
       )}
       {event.modelRunCreatedAt && !event.modelRunFinishedAt && (
-        <p>Run started: {formatUtcDateTime(event.modelRunCreatedAt)}</p>
+        <p>Run started: {formatDisplayDateTime(event.modelRunCreatedAt)}</p>
       )}
       <p className="text-xs text-slate-400">
         Exposure data: as supplied with the run (its date isn’t recorded here)
@@ -226,9 +226,7 @@ function signed(value: number | null, format: (n: number) => string): string {
 }
 
 function utcStamp(iso?: string): string {
-  const date = iso ? new Date(iso) : null;
-  if (!date || Number.isNaN(date.getTime())) return 'the previous advisory';
-  return `${date.toISOString().slice(11, 16)} UTC ${date.getUTCDate()} ${date.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })}`;
+  return formatDisplayDateTime(iso) || 'the previous advisory';
 }
 
 /** What moved since the advisory before this one: totals, areas, and wind bands. */
@@ -706,7 +704,7 @@ function AdvisoryAgeLine({ event }: { event: EventRecord | null }) {
         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
       )}
       <span>
-        Advisory issued {formatUtcDateTime(issued)} · {age.label}
+        Advisory issued {formatDisplayDateTime(issued)} · {age.label}
         {age.stale ? ' · a newer advisory may be available; check before acting' : ''}
       </span>
     </p>

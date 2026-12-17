@@ -2,6 +2,7 @@ import { advisoryAge } from './forecastBriefing';
 import { windBandShortLabel } from './windScale';
 import { COUNTRY_TIME_ZONES, timeZoneName } from './trackTimeLabels';
 import type { CountryCode } from '@/types/thredds';
+import { activeCurrency, moneyPrefix } from './displayCurrency';
 import {
   WIND_DANGER_ORDER,
   isExposedDanger,
@@ -91,11 +92,15 @@ const int = (n: number) => Math.round(n).toLocaleString('en-US');
 /** A measure for print: a dash when unavailable, never 0 (TD-016) */
 const measure = (n: number | null | undefined) => (n === null || n === undefined ? '—' : int(n));
 
-function compactUsd(n: number): string {
-  if (n >= 1e9) return `US$${(n / 1e9).toFixed(2)}B`;
-  if (n >= 1e6) return `US$${(n / 1e6).toFixed(1)}M`;
-  if (n >= 1e3) return `US$${(n / 1e3).toFixed(0)}K`;
-  return `US$${int(n)}`;
+/** A US-dollar amount in the active display currency (the country's own by default, TC08) */
+function compactUsd(usd: number): string {
+  const currency = activeCurrency();
+  const prefix = moneyPrefix(currency, 'US$');
+  const n = usd * currency.perUsd;
+  if (n >= 1e9) return `${prefix}${(n / 1e9).toFixed(2)}B`;
+  if (n >= 1e6) return `${prefix}${(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e3) return `${prefix}${(n / 1e3).toFixed(0)}K`;
+  return `${prefix}${int(n)}`;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

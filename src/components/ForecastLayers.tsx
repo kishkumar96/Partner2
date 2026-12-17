@@ -22,7 +22,7 @@ import {
   WIND_RADIUS_COLORS,
 } from '@/utils/forecastColors';
 import type { ForecastLayerControls } from '@/utils/useForecastLayers';
-import { formatCount } from '@/utils/formatters';
+import { formatCount, formatCurrency } from '@/utils/formatters';
 import ReleaseScrubber from '@/components/ReleaseScrubber';
 import { unwrapAntimeridian } from '@/utils/antimeridian';
 
@@ -75,6 +75,12 @@ function trackDistanceText(value: unknown): string {
   if (typeof value === 'number' && Number.isFinite(value)) return `${formatCount(value)} km`;
   const text = typeof value === 'string' ? value.trim() : '';
   return /\d/.test(text) ? text : 'not recorded';
+}
+
+/** A US$ value in the display currency (the country's own by default) */
+function money(value: unknown): string {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? formatCurrency(parsed) : '—';
 }
 
 function count(value: unknown): string {
@@ -532,7 +538,7 @@ function addOverlay(
             [
               ['People', count(props.Population)],
               ['Buildings', count(props.Buildings)],
-              ['Building value', `$${count(props.Building_Value)}`],
+              ['Building value', money(props.Building_Value)],
               ['Health facilities', count(props.Health_Facilities ?? props.Health_Facilties)],
               ['Schools', count(props.Schools)],
               ['Evacuation centres', count(props.Evacuation_Centres)],

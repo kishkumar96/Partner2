@@ -2,7 +2,7 @@
 
 import { RefreshCw, X } from 'lucide-react';
 import type { EventRecord } from '@/data/eventRecords';
-import { formatUtcDateTime } from '@/utils/formatters';
+import { formatDisplayDateTime } from '@/utils/displayTime';
 import { stormNameOf } from '@/utils/forecastRuns';
 
 /** Says a newer advisory has been issued, and lets the person switch to it when ready. */
@@ -25,7 +25,7 @@ export default function NewAdvisoryBanner({
       <RefreshCw className="h-3.5 w-3.5 flex-shrink-0 text-amber-300" aria-hidden="true" />
       <span>
         <strong>New advisory{storm ? ` for TC ${storm}` : ''}</strong> issued{' '}
-        {formatUtcDateTime(advisory.trackIssuedTime)}
+        {formatDisplayDateTime(advisory.trackIssuedTime)}
       </span>
       <button
         type="button"

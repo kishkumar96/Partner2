@@ -23,6 +23,28 @@ const slug = z
 
 const text = z.string().trim().min(1, 'must not be empty').max(120);
 
+const isoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'must be a date such as "2024-01-30"')
+  .refine(
+    value => {
+      // Date.parse is lenient ("2026-02-30" becomes 2 March), so round-trip the parts
+      const [year, month, day] = value.split('-').map(Number);
+      const date = new Date(Date.UTC(year, month - 1, day));
+      return (
+        date.getUTCFullYear() === year &&
+        date.getUTCMonth() === month - 1 &&
+        date.getUTCDate() === day
+      );
+    },
+    { message: 'is not a real calendar date' }
+  );
+
+/** An IANA time zone name, e.g. "Pacific/Efate" */
+const timeZone = z
+  .string()
+  .regex(/^[A-Za-z]+\/[A-Za-z_]+$/, 'must be an IANA zone such as "Pacific/Efate"');
+
 export const countrySchema = z
   .object({
     $schema: z.string().optional(),
@@ -52,6 +74,24 @@ export const countrySchema = z
         broaderAreaSingular: text,
         broaderAreaPlural: text,
         nationalLabel: text,
+      })
+      .strict(),
+    /** The country's civil time zone: times are shown in it by default */
+    timeZone,
+    /**
+     * The country's currency: money is shown in it by default. Figures are stored in US dollars and
+     * converted at `perUsd`, a fixed rate whose date and source are shown beside the figures.
+     */
+    currency: z
+      .object({
+        code: z.string().regex(/^[A-Z]{3}$/, 'must be an ISO 4217 code such as "VUV"'),
+        name: text,
+        /** Written before the amount, e.g. "VT" or "WS$" */
+        symbol: z.string().trim().min(1).max(4),
+        /** Units of this currency for one US dollar */
+        perUsd: z.number().positive(),
+        rateDate: isoDate,
+        rateSource: text,
       })
       .strict(),
   })
@@ -113,23 +153,6 @@ const serverPath = z
     'must be an absolute server path such as "/POP/Partner2/...", not a URL'
   )
   .refine(value => !value.split('/').includes('..'), { message: 'must not contain ".."' });
-
-const isoDate = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, 'must be a date such as "2024-01-30"')
-  .refine(
-    value => {
-      // Date.parse is lenient ("2026-02-30" becomes 2 March), so round-trip the parts
-      const [year, month, day] = value.split('-').map(Number);
-      const date = new Date(Date.UTC(year, month - 1, day));
-      return (
-        date.getUTCFullYear() === year &&
-        date.getUTCMonth() === month - 1 &&
-        date.getUTCDate() === day
-      );
-    },
-    { message: 'is not a real calendar date' }
-  );
 
 export const eventSchema = z
   .object({

@@ -22,5 +22,14 @@
     "broaderAreaSingular": "Region",
     "broaderAreaPlural": "Regions",
     "nationalLabel": "National"
+  },
+  "timeZone": "Pacific/Rarotonga",
+  "currency": {
+    "code": "NZD",
+    "name": "New Zealand dollar",
+    "symbol": "NZ$",
+    "perUsd": 1.8699,
+    "rateDate": "2026-12-17",
+    "rateSource": "Frankfurter reference rate (combined providers; configured fallback)"
   }
 }

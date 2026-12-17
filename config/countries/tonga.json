@@ -23,5 +23,14 @@
     "broaderAreaSingular": "District",
     "broaderAreaPlural": "Districts",
     "nationalLabel": "National"
+  },
+  "timeZone": "Pacific/Tongatapu",
+  "currency": {
+    "code": "TOP",
+    "name": "Tongan paʻanga",
+    "symbol": "T$",
+    "perUsd": 2.4823,
+    "rateDate": "2026-12-17",
+    "rateSource": "Frankfurter reference rate (combined providers; configured fallback)"
   }
 }

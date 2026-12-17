@@ -23,5 +23,14 @@
     "broaderAreaSingular": "Province",
     "broaderAreaPlural": "Provinces",
     "nationalLabel": "National"
+  },
+  "timeZone": "Pacific/Efate",
+  "currency": {
+    "code": "VUV",
+    "name": "Vanuatu vatu",
+    "symbol": "VT",
+    "perUsd": 122.37,
+    "rateDate": "2026-12-16",
+    "rateSource": "Frankfurter reference rate (combined providers; configured fallback)"
   }
 }

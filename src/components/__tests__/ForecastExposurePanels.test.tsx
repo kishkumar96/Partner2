@@ -264,7 +264,8 @@ describe('Advisory change block', () => {
   it('says what moved since the previous advisory, with its time', () => {
     render(<ForecastExposureSummary exposure={exposure} event={event} previous={previous} />);
     const block = screen.getByTestId('advisory-change');
-    expect(block).toHaveTextContent('Since the 12:00 UTC 17 Oct advisory');
+    // Outside a country page times are UTC; on one they are the country's own (displayTime.test.ts)
+    expect(block).toHaveTextContent('Since the 2026-10-17 12:00 UTC advisory');
     expect(block).toHaveTextContent('People exposed: +100');
     expect(block).toHaveTextContent(/can reflect the forecast moving/i);
   });

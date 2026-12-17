@@ -1,4 +1,6 @@
 import type { CountryCode } from '@/types/thredds';
+import { listCountries } from '@/config/registry';
+import type { TimeZoneMode } from '@/stores/displayPrefsStore';
 
 /**
  * Date and time labels along a forecast track, with a marker wherever the calendar day
@@ -9,15 +11,15 @@ import type { CountryCode } from '@/types/thredds';
  * for much of the day, and a day marker in the wrong zone would be a day out.
  */
 
-export type TimeZoneMode = 'utc' | 'local';
+export type { TimeZoneMode };
 
-/** Each country's civil time zone (IANA names, so DST rules come from the platform) */
-export const COUNTRY_TIME_ZONES: Record<CountryCode, string> = {
-  VU: 'Pacific/Efate',
-  WS: 'Pacific/Apia',
-  TO: 'Pacific/Tongatapu',
-  CK: 'Pacific/Rarotonga',
-};
+/**
+ * Each country's civil time zone (IANA names, so DST rules come from the platform), from
+ * config/countries/<slug>.json
+ */
+export const COUNTRY_TIME_ZONES = Object.fromEntries(
+  listCountries().map(country => [country.code, country.timeZone])
+) as Record<CountryCode, string>;
 
 export interface TrackTimePoint {
   time: Date;

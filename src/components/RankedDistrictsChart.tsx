@@ -12,6 +12,7 @@ import {
   Legend,
 } from 'chart.js';
 import { formatCurrency, formatNumber } from '@/utils/formatters';
+import { useDisplayCurrency } from '@/utils/displayCurrency';
 import { AggregatedEventData } from '@/types';
 import { UI_COLORS } from '@/theme/colors';
 
@@ -31,6 +32,7 @@ export default function RankedDistrictsChart({
   topN = 10,
   areaLabelPlural = 'districts',
 }: RankedDistrictsChartProps) {
+  const displayCurrency = useDisplayCurrency();
   const chartData = useMemo(() => {
     // Sort and take top N
     const sorted = [...data].sort((a, b) => {
@@ -65,7 +67,8 @@ export default function RankedDistrictsChart({
       labels,
       datasets: [
         {
-          label: metric === 'loss' ? 'Economic Damage (USD)' : 'Affected Population',
+          label:
+            metric === 'loss' ? `Economic Damage (${displayCurrency.code})` : 'Affected Population',
           data: values,
           backgroundColor: backgroundColors,
           borderColor: backgroundColors.map(c => c.replace(/[\d.]+\)$/, '1)')),
@@ -76,7 +79,7 @@ export default function RankedDistrictsChart({
         },
       ],
     };
-  }, [data, metric, topN]);
+  }, [data, metric, topN, displayCurrency]);
 
   const options = {
     indexAxis: 'y' as const,
@@ -104,7 +107,7 @@ export default function RankedDistrictsChart({
           label: (context: any) => {
             const value = context.parsed.x;
             if (metric === 'loss') {
-              return `Loss: ${formatCurrency(value)}`;
+              return `Loss: ${formatCurrency(value, displayCurrency)}`;
             } else if (metric === 'population') {
               return `Population: ${formatNumber(value)}`;
             } else {
@@ -128,7 +131,7 @@ export default function RankedDistrictsChart({
           },
           callback: (value: any) => {
             if (metric === 'loss') {
-              return formatCurrency(value).replace('.00', '');
+              return formatCurrency(value, displayCurrency).replace('.00', '');
             } else if (metric === 'population') {
               if (value >= 1000) return `${(value / 1000).toFixed(0)}k`;
               return value;

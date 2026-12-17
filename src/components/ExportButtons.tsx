@@ -26,6 +26,7 @@ import {
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { createPortal } from 'react-dom';
 import { menuPlacement } from '@/utils/menuPlacement';
+import { currencyStatement, useDisplayCurrency } from '@/utils/displayCurrency';
 import { ChevronDown, Download, FileDown, FileSpreadsheet, Loader2 } from 'lucide-react';
 import type { ForecastExposure } from '@/utils/forecastExposure';
 import { forecastCsvRows, type ForecastExportMeta } from '@/utils/forecastBriefing';
@@ -295,15 +296,17 @@ export default function ExportButtons({
     reportLocale ||
     (typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en-GB');
   const integerFormatter = new Intl.NumberFormat(locale);
+  // The PDF shows money as the page does: the country's own currency by default (TC08). CSV columns stay in US$.
+  const displayCurrency = useDisplayCurrency();
   const compactCurrencyFormatter = new Intl.NumberFormat(locale, {
     style: 'currency',
-    currency: 'USD',
+    currency: displayCurrency.code,
     notation: 'compact',
     maximumFractionDigits: 1,
   });
   const fullCurrencyFormatter = new Intl.NumberFormat(locale, {
     style: 'currency',
-    currency: 'USD',
+    currency: displayCurrency.code,
     maximumFractionDigits: 0,
   });
 
@@ -315,9 +318,10 @@ export default function ExportButtons({
 
   const formatInteger = (value: number) => integerFormatter.format(value);
 
-  const formatCompactUsd = (value: number) => compactCurrencyFormatter.format(value);
+  const formatCompactUsd = (value: number) =>
+    compactCurrencyFormatter.format(value * displayCurrency.perUsd);
 
-  const formatUsd = (value: number) => fullCurrencyFormatter.format(value);
+  const formatUsd = (value: number) => fullCurrencyFormatter.format(value * displayCurrency.perUsd);
 
   const sanitizeFilenamePart = (value: string) =>
     value
@@ -1588,8 +1592,8 @@ export default function ExportButtons({
           ['Sector'],
           ['Exposed', 'Bldgs'],
           ['Damaged', 'Bldgs'],
-          ['Building Loss', '(USD)'],
-          ['Total Loss (USD)'],
+          ['Building Loss', `(${displayCurrency.code})`],
+          [`Total Loss (${displayCurrency.code})`],
         ];
         tHeaders.forEach((lines, i) => {
           const centerX = (TCOL_X[i] + TCOL_X[i + 1]) / 2;
@@ -1681,6 +1685,12 @@ export default function ExportButtons({
       doc.setTextColor(...TABLE_TEXT);
       doc.text(PDF_TEMPLATE_CONFIG.labels.dataSourceNote, PW / 2, y + 0.6, {
         align: 'center',
+      });
+      // Which currency, and the rate and its date when converted (TC08)
+      y += 4;
+      doc.text(currencyStatement(displayCurrency), PW / 2, y + 0.6, {
+        align: 'center',
+        maxWidth: PW - 20,
       });
       const pdfSourceNote = lossSourceNote(lossSources);
       if (pdfSourceNote) {

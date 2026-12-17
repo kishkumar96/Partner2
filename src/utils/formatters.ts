@@ -1,4 +1,5 @@
 import { getHazardColor as getThemeHazardColor } from '@/theme/colors';
+import { activeCurrency, moneyPrefix, type DisplayCurrency } from '@/utils/displayCurrency';
 
 interface Magnitude {
   at: number;
@@ -35,19 +36,30 @@ const NUMBER_TIERS: Magnitude[] = [
   { at: 1e3, suffix: 'K' },
 ];
 
-export function formatCurrency(value: number | undefined | null): string {
+/** A US-dollar amount, shown in the active display currency (the country's own by default, TC08) */
+export function formatCurrency(
+  value: number | undefined | null,
+  currency: DisplayCurrency = activeCurrency()
+): string {
   // An unavailable amount is a dash, never "$0" (TD-021A); a known 0 still reads "$0"
   if (value == null || !Number.isFinite(value)) {
     return '—';
   }
-  const compact = compactMagnitude(value, CURRENCY_TIERS);
-  if (compact !== null) return `$${compact}`;
+  const prefix = moneyPrefix(currency, '$');
+  const amount = value * currency.perUsd;
+  const compact = compactMagnitude(amount, CURRENCY_TIERS);
+  if (compact !== null) return `${prefix}${compact}`;
   // For whole numbers, don't show decimal places
   // For decimals, show up to 2 decimal places
-  const isWholeNumber = Number.isInteger(value);
-  return `$${value.toLocaleString('en-US', {
+  const isWholeNumber = Number.isInteger(amount);
+  return `${prefix}${amount.toLocaleString('en-US', {
     minimumFractionDigits: isWholeNumber ? 0 : 0,
-    maximumFractionDigits: isWholeNumber ? 0 : 2,
+    maximumFractionDigits: isWholeNumber
+      ? 0
+      : new Intl.NumberFormat('en', {
+          style: 'currency',
+          currency: currency.code,
+        }).resolvedOptions().maximumFractionDigits,
   })}`;
 }
 
@@ -127,13 +139,23 @@ export function formatQuantity(value: number | undefined | null): string {
   return rounded.toLocaleString('en-US', { maximumFractionDigits: 1 });
 }
 
-/** Millions of dollars to one decimal, with "<$0.1M" for a real but tiny amount. */
-export function formatMillionsUsd(valueInMillions: number | undefined | null): string {
+/**
+ * Millions of US dollars, shown in the active display currency to one decimal, with "<$0.1M" for a real but
+ * tiny amount. A local currency worth far less than the dollar reaches billions, shown as "VT 1.17B".
+ */
+export function formatMillionsUsd(
+  valueInMillions: number | undefined | null,
+  currency: DisplayCurrency = activeCurrency()
+): string {
   if (valueInMillions == null || !Number.isFinite(valueInMillions)) return '—'; // unavailable (TD-021C)
+  const prefix = moneyPrefix(currency, '$');
   if (valueInMillions <= 0) {
-    return '$0M';
+    return `${prefix}0M`;
   }
-  return valueInMillions < 0.05 ? '<$0.1M' : `$${valueInMillions.toFixed(1)}M`;
+  const millions = valueInMillions * currency.perUsd;
+  if (millions < 0.05) return `<${prefix}0.1M`;
+  if (!currency.isUsd && millions >= 1000) return `${prefix}${(millions / 1000).toFixed(2)}B`;
+  return `${prefix}${millions.toFixed(1)}M`;
 }
 
 /**

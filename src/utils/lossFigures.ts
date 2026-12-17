@@ -15,6 +15,7 @@ import {
   sumLoss,
   type LossValue,
 } from '@/utils/lossValue';
+import { activeCurrency, moneyPrefix, type DisplayCurrency } from '@/utils/displayCurrency';
 
 type Row = Record<string, unknown>;
 
@@ -60,12 +61,15 @@ export function formatSummaryNumber(value: number | string | undefined | null): 
 }
 
 /**
- * Rounded, with the currency named. To the dollar ("$45,786,904") the figures claimed a precision
+ * Rounded, with the currency named, in the active display currency (the country's own by default, TC08). To the dollar ("$45,786,904") the figures claimed a precision
  * the model does not have, and the cards did not say which dollar.
  */
-export function formatSummaryCurrency(value: number | string | undefined | null): string {
+export function formatSummaryCurrency(
+  value: number | string | undefined | null,
+  currency: DisplayCurrency = activeCurrency()
+): string {
   if (value === null || value === undefined || value === '') return '—';
-  const amount = Number(value);
+  const amount = Number(value) * currency.perUsd;
   if (!Number.isFinite(amount)) return '—';
   const size = Math.abs(amount);
   const [divisor, suffix, digits] =
@@ -76,7 +80,7 @@ export function formatSummaryCurrency(value: number | string | undefined | null)
         : size >= 1e3
           ? [1e3, 'K', 0]
           : [1, '', 0];
-  return `US$${(amount / divisor).toLocaleString('en-US', {
+  return `${moneyPrefix(currency, 'US$')}${(amount / divisor).toLocaleString('en-US', {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   })}${suffix}`;

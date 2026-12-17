@@ -1,5 +1,6 @@
 import { applyLayerTokens, FORECAST_DEFAULT_LAYERS } from '@/utils/overlayLayers';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useDisplayPrefsStore } from '@/stores/displayPrefsStore';
 import { fetchPartnerRiskInformationGeometry } from '@/utils/realDataLoader';
 import type { ForecastExposure } from '@/utils/forecastExposure';
 import type { CountryCode } from '@/types/thredds';
@@ -146,7 +147,9 @@ export function useForecastLayers(
   const [floodplain, setFloodplain] = useState<GeoJSON.FeatureCollection | null>(null);
   const [floodplainState, setFloodplainState] = useState<'idle' | 'loading' | 'failed'>('idle');
   const floodplainRequested = useRef(false);
-  const [timeZoneMode, setTimeZoneMode] = useState<TimeZoneMode>('utc');
+  // Shared with the rest of the page: the country's own time by default (TC08), switched in Tools or here
+  const timeZoneMode = useDisplayPrefsStore(state => state.timeZoneMode);
+  const setTimeZoneMode = useDisplayPrefsStore(state => state.setTimeZoneMode);
 
   const releases = useMemo(
     () => selectAdvisoryReleases(extras?.advisoryReleases ?? null, extras?.activeRunId ?? null),
@@ -386,6 +389,7 @@ export function useForecastLayers(
     period,
     windowUtc,
     timeZoneMode,
+    setTimeZoneMode,
     zoneName,
   ]);
 }

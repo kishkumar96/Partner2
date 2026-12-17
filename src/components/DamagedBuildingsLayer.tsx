@@ -1,9 +1,11 @@
 'use client';
 
+import { useCurrencyPopup } from '@/utils/useCurrencyPopup';
 import { tidy } from '@/utils/classificationLabels';
 import { asPointFeatures } from '@/utils/asPointFeatures';
 import { whenStyleReady } from '@/utils/whenStyleReady';
 import { formatLoss, readLossColumn } from '@/utils/lossValue';
+import { formatCurrency } from '@/utils/formatters';
 import { knownLossValue, whenLossKnown } from '@/utils/lossPaint';
 import { useEffect } from 'react';
 import maplibregl, { Map as MapLibreMap, MapMouseEvent } from 'maplibre-gl';
@@ -41,6 +43,7 @@ export default function DamagedBuildingsLayer({
 
   // Effect 1: Initial setup - add sources, layers, and event handlers
   // Only runs on mount/unmount or when style changes
+  const currencyPopup = useCurrencyPopup();
   useEffect(() => {
     if (!map) return;
 
@@ -66,8 +69,7 @@ export default function DamagedBuildingsLayer({
       damageP.appendChild(damageStrong);
       damageP.appendChild(
         document.createTextNode(
-          ' ' +
-            formatLoss(readLossColumn(props as never, 'Wind_Loss'), n => '$' + n.toLocaleString())
+          ' ' + formatLoss(readLossColumn(props as never, 'Wind_Loss'), formatCurrency)
         )
       );
       container.appendChild(damageP);
@@ -80,8 +82,7 @@ export default function DamagedBuildingsLayer({
       exposureP.appendChild(
         document.createTextNode(
           // The model's features may not carry this: a dash then, never "$0"
-          ' ' +
-            formatLoss(readLossColumn(props as never, 'Exposure'), n => '$' + n.toLocaleString())
+          ' ' + formatLoss(readLossColumn(props as never, 'Exposure'), formatCurrency)
         )
       );
       container.appendChild(exposureP);
@@ -121,7 +122,10 @@ export default function DamagedBuildingsLayer({
       occupancyP.appendChild(document.createTextNode(` ${occupancyText}`));
       container.appendChild(occupancyP);
 
-      new maplibregl.Popup().setLngLat(e.lngLat).setDOMContent(container).addTo(map);
+      currencyPopup.current = new maplibregl.Popup()
+        .setLngLat(e.lngLat)
+        .setDOMContent(container)
+        .addTo(map);
     };
 
     const handleMouseEnter = () => {
@@ -355,7 +359,7 @@ export default function DamagedBuildingsLayer({
         // Silently ignore cleanup errors when map is destroyed
       }
     };
-  }, [map, styleChangeCounter, visible, data, thresholds]); // Re-run if thresholds change
+  }, [map, styleChangeCounter, visible, data, thresholds, currencyPopup]); // Re-run if thresholds change
 
   // Effect 2: Update data in existing source when data changes
   // This avoids recreating layers/sources and eliminates flicker

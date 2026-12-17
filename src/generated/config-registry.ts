@@ -5,7 +5,7 @@
 export const CONFIG_RELEASE = {
   configVersion: '1.0.0',
   schemaVersion: 1,
-  contentSha256: '18e0aa48969a8341cb63a7ddd30e16b62c4bfb294c3b880b1557fa732755bcda',
+  contentSha256: '1bb1ff705f8f0b4992c604414b72d105ce9d7f1cbdfcc36d5fb0b771d06beb34',
 } as const;
 
 export const DEFAULT_COUNTRY_CODE = 'VU' as const;
@@ -30,6 +30,15 @@ export const COUNTRY_DEFINITIONS = [
       broaderAreaPlural: 'Provinces',
       nationalLabel: 'National',
     },
+    timeZone: 'Pacific/Efate',
+    currency: {
+      code: 'VUV',
+      name: 'Vanuatu vatu',
+      symbol: 'VT',
+      perUsd: 122.37,
+      rateDate: '2026-12-16',
+      rateSource: 'Frankfurter reference rate (combined providers; configured fallback)',
+    },
   },
   {
     code: 'WS',
@@ -49,6 +58,15 @@ export const COUNTRY_DEFINITIONS = [
       broaderAreaSingular: 'District',
       broaderAreaPlural: 'Districts',
       nationalLabel: 'National',
+    },
+    timeZone: 'Pacific/Apia',
+    currency: {
+      code: 'WST',
+      name: 'Samoan tālā',
+      symbol: 'WS$',
+      perUsd: 2.8385,
+      rateDate: '2026-12-17',
+      rateSource: 'Frankfurter reference rate (combined providers; configured fallback)',
     },
   },
   {
@@ -70,6 +88,15 @@ export const COUNTRY_DEFINITIONS = [
       broaderAreaPlural: 'Districts',
       nationalLabel: 'National',
     },
+    timeZone: 'Pacific/Tongatapu',
+    currency: {
+      code: 'TOP',
+      name: 'Tongan paʻanga',
+      symbol: 'T$',
+      perUsd: 2.4823,
+      rateDate: '2026-12-17',
+      rateSource: 'Frankfurter reference rate (combined providers; configured fallback)',
+    },
   },
   {
     code: 'CK',
@@ -89,6 +116,15 @@ export const COUNTRY_DEFINITIONS = [
       broaderAreaSingular: 'Region',
       broaderAreaPlural: 'Regions',
       nationalLabel: 'National',
+    },
+    timeZone: 'Pacific/Rarotonga',
+    currency: {
+      code: 'NZD',
+      name: 'New Zealand dollar',
+      symbol: 'NZ$',
+      perUsd: 1.8699,
+      rateDate: '2026-12-17',
+      rateSource: 'Frankfurter reference rate (combined providers; configured fallback)',
     },
   },
 ] as const;

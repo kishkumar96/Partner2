@@ -64,6 +64,7 @@ import {
 } from '@/types';
 import { CountryCode, COUNTRIES } from '@/types/thredds';
 import { formatCurrency, formatNumber } from '@/utils/formatters';
+import { moneyPrefix, useDisplayCurrency } from '@/utils/displayCurrency';
 import {
   csvTotalsOf,
   formatPercent,
@@ -529,6 +530,7 @@ export default function SummaryPanel({
     [sectorColors]
   );
 
+  const displayCurrency = useDisplayCurrency();
   const realSectorChartData = useMemo(() => {
     if (!filteredImpactBySector || filteredImpactBySector.length === 0) {
       return null;
@@ -544,14 +546,14 @@ export default function SummaryPanel({
       labels: sortedSectors.map(s => sectorLabel(s.Sector)),
       datasets: [
         {
-          label: 'Economic Loss (Millions USD)',
-          data: sortedSectors.map(s => (s.Total_Loss || 0) / 1000000),
+          label: `Economic Loss (Millions ${displayCurrency.code})`,
+          data: sortedSectors.map(s => ((s.Total_Loss || 0) * displayCurrency.perUsd) / 1000000),
           backgroundColor: sortedSectors.map(s => sectorColors[s.Sector] || UI_COLORS.textMuted),
           borderRadius: 6,
         },
       ],
     };
-  }, [filteredImpactBySector, sectorColors]);
+  }, [filteredImpactBySector, sectorColors, displayCurrency]);
 
   // Doughnut chart data for Total Exposed Value by Sector
   const exposureDoughnutData = useMemo(
@@ -661,8 +663,10 @@ export default function SummaryPanel({
       labels: sortedRegions.map((r: RegionalSummary) => r.Region || 'Unknown'),
       datasets: [
         {
-          label: 'Economic Loss (Millions USD)',
-          data: sortedRegions.map((r: RegionalSummary) => (r.Total_Loss || 0) / 1000000),
+          label: `Economic Loss (Millions ${displayCurrency.code})`,
+          data: sortedRegions.map(
+            (r: RegionalSummary) => ((r.Total_Loss || 0) * displayCurrency.perUsd) / 1000000
+          ),
           backgroundColor: [
             SECTOR_COLORS.residential,
             SECTOR_COLORS.infrastructure,
@@ -675,7 +679,7 @@ export default function SummaryPanel({
         },
       ],
     };
-  }, [derivedRegionalSummary]);
+  }, [derivedRegionalSummary, displayCurrency]);
 
   const chartOptions = {
     responsive: true,
@@ -729,7 +733,7 @@ export default function SummaryPanel({
             <>
               <HeroMetric
                 label="Estimated Direct Economic Damage"
-                value={formatSummaryCurrency(scenarioTotals.totalLoss)}
+                value={formatSummaryCurrency(scenarioTotals.totalLoss, displayCurrency)}
                 subtitle="National loss for this scenario"
                 icon={DollarSign}
                 color="red"
@@ -932,7 +936,8 @@ export default function SummaryPanel({
                 value={formatSummaryCurrency(
                   scenarioTotals
                     ? scenarioTotals.totalLoss
-                    : (csvTotals?.totalLoss ?? stats.totalEconomicDamage)
+                    : (csvTotals?.totalLoss ?? stats.totalEconomicDamage),
+                  displayCurrency
                 )}
                 subtitle={
                   scenarioTotals
@@ -1058,7 +1063,7 @@ export default function SummaryPanel({
                                       const total = exposureDoughnutData.total;
                                       const percentage =
                                         total > 0 ? formatPercent((value / total) * 100) : '0.00';
-                                      return `${label}: ${formatCurrency(value * 1e6)} (${percentage}%)`;
+                                      return `${label}: ${formatCurrency(value * 1e6, displayCurrency)} (${percentage}%)`;
                                     },
                                   },
                                 },
@@ -1067,7 +1072,7 @@ export default function SummaryPanel({
                           />
                           <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                             <span className="text-3xl font-bold text-white">
-                              {formatCurrency(exposureDoughnutData.total * 1e6)}
+                              {formatCurrency(exposureDoughnutData.total * 1e6, displayCurrency)}
                             </span>
                             <span className="text-xs text-slate-400 mt-1">Total Exposed</span>
                           </div>
@@ -1096,7 +1101,7 @@ export default function SummaryPanel({
                                   </div>
                                   <div className="flex items-baseline gap-1.5">
                                     <span className="text-slate-300 font-semibold">
-                                      {formatCurrency(value * 1e6)}
+                                      {formatCurrency(value * 1e6, displayCurrency)}
                                     </span>
                                     <span className="text-slate-400 text-[10px]">•</span>
                                     <span className="text-cyan-400 font-bold">{percentage}%</span>
@@ -1151,7 +1156,7 @@ export default function SummaryPanel({
                                       const total = damageDoughnutData.total;
                                       const percentage =
                                         total > 0 ? formatPercent((value / total) * 100) : '0.00';
-                                      return `${label}: ${formatCurrency(value * 1e6)} (${percentage}%)`;
+                                      return `${label}: ${formatCurrency(value * 1e6, displayCurrency)} (${percentage}%)`;
                                     },
                                   },
                                 },
@@ -1160,7 +1165,7 @@ export default function SummaryPanel({
                           />
                           <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                             <span className="text-3xl font-bold text-white">
-                              {formatCurrency(damageDoughnutData.total * 1e6)}
+                              {formatCurrency(damageDoughnutData.total * 1e6, displayCurrency)}
                             </span>
                             <span className="text-xs text-slate-400 mt-1">Total Damage</span>
                           </div>
@@ -1189,7 +1194,7 @@ export default function SummaryPanel({
                                   </div>
                                   <div className="flex items-baseline gap-1.5">
                                     <span className="text-slate-300 font-semibold">
-                                      {formatCurrency(value * 1e6)}
+                                      {formatCurrency(value * 1e6, displayCurrency)}
                                     </span>
                                     <span className="text-slate-400 text-[10px]">•</span>
                                     <span className="text-cyan-400 font-bold">{percentage}%</span>
@@ -1495,13 +1500,17 @@ export default function SummaryPanel({
                               <p className="text-2xl font-bold text-green-400 mt-1 tabular-nums">
                                 {nationalSummary[0]?.Crop_Loss == null
                                   ? '—'
-                                  : formatSummaryCurrency(nationalSummary[0].Crop_Loss)}
+                                  : formatSummaryCurrency(
+                                      nationalSummary[0].Crop_Loss,
+                                      displayCurrency
+                                    )}
                               </p>
                               {knownNumber(nationalSummary[0]?.Total_Crop_Value) !== null && (
                                 <p className="text-xs text-slate-400 mt-1">
                                   of{' '}
                                   {formatSummaryCurrency(
-                                    knownNumber(nationalSummary[0]?.Total_Crop_Value)
+                                    knownNumber(nationalSummary[0]?.Total_Crop_Value),
+                                    displayCurrency
                                   )}{' '}
                                   value
                                   <span className="text-green-400 font-semibold ml-1">
@@ -1617,7 +1626,7 @@ export default function SummaryPanel({
                                     {district.name}
                                   </span>
                                   <span className="ml-auto text-red-400 font-bold text-sm whitespace-nowrap">
-                                    {formatCurrency(district.totalEconomicDamage)}
+                                    {formatCurrency(district.totalEconomicDamage, displayCurrency)}
                                   </span>
                                 </div>
                                 <div className="mt-1 flex items-center justify-between text-xs">
@@ -1653,7 +1662,7 @@ export default function SummaryPanel({
                                   : `Top ${top5Districts.length} total`}
                               </span>
                               <span className="text-white font-bold">
-                                {formatCurrency(top5Total)}
+                                {formatCurrency(top5Total, displayCurrency)}
                               </span>
                             </div>
                             <div className="mt-1 flex items-center justify-between text-xs text-slate-400">
@@ -1756,12 +1765,12 @@ export default function SummaryPanel({
                           ticks: {
                             font: { size: 9 },
                             callback: function (value) {
-                              return '$' + value + 'M';
+                              return moneyPrefix(displayCurrency) + value + 'M';
                             },
                           },
                           title: {
                             display: true,
-                            text: 'Economic Damage (USD)',
+                            text: `Economic Damage (${displayCurrency.code})`,
                             font: { size: 10 },
                             color: UI_COLORS.textTertiary,
                           },
@@ -2029,7 +2038,13 @@ export default function SummaryPanel({
               );
 
               const lossRangeData = {
-                labels: ['$1-100', '$100-1K', '$1K-10K', '$10K-100K', '$100K+'],
+                labels: [
+                  `${formatCurrency(1, displayCurrency)}-${formatCurrency(100, displayCurrency)}`,
+                  `${formatCurrency(100, displayCurrency)}-${formatCurrency(1000, displayCurrency)}`,
+                  `${formatCurrency(1000, displayCurrency)}-${formatCurrency(10000, displayCurrency)}`,
+                  `${formatCurrency(10000, displayCurrency)}-${formatCurrency(100000, displayCurrency)}`,
+                  `${formatCurrency(100000, displayCurrency)}+`,
+                ],
                 datasets: [
                   {
                     label: 'Buildings',
@@ -2222,7 +2237,7 @@ export default function SummaryPanel({
                       <div className="flex items-center justify-between mb-2">
                         <span className="text-xs text-slate-400">Total Asset Value</span>
                         <span className="text-sm font-bold text-slate-200">
-                          {formatCurrency(totalValue)}
+                          {formatCurrency(totalValue, displayCurrency)}
                         </span>
                       </div>
                       <div className="w-full bg-slate-700 rounded-full h-2">
@@ -2237,7 +2252,7 @@ export default function SummaryPanel({
                       <div className="flex items-center justify-between mb-2">
                         <span className="text-xs text-amber-400">Exposed Value</span>
                         <span className="text-sm font-bold text-amber-300">
-                          {formatCurrency(exposedValue)}
+                          {formatCurrency(exposedValue, displayCurrency)}
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
@@ -2255,7 +2270,7 @@ export default function SummaryPanel({
                       <div className="flex items-center justify-between mb-2">
                         <span className="text-xs text-red-400">Total Loss</span>
                         <span className="text-sm font-bold text-red-300">
-                          {formatCurrency(totalLoss)}
+                          {formatCurrency(totalLoss, displayCurrency)}
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-xs text-slate-400 mb-2">

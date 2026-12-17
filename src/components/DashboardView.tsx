@@ -1,5 +1,7 @@
 'use client';
 
+import { prependBasePath } from '@/utils/basePath';
+import ExchangeRateDialog from '@/components/ExchangeRateDialog';
 import { addKnownPopulation } from '@/utils/filterUtils';
 import type { AdvisoryReleases } from '@/utils/advisoryReleases';
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
@@ -23,6 +25,7 @@ import {
   Scale,
   SlidersHorizontal,
   ClipboardList,
+  Clock,
 } from 'lucide-react';
 import maplibregl from 'maplibre-gl';
 import ActiveFilters from '@/components/ActiveFilters';
@@ -40,6 +43,10 @@ import { resolveHazard } from '@/data/vanuatuHazards';
 import ToolsMenu from '@/components/ToolsMenu';
 import { advisoryAge, FORECAST_SIGNAL } from '@/utils/forecastBriefing';
 import { useForecastLayers } from '@/utils/useForecastLayers';
+import { useDisplayPrefsStore } from '@/stores/displayPrefsStore';
+import { formatCurrency } from '@/utils/formatters';
+import { exchangeRateNote, localCurrencyOf, useDisplayCurrency } from '@/utils/displayCurrency';
+import { timeZoneName } from '@/utils/trackTimeLabels';
 import { useResponsePriority } from '@/utils/useResponsePriority';
 import AnalysisModeSwitch, { type AnalysisMode } from '@/components/AnalysisModeSwitch';
 import EventPicker from '@/components/EventPicker';
@@ -261,6 +268,39 @@ export default function DashboardView({
   allowCountrySwitch = true,
   showLogout = true,
 }: DashboardViewProps) {
+  useEffect(() => {
+    useDisplayPrefsStore.getState().setCountry(countryCode);
+    const controller = new AbortController();
+    const currency = localCurrencyOf(countryCode);
+    void fetch(prependBasePath(`/api/exchange-rate?currency=${currency.code}`), {
+      signal: controller.signal,
+    })
+      .then(async response => {
+        if (!response.ok) return;
+        const rate = await response.json();
+        const state = useDisplayPrefsStore.getState();
+        if (!controller.signal.aborted && state.country === countryCode && !state.exchangeRate) {
+          state.setExchangeRate(rate);
+        }
+      })
+      .catch(() => {
+        // The dated configured rate remains available when the reference service cannot be reached.
+      });
+    return () => {
+      controller.abort();
+      useDisplayPrefsStore.getState().setCountry(null);
+    };
+  }, [countryCode]);
+  // Subscribing here re-renders the dashboard, and the panels under it, when the currency is switched
+  const [showExchangeRateDialog, setShowExchangeRateDialog] = useState(false);
+  const displayCurrency = useDisplayCurrency();
+  const displayCountry = useDisplayPrefsStore(state => state.country);
+  const localCurrency = localCurrencyOf(countryCode);
+  const currencyMode = useDisplayPrefsStore(state => state.currencyMode);
+  const setCurrencyMode = useDisplayPrefsStore(state => state.setCurrencyMode);
+  const timeZoneMode = useDisplayPrefsStore(state => state.timeZoneMode);
+  const setTimeZoneMode = useDisplayPrefsStore(state => state.setTimeZoneMode);
+
   // Next.js router for URL state management
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -2902,7 +2942,7 @@ export default function DashboardView({
       {
         id: 'headline-loss',
         label: 'Estimated loss',
-        value: estimatedLoss > 0 ? `$${Math.round(estimatedLoss).toLocaleString()}` : '$0',
+        value: formatCurrency(estimatedLoss > 0 ? estimatedLoss : 0, displayCurrency),
         subtitle: 'Modeled direct impact',
         icon: DollarSign,
         color: 'border-rose-500/40 text-slate-100',
@@ -2938,6 +2978,7 @@ export default function DashboardView({
     showBuildingsLayer,
     showRoadsLayer,
     currentAggregationLabel,
+    displayCurrency,
   ]);
 
   // Load real data function
@@ -3453,8 +3494,15 @@ export default function DashboardView({
   const hazardZoomBlocked =
     (windLayerOn || inundationLayerOn) && mapZoom !== null && mapZoom < hazardMinZoom;
 
+  if (displayCountry !== countryCode) {
+    return <div role="status">Loading country settings…</div>;
+  }
+
   return (
     <div className="flex flex-col h-screen bg-transparent overflow-hidden">
+      {showExchangeRateDialog && (
+        <ExchangeRateDialog key={countryCode} onClose={() => setShowExchangeRateDialog(false)} />
+      )}
       {/* Header */}
       {/* For keyboard and screen-reader users: jump past the header to the map and panels */}
       <a
@@ -3857,6 +3905,41 @@ export default function DashboardView({
                       icon: <MapPin className="h-4 w-4" />,
                       hidden: !allowCountrySwitch,
                       onSelect: () => setShowCountrySelector(true),
+                    },
+                    {
+                      id: 'currency',
+                      label:
+                        currencyMode === 'local'
+                          ? 'Show values in US$'
+                          : `Show values in ${localCurrency.code}`,
+                      hint:
+                        currencyMode === 'local'
+                          ? `Now in ${displayCurrency.code}: ${exchangeRateNote(displayCurrency)}`
+                          : 'Now in US$, as the model reports them',
+                      icon: <DollarSign className="h-4 w-4" />,
+                      hidden: localCurrency.isUsd,
+                      onSelect: () => setCurrencyMode(currencyMode === 'local' ? 'usd' : 'local'),
+                    },
+                    {
+                      id: 'exchange-rate',
+                      label: 'Exchange rate…',
+                      hint: 'Latest, historical or manually entered rate',
+                      icon: <DollarSign className="h-4 w-4" />,
+                      hidden: displayCurrency.isUsd,
+                      onSelect: () => setShowExchangeRateDialog(true),
+                    },
+                    {
+                      id: 'time-zone',
+                      label:
+                        timeZoneMode === 'local'
+                          ? 'Show times in UTC'
+                          : `Show times in ${COUNTRIES[selectedCountry].name} time`,
+                      hint:
+                        timeZoneMode === 'local'
+                          ? `Now in ${COUNTRIES[selectedCountry].name} time (${timeZoneName('local', selectedCountry)})`
+                          : 'Now in UTC, as advisories are issued',
+                      icon: <Clock className="h-4 w-4" />,
+                      onSelect: () => setTimeZoneMode(timeZoneMode === 'local' ? 'utc' : 'local'),
                     },
                     {
                       id: 'tour',

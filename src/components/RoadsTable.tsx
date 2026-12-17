@@ -21,6 +21,7 @@ import {
   ROAD_FIELD_NOT_RECORDED,
 } from '@/hooks/useAssetTableData';
 import { formatCurrency, formatNumber } from '@/utils/formatters';
+import { useDisplayCurrency } from '@/utils/displayCurrency';
 
 interface RoadsTableProps {
   data: GeoJSON.FeatureCollection | null;
@@ -69,6 +70,7 @@ function SortIndicator({
 }
 
 export default function RoadsTable({ data, onZoom, maxHeight = '600px' }: RoadsTableProps) {
+  const displayCurrency = useDisplayCurrency();
   // Transform and classify roads using the default thresholds
   const baseRoads = useMemo(() => transformRoadData(data), [data]);
   const roads = useMemo(
@@ -204,7 +206,7 @@ export default function RoadsTable({ data, onZoom, maxHeight = '600px' }: RoadsT
                 className="text-left p-3 text-white/80 font-medium cursor-pointer hover:bg-white/5 transition-colors"
               >
                 <div className="flex items-center gap-1">
-                  Damage (USD)
+                  Damage ({displayCurrency.code})
                   <SortIndicator columnKey="loss" sortConfig={sortConfig} />
                 </div>
               </th>
@@ -252,7 +254,9 @@ export default function RoadsTable({ data, onZoom, maxHeight = '600px' }: RoadsT
                 <td className="p-3 text-white/90">
                   {road.name || <span className="text-white/60">Unnamed segment</span>}
                 </td>
-                <td className="p-3 text-white font-mono">{formatCurrency(road.loss)}</td>
+                <td className="p-3 text-white font-mono">
+                  {formatCurrency(road.loss, displayCurrency)}
+                </td>
                 <td className="p-3 text-white/80">{road.roadType}</td>
                 <td className="p-3 text-white/80">{road.surface}</td>
                 {hasRegions && <td className="p-3 text-white/80">{road.region}</td>}

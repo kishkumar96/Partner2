@@ -2,6 +2,7 @@
 
 import { knownNumber, knownTotal, pdfFigure, totalRowLabel } from '@/utils/lossFigures';
 import { useEffect, forwardRef } from 'react';
+import { currencyStatement, useDisplayCurrency } from '@/utils/displayCurrency';
 import { X, Download, RefreshCw } from 'lucide-react';
 import {
   PDF_TEMPLATE_CONFIG,
@@ -171,6 +172,7 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
     },
     ref
   ) => {
+    const displayCurrency = useDisplayCurrency();
     const useTemplate = Boolean(templatePage1Src);
     // A sector name can wrap to multiple lines. Keep this deliberately
     // conservative so that every row, the source note and the artwork below
@@ -752,7 +754,7 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
                         >
                           Est. Building
                           <br />
-                          Loss (USD)
+                          Loss ({displayCurrency.code})
                         </th>
                         <th
                           style={{
@@ -766,8 +768,7 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
                           }}
                         >
                           Est. Total Loss
-                          <br />
-                          (USD)
+                          <br />({displayCurrency.code})
                         </th>
                       </tr>
                     </thead>
@@ -919,7 +920,7 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
                       color: PDF_TEXT_PRIMARY,
                     }}
                   >
-                    {PDF_TEMPLATE_CONFIG.labels.dataSourceNote}
+                    {PDF_TEMPLATE_CONFIG.labels.dataSourceNote} {currencyStatement(displayCurrency)}
                     {sourceNote && <br />}
                     {sourceNote}
                   </p>

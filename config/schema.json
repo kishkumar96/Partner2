@@ -105,8 +105,56 @@
         "nationalLabel"
       ],
       "additionalProperties": false
+    },
+    "timeZone": {
+      "type": "string",
+      "pattern": "^[A-Za-z]+\\/[A-Za-z_]+$"
+    },
+    "currency": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4
+        },
+        "perUsd": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "rateDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "rateSource": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        }
+      },
+      "required": ["code", "name", "symbol", "perUsd", "rateDate", "rateSource"],
+      "additionalProperties": false
     }
   },
-  "required": ["code", "slug", "name", "fullName", "viewport", "partnerApi", "terminology"],
+  "required": [
+    "code",
+    "slug",
+    "name",
+    "fullName",
+    "viewport",
+    "partnerApi",
+    "terminology",
+    "timeZone",
+    "currency"
+  ],
   "additionalProperties": false
 }

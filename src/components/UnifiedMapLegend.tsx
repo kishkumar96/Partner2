@@ -8,6 +8,7 @@ import {
   LegendSettings,
 } from '@/data/realThreddsLayers';
 import { formatCurrency } from '@/utils/formatters';
+import { useDisplayCurrency } from '@/utils/displayCurrency';
 import { WIND_SEQUENTIAL_COLORS, getLossSequentialColors } from '@/utils/colorSystem';
 import { RealWMSLayer } from '@/data/realThreddsLayers';
 import ZarrDepthLegend from '@/components/ZarrDepthLegend';
@@ -166,6 +167,9 @@ export default function UnifiedMapLegend({
   legendSettings,
 }: UnifiedMapLegendProps) {
   const [isExpanded, setIsExpanded] = useState(false);
+  // Thresholds are US$; formatCurrency shows them in the display currency, so the memos depend on it
+  const displayCurrency = useDisplayCurrency();
+  const unit = displayCurrency.code;
   const hasActiveWmsLayers = activeWmsLayers.length > 0;
   // scenarios drawn from the Zarr store have an exact scale of their own; the rest are THREDDS layers
   const zarrLayers = activeWmsLayers.filter(layer => layer.zarrScenario);
@@ -192,21 +196,23 @@ export default function UnifiedMapLegend({
         maxValue: nextItem ? nextItem.threshold : Infinity,
       };
     });
-  }, [mode, countryCode, legendSettings]);
+  }, [mode, countryCode, legendSettings, displayCurrency]);
 
   const config = useMemo(() => {
     if (mode === 'loss') {
       return {
-        title: hasActiveWmsLayers ? 'Regional Economic Damage (USD)' : 'Economic Damage (USD)',
+        title: hasActiveWmsLayers
+          ? `Regional Economic Damage (${unit})`
+          : `Economic Damage (${unit})`,
         subtitle: hasActiveWmsLayers
           ? 'Regional damage overlay; historical hazard rasters are listed separately below'
-          : 'Direct physical damage costs (USD)',
+          : `Direct physical damage costs (${unit})`,
         icon: DollarSign,
         iconColor: 'text-green-600 dark:text-green-400',
-        units: 'USD',
+        units: unit,
         footer: hasActiveWmsLayers
-          ? 'Regional damage overlay in USD. Historical hazard rasters below use separate metadata, units, and palettes.'
-          : 'Direct physical damage costs in USD',
+          ? `Regional damage overlay in ${unit}. Historical hazard rasters below use separate metadata, units, and palettes.`
+          : `Direct physical damage costs in ${unit}`,
         rangeLabel: 'Regional range',
       };
     } else {
@@ -224,7 +230,7 @@ export default function UnifiedMapLegend({
         rangeLabel: 'Regional range',
       };
     }
-  }, [mode, hasActiveWmsLayers]);
+  }, [mode, hasActiveWmsLayers, unit]);
 
   const buildingLegendClasses = useMemo(() => {
     if (!showBuildings) return [];
@@ -237,14 +243,34 @@ export default function UnifiedMapLegend({
       return [...legendSettings.buildings.map(mapLegendThresholdItem), unavailable];
     }
     return [
-      { label: '< $10K', range: undefined, color: BUILDING_DAMAGE_COLORS.minimal },
-      { label: '$10K - $50K', range: undefined, color: BUILDING_DAMAGE_COLORS.moderate },
-      { label: '$50K - $100K', range: undefined, color: BUILDING_DAMAGE_COLORS.substantial },
-      { label: '$100K - $500K', range: undefined, color: BUILDING_DAMAGE_COLORS.severe },
-      { label: '> $500K', range: undefined, color: BUILDING_DAMAGE_COLORS.catastrophic },
+      {
+        label: `< ${formatCurrency(10000, displayCurrency)}`,
+        range: undefined,
+        color: BUILDING_DAMAGE_COLORS.minimal,
+      },
+      {
+        label: `${formatCurrency(10000, displayCurrency)} - ${formatCurrency(50000, displayCurrency)}`,
+        range: undefined,
+        color: BUILDING_DAMAGE_COLORS.moderate,
+      },
+      {
+        label: `${formatCurrency(50000, displayCurrency)} - ${formatCurrency(100000, displayCurrency)}`,
+        range: undefined,
+        color: BUILDING_DAMAGE_COLORS.substantial,
+      },
+      {
+        label: `${formatCurrency(100000, displayCurrency)} - ${formatCurrency(500000, displayCurrency)}`,
+        range: undefined,
+        color: BUILDING_DAMAGE_COLORS.severe,
+      },
+      {
+        label: `> ${formatCurrency(500000, displayCurrency)}`,
+        range: undefined,
+        color: BUILDING_DAMAGE_COLORS.catastrophic,
+      },
       unavailable,
     ];
-  }, [showBuildings, legendSettings]);
+  }, [showBuildings, legendSettings, displayCurrency]);
 
   const roadLegendClasses = useMemo(() => {
     if (!showRoads) return [];
@@ -266,13 +292,33 @@ export default function UnifiedMapLegend({
       ];
     }
     return [
-      { label: '< $1K', range: undefined, color: ROAD_DAMAGE_COLORS.light, width: '4px' },
-      { label: '$1K - $2K', range: undefined, color: ROAD_DAMAGE_COLORS.moderate, width: '5.5px' },
-      { label: '$2K - $3K', range: undefined, color: ROAD_DAMAGE_COLORS.heavy, width: '7px' },
-      { label: '> $3K', range: undefined, color: ROAD_DAMAGE_COLORS.severe, width: '8.5px' },
+      {
+        label: `< ${formatCurrency(1000, displayCurrency)}`,
+        range: undefined,
+        color: ROAD_DAMAGE_COLORS.light,
+        width: '4px',
+      },
+      {
+        label: `${formatCurrency(1000, displayCurrency)} - ${formatCurrency(2000, displayCurrency)}`,
+        range: undefined,
+        color: ROAD_DAMAGE_COLORS.moderate,
+        width: '5.5px',
+      },
+      {
+        label: `${formatCurrency(2000, displayCurrency)} - ${formatCurrency(3000, displayCurrency)}`,
+        range: undefined,
+        color: ROAD_DAMAGE_COLORS.heavy,
+        width: '7px',
+      },
+      {
+        label: `> ${formatCurrency(3000, displayCurrency)}`,
+        range: undefined,
+        color: ROAD_DAMAGE_COLORS.severe,
+        width: '8.5px',
+      },
       { label: 'Loss unavailable', range: undefined, color: UNAVAILABLE_LOSS_COLOR, width: '4px' },
     ];
-  }, [showRoads, legendSettings]);
+  }, [showRoads, legendSettings, displayCurrency]);
 
   const cycloneSwathLegendClasses = useMemo(() => {
     if (!showCyclone) return [];
@@ -356,7 +402,7 @@ export default function UnifiedMapLegend({
             )}
             {!isExpanded && (
               <span className="text-[11px] font-semibold text-slate-200">
-                {mode === 'loss' ? 'Damage (US$)' : 'Wind (km/h)'}
+                {mode === 'loss' ? `Damage (${unit})` : 'Wind (km/h)'}
               </span>
             )}
           </div>
@@ -434,11 +480,11 @@ export default function UnifiedMapLegend({
                 <p className="text-xs text-slate-400 font-mono mt-1">
                   <span className="font-sans mr-1">{config.rangeLabel}:</span>
                   {mode === 'loss'
-                    ? formatCurrency(dataRange.min)
+                    ? formatCurrency(dataRange.min, displayCurrency)
                     : `${Math.round(dataRange.min)} km/h`}
                   {' → '}
                   {mode === 'loss'
-                    ? formatCurrency(dataRange.max)
+                    ? formatCurrency(dataRange.max, displayCurrency)
                     : `${Math.round(dataRange.max)} km/h`}
                 </p>
               )}

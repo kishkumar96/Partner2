@@ -6,6 +6,8 @@
  * something (the model version, the valuation year), the report says so instead of guessing.
  */
 import { readLoss } from '@/utils/lossValue';
+import { activeCurrency, exchangeRateNote } from '@/utils/displayCurrency';
+import { formatCurrency } from '@/utils/formatters';
 import { classifiedShare, isUnclassifiedSector } from '@/utils/sectorLoss';
 
 /** Said wherever the source data does not give a value */
@@ -160,7 +162,9 @@ export function assessmentMapKey(mapStyle: 'loss' | 'wind' | undefined): string[
   const shading =
     mapStyle === 'wind'
       ? 'Area shading: the strongest modelled wind in each area, from pale grey (below tropical-storm strength) through blue, yellow and peach to red and purple (strongest).'
-      : 'Area shading: the modelled economic damage in each area, from green (smallest) through yellow and peach to red (largest). A barely tinted area has a recorded loss of US$0; a grey area has no loss figure.';
+      : 'Area shading: the modelled economic damage in each area, from green (smallest) through yellow and peach to red (largest). A barely tinted area has a recorded loss of ' +
+        formatCurrency(0) +
+        '; a grey area has no loss figure.';
   return [
     shading,
     'Other symbols, where shown: rings mark the hardest-hit areas; a purple line with dots is the cyclone track; clusters and points are modelled damaged buildings; coloured lines are modelled damaged roads.',
@@ -181,6 +185,14 @@ export interface AssessmentMeta {
   generated: string;
 }
 
+/** "US dollars", or the local currency with the rate it was converted at */
+function currencyRowValue(): string {
+  const currency = activeCurrency();
+  return currency.isUsd
+    ? 'US dollars'
+    : `${currency.name} (${currency.code}), converted from US dollars: ${exchangeRateNote(currency)}`;
+}
+
 /** The method box: each line says the value, or that the source data does not state it */
 export function assessmentMethodRows(
   meta: AssessmentMeta
@@ -198,7 +210,7 @@ export function assessmentMethodRows(
     { label: 'Model run date', value: given(meta.modelRunDate) },
     { label: 'Model and version', value: given(meta.modelVersion) },
     { label: 'Valuation year', value: given(meta.valuationYear) },
-    { label: 'Currency', value: 'US dollars' },
+    { label: 'Currency', value: currencyRowValue() },
     { label: 'Coverage', value: coverage },
     { label: 'Report generated', value: meta.generated },
   ];
