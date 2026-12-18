@@ -6,6 +6,8 @@ import type { CountryCode } from '@/config/registry';
 export type CurrencyMode = 'local' | 'usd';
 /** Times in the country's civil time, or in the UTC the advisories are issued in */
 export type TimeZoneMode = 'utc' | 'local';
+/** Money in the prices of the year the figures were made, or adjusted to the latest year of the price index */
+export type PriceMode = 'original' | 'latest';
 
 interface DisplayPrefsState {
   /** The country page being shown; null outside one (tests, the landing page): US dollars and UTC */
@@ -18,6 +20,11 @@ interface DisplayPrefsState {
   setCountry: (country: CountryCode | null) => void;
   setCurrencyMode: (mode: CurrencyMode) => void;
   setTimeZoneMode: (mode: TimeZoneMode) => void;
+  priceMode: PriceMode;
+  /** The year whose prices the figures on screen are in (a past event's year); null when unknown (TC09) */
+  priceYear: number | null;
+  setPriceMode: (mode: PriceMode) => void;
+  setPriceYear: (year: number | null) => void;
 }
 
 /**
@@ -38,8 +45,19 @@ export const useDisplayPrefsStore = create<DisplayPrefsState>(set => ({
     set(state =>
       state.country === country
         ? state
-        : { country, currencyMode: 'local', timeZoneMode: 'local', exchangeRate: null }
+        : {
+            country,
+            currencyMode: 'local',
+            timeZoneMode: 'local',
+            exchangeRate: null,
+            priceMode: 'original',
+            priceYear: null,
+          }
     ),
   setCurrencyMode: currencyMode => set({ currencyMode }),
   setTimeZoneMode: timeZoneMode => set({ timeZoneMode }),
+  priceMode: 'original',
+  priceYear: null,
+  setPriceMode: priceMode => set({ priceMode }),
+  setPriceYear: priceYear => set({ priceYear }),
 }));

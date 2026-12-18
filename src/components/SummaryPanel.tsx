@@ -64,7 +64,12 @@ import {
 } from '@/types';
 import { CountryCode, COUNTRIES } from '@/types/thredds';
 import { formatCurrency, formatNumber } from '@/utils/formatters';
-import { moneyPrefix, useDisplayCurrency } from '@/utils/displayCurrency';
+import {
+  moneyPrefix,
+  pricesLabel,
+  toDisplayAmount,
+  useDisplayCurrency,
+} from '@/utils/displayCurrency';
 import {
   csvTotalsOf,
   formatPercent,
@@ -547,7 +552,9 @@ export default function SummaryPanel({
       datasets: [
         {
           label: `Economic Loss (Millions ${displayCurrency.code})`,
-          data: sortedSectors.map(s => ((s.Total_Loss || 0) * displayCurrency.perUsd) / 1000000),
+          data: sortedSectors.map(
+            s => toDisplayAmount(s.Total_Loss || 0, displayCurrency) / 1000000
+          ),
           backgroundColor: sortedSectors.map(s => sectorColors[s.Sector] || UI_COLORS.textMuted),
           borderRadius: 6,
         },
@@ -665,7 +672,7 @@ export default function SummaryPanel({
         {
           label: `Economic Loss (Millions ${displayCurrency.code})`,
           data: sortedRegions.map(
-            (r: RegionalSummary) => ((r.Total_Loss || 0) * displayCurrency.perUsd) / 1000000
+            (r: RegionalSummary) => toDisplayAmount(r.Total_Loss || 0, displayCurrency) / 1000000
           ),
           backgroundColor: [
             SECTOR_COLORS.residential,
@@ -930,9 +937,13 @@ export default function SummaryPanel({
 
             {/* Hero Metrics */}
             <div className="space-y-3">
-              {/* Total Economic Damage */}
+              {/* Total Economic Damage, with the year whose prices it is in (TC09) */}
               <HeroMetric
-                label="Estimated Direct Economic Damage"
+                label={`Estimated Direct Economic Damage${
+                  !scenarioTotals && pricesLabel(displayCurrency)
+                    ? ` (${pricesLabel(displayCurrency)})`
+                    : ''
+                }`}
                 value={formatSummaryCurrency(
                   scenarioTotals
                     ? scenarioTotals.totalLoss

@@ -1,5 +1,10 @@
 import { getHazardColor as getThemeHazardColor } from '@/theme/colors';
-import { activeCurrency, moneyPrefix, type DisplayCurrency } from '@/utils/displayCurrency';
+import {
+  activeCurrency,
+  moneyPrefix,
+  toDisplayAmount,
+  type DisplayCurrency,
+} from '@/utils/displayCurrency';
 
 interface Magnitude {
   at: number;
@@ -46,7 +51,7 @@ export function formatCurrency(
     return '—';
   }
   const prefix = moneyPrefix(currency, '$');
-  const amount = value * currency.perUsd;
+  const amount = toDisplayAmount(value, currency);
   const compact = compactMagnitude(amount, CURRENCY_TIERS);
   if (compact !== null) return `${prefix}${compact}`;
   // For whole numbers, don't show decimal places
@@ -152,7 +157,7 @@ export function formatMillionsUsd(
   if (valueInMillions <= 0) {
     return `${prefix}0M`;
   }
-  const millions = valueInMillions * currency.perUsd;
+  const millions = toDisplayAmount(valueInMillions, currency);
   if (millions < 0.05) return `<${prefix}0.1M`;
   if (!currency.isUsd && millions >= 1000) return `${prefix}${(millions / 1000).toFixed(2)}B`;
   return `${prefix}${millions.toFixed(1)}M`;

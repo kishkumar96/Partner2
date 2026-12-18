@@ -29,7 +29,7 @@ import {
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { createPortal } from 'react-dom';
 import { menuPlacement } from '@/utils/menuPlacement';
-import { currencyStatement, useDisplayCurrency } from '@/utils/displayCurrency';
+import { currencyStatement, toDisplayAmount, useDisplayCurrency } from '@/utils/displayCurrency';
 import { ChevronDown, Download, FileDown, FileSpreadsheet, Loader2 } from 'lucide-react';
 import type { ForecastExposure } from '@/utils/forecastExposure';
 import { forecastCsvRows, type ForecastExportMeta } from '@/utils/forecastBriefing';
@@ -325,9 +325,10 @@ export default function ExportButtons({
   const formatInteger = (value: number) => integerFormatter.format(value);
 
   const formatCompactUsd = (value: number) =>
-    compactCurrencyFormatter.format(value * displayCurrency.perUsd);
+    compactCurrencyFormatter.format(toDisplayAmount(value, displayCurrency));
 
-  const formatUsd = (value: number) => fullCurrencyFormatter.format(value * displayCurrency.perUsd);
+  const formatUsd = (value: number) =>
+    fullCurrencyFormatter.format(toDisplayAmount(value, displayCurrency));
 
   const sanitizeFilenamePart = (value: string) =>
     value

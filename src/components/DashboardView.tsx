@@ -45,7 +45,14 @@ import { advisoryAge, FORECAST_SIGNAL } from '@/utils/forecastBriefing';
 import { useForecastLayers } from '@/utils/useForecastLayers';
 import { useDisplayPrefsStore } from '@/stores/displayPrefsStore';
 import { formatCurrency } from '@/utils/formatters';
-import { exchangeRateNote, localCurrencyOf, useDisplayCurrency } from '@/utils/displayCurrency';
+import {
+  canAdjustPrices,
+  exchangeRateNote,
+  localCurrencyOf,
+  priceIndexOf,
+  priceStatement,
+  useDisplayCurrency,
+} from '@/utils/displayCurrency';
 import { timeZoneName } from '@/utils/trackTimeLabels';
 import { useResponsePriority } from '@/utils/useResponsePriority';
 import AnalysisModeSwitch, { type AnalysisMode } from '@/components/AnalysisModeSwitch';
@@ -301,6 +308,10 @@ export default function DashboardView({
   const setCurrencyMode = useDisplayPrefsStore(state => state.setCurrencyMode);
   const timeZoneMode = useDisplayPrefsStore(state => state.timeZoneMode);
   const setTimeZoneMode = useDisplayPrefsStore(state => state.setTimeZoneMode);
+  const priceMode = useDisplayPrefsStore(state => state.priceMode);
+  const setPriceMode = useDisplayPrefsStore(state => state.setPriceMode);
+  const priceYear = useDisplayPrefsStore(state => state.priceYear);
+  const priceIndex = priceIndexOf(countryCode);
 
   // Next.js router for URL state management
   const searchParams = useSearchParams();
@@ -2448,6 +2459,16 @@ export default function DashboardView({
   // A background read for another country is no use once the country changes
   useEffect(() => () => prefetchAbortRef.current?.abort('Country changed'), [selectedCountry]);
 
+  // The year whose prices a past event's money is in, so it can be shown in a later year's prices (TC09).
+  // A forecast's building values are today's, and a planning scenario has no event year: neither is adjusted.
+  const eventPriceYear =
+    (analysisMode === 'assessment' || analysisMode === 'history') && activeEventRecord?.date
+      ? Number(activeEventRecord.date.slice(0, 4)) || null
+      : null;
+  useEffect(() => {
+    useDisplayPrefsStore.getState().setPriceYear(eventPriceYear);
+  }, [eventPriceYear]);
+
   // The header's event picker: forecast storms with their advisories, then observed events
   const stormGroups = useMemo(() => groupForecastRuns(forecastRuns, now), [forecastRuns, now]);
   const observedEventOptions = useMemo(
@@ -3967,6 +3988,19 @@ export default function DashboardView({
                       icon: <DollarSign className="h-4 w-4" />,
                       hidden: localCurrency.isUsd,
                       onSelect: () => setCurrencyMode(currencyMode === 'local' ? 'usd' : 'local'),
+                    },
+                    {
+                      id: 'prices',
+                      label:
+                        priceMode === 'original'
+                          ? `Show values in ${priceIndex?.latestYear} prices`
+                          : `Show values in ${priceYear} prices (as modelled)`,
+                      hint: priceStatement(displayCurrency),
+                      icon: <DollarSign className="h-4 w-4" />,
+                      // Only a past event in the country's own currency, with a price index for its year
+                      hidden: displayCurrency.isUsd || !canAdjustPrices(countryCode, priceYear),
+                      onSelect: () =>
+                        setPriceMode(priceMode === 'original' ? 'latest' : 'original'),
                     },
                     {
                       id: 'exchange-rate',

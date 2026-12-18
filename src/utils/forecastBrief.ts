@@ -2,7 +2,7 @@ import { advisoryAge } from './forecastBriefing';
 import { windBandShortLabel } from './windScale';
 import { COUNTRY_TIME_ZONES, timeZoneName } from './trackTimeLabels';
 import type { CountryCode } from '@/types/thredds';
-import { activeCurrency, currencyStatement, moneyPrefix } from './displayCurrency';
+import { activeCurrency, currencyStatement, moneyPrefix, toDisplayAmount } from './displayCurrency';
 import { reportGuide, type ReportGuide } from './reportGuide';
 import { mapWidthNote } from './mapScale';
 import { getReportContact } from '@/config/registry';
@@ -105,7 +105,7 @@ const measure = (n: number | null | undefined) => (n === null || n === undefined
 function compactUsd(usd: number): string {
   const currency = activeCurrency();
   const prefix = moneyPrefix(currency, 'US$');
-  const n = usd * currency.perUsd;
+  const n = toDisplayAmount(usd, currency);
   if (n >= 1e9) return `${prefix}${(n / 1e9).toFixed(2)}B`;
   if (n >= 1e6) return `${prefix}${(n / 1e6).toFixed(1)}M`;
   if (n >= 1e3) return `${prefix}${(n / 1e3).toFixed(0)}K`;

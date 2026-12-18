@@ -33,5 +33,28 @@
     "perUsd": 2.4823,
     "rateDate": "2026-12-17",
     "rateSource": "Frankfurter reference rate (combined providers; configured fallback)"
+  },
+  "priceIndex": {
+    "name": "Consumer price index (2010 = 100)",
+    "source": "World Bank, World Development Indicators FP.CPI.TOTL",
+    "retrieved": "2026-12-18",
+    "values": {
+      "2010": 100,
+      "2011": 106.27,
+      "2012": 107.49,
+      "2013": 108.32,
+      "2014": 111.04,
+      "2015": 109.87,
+      "2016": 112.71,
+      "2017": 121.18,
+      "2018": 127.28,
+      "2019": 128.78,
+      "2020": 128.33,
+      "2021": 135.57,
+      "2022": 150.44,
+      "2023": 159.99,
+      "2024": 165.08,
+      "2025": 174.32
+    }
   }
 }
