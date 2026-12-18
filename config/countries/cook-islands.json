@@ -17,11 +17,12 @@
     ]
   },
   "terminology": {
-    "focusAreaSingular": "Region",
-    "focusAreaPlural": "Regions",
-    "broaderAreaSingular": "Region",
-    "broaderAreaPlural": "Regions",
-    "nationalLabel": "National"
+    "focusAreaSingular": "Island",
+    "focusAreaPlural": "Islands",
+    "broaderAreaSingular": "Island",
+    "broaderAreaPlural": "Islands",
+    "nationalLabel": "National",
+    "status": "proposed"
   },
   "timeZone": "Pacific/Rarotonga",
   "currency": {

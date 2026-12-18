@@ -140,7 +140,7 @@ describe('AdvisoryStatusBanner', () => {
     };
     const { unmount } = render(<AdvisoryStatusBanner variant="pill" status={quiet} />);
     expect(screen.getByTestId('advisory-banner')).toHaveTextContent(
-      'No active cyclone · last advisory 5 days ago · priorities unverified'
+      'No active cyclone · last advisory 5 days ago · priorities may be out of date'
     );
     expect(screen.getByTestId('advisory-banner')).toHaveAttribute('data-state', 'no-active');
     expect(screen.getByTestId('advisory-banner').getAttribute('title')).toMatch(
@@ -155,7 +155,7 @@ describe('AdvisoryStatusBanner', () => {
       />
     );
     expect(screen.getByTestId('advisory-banner')).toHaveTextContent(
-      'No newer advisory · issued 1 day ago · priorities unverified'
+      'No newer advisory · issued 1 day ago · priorities may be out of date'
     );
     unmount2();
 

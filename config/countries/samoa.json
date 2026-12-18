@@ -22,7 +22,8 @@
     "focusAreaPlural": "Districts",
     "broaderAreaSingular": "District",
     "broaderAreaPlural": "Districts",
-    "nationalLabel": "National"
+    "nationalLabel": "National",
+    "status": "proposed"
   },
   "timeZone": "Pacific/Apia",
   "currency": {

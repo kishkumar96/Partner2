@@ -55,8 +55,10 @@ export default function MethodologyPage() {
             </li>
             <li>
               Each advisory is a separate run. The issue time shown is the advisory&apos;s; an older
-              advisory is marked as such, and priorities are shown as unverified when its age is
-              unknown or past the limit.
+              advisory is marked as such, and priorities are marked advisory is marked as such, and
+              priorities are shown as unverified when its age isquot;may be out of dateadvisory is
+              marked as such, and priorities are shown as unverified when its age isquot; when its
+              age is unknown or past the limit.
             </li>
             <li>
               An area is labelled by the strongest wind reaching any part of it where its sub-areas

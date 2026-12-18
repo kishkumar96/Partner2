@@ -1511,7 +1511,7 @@ export default function DashboardView({
                 forecastWindowLine(exportFacts.windowUtc),
                 ...(exportFacts.advisoryId ? [`Advisory run: ${exportFacts.advisoryId}`] : []),
                 ...(exportFacts.prioritiesUnverifiedAt(exportedAt.getTime())
-                  ? ['Response priorities: unverified for this advisory age']
+                  ? ['Response priorities: may be out of date for this advisory age']
                   : []),
               ],
             }
@@ -2050,7 +2050,7 @@ export default function DashboardView({
               'Export the tables as CSV for planning',
             ]
           : [
-              'Regional Impacts: District-level summaries with sortable columns',
+              `Regional Impacts: ${COUNTRY_CONFIGS[selectedCountry].ui.broaderAreaSingular}-level summaries with sortable columns`,
               'Buildings & Roads: Asset-level damage with coordinates',
               'Analytics: Comparison charts across regions and sectors',
             ],
@@ -2122,7 +2122,7 @@ export default function DashboardView({
     });
 
     return baseSteps;
-  }, [cycloneForecast, damagedBuildings, damagedRoads, analysisMode]);
+  }, [cycloneForecast, damagedBuildings, damagedRoads, analysisMode, selectedCountry]);
 
   useEffect(() => {
     if (!isTourOpen) return;

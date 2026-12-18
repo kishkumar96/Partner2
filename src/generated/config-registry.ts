@@ -5,7 +5,7 @@
 export const CONFIG_RELEASE = {
   configVersion: '1.0.0',
   schemaVersion: 1,
-  contentSha256: '1bb1ff705f8f0b4992c604414b72d105ce9d7f1cbdfcc36d5fb0b771d06beb34',
+  contentSha256: 'bdf41e278c766103ebbe0fd5c4f114d28259257207de4a652b244c3dd618cab0',
 } as const;
 
 export const DEFAULT_COUNTRY_CODE = 'VU' as const;
@@ -24,11 +24,12 @@ export const COUNTRY_DEFINITIONS = [
       aliases: ['vanuatu', 'republic of vanuatu'],
     },
     terminology: {
-      focusAreaSingular: 'District',
-      focusAreaPlural: 'Districts',
+      focusAreaSingular: 'Area council',
+      focusAreaPlural: 'Area councils',
       broaderAreaSingular: 'Province',
       broaderAreaPlural: 'Provinces',
       nationalLabel: 'National',
+      status: 'proposed',
     },
     timeZone: 'Pacific/Efate',
     currency: {
@@ -58,6 +59,7 @@ export const COUNTRY_DEFINITIONS = [
       broaderAreaSingular: 'District',
       broaderAreaPlural: 'Districts',
       nationalLabel: 'National',
+      status: 'proposed',
     },
     timeZone: 'Pacific/Apia',
     currency: {
@@ -82,11 +84,12 @@ export const COUNTRY_DEFINITIONS = [
       aliases: ['tonga', 'kingdom of tonga'],
     },
     terminology: {
-      focusAreaSingular: 'District',
-      focusAreaPlural: 'Districts',
-      broaderAreaSingular: 'District',
-      broaderAreaPlural: 'Districts',
+      focusAreaSingular: 'Division',
+      focusAreaPlural: 'Divisions',
+      broaderAreaSingular: 'Division',
+      broaderAreaPlural: 'Divisions',
       nationalLabel: 'National',
+      status: 'proposed',
     },
     timeZone: 'Pacific/Tongatapu',
     currency: {
@@ -111,11 +114,12 @@ export const COUNTRY_DEFINITIONS = [
       aliases: ['cook islands'],
     },
     terminology: {
-      focusAreaSingular: 'Region',
-      focusAreaPlural: 'Regions',
-      broaderAreaSingular: 'Region',
-      broaderAreaPlural: 'Regions',
+      focusAreaSingular: 'Island',
+      focusAreaPlural: 'Islands',
+      broaderAreaSingular: 'Island',
+      broaderAreaPlural: 'Islands',
       nationalLabel: 'National',
+      status: 'proposed',
     },
     timeZone: 'Pacific/Rarotonga',
     currency: {

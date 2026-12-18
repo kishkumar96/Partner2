@@ -33,7 +33,35 @@ export function getCountryAppName(countryCode: CountryCode): string {
 /** A country's labels for its areas, from config/countries/<country>.json */
 function uiFor(countryCode: CountryCode): CountryConfig['ui'] {
   const { appName, terminology } = getCountryPresentation(countryCode);
-  return { appName, ...terminology };
+  return {
+    appName,
+    focusAreaSingular: terminology.focusAreaSingular,
+    focusAreaPlural: terminology.focusAreaPlural,
+    broaderAreaSingular: terminology.broaderAreaSingular,
+    broaderAreaPlural: terminology.broaderAreaPlural,
+    nationalLabel: terminology.nationalLabel,
+  };
+}
+
+/** The country's own names for sectors or hazards (TC06): an id not in its terms keeps its standard name */
+export function renamed<T extends { id: string; name: string }>(
+  items: T[],
+  names: Record<string, string> | undefined
+): T[] {
+  if (!names) return items;
+  return items.map(item => (names[item.id] ? { ...item, name: names[item.id] } : item));
+}
+
+function withCountryTerms(code: CountryCode, config: CountryConfig): CountryConfig {
+  // Optional in the schema, so absent from the generated literal types of countries that set none
+  const terms: Record<string, unknown> = { ...getCountryPresentation(code).terminology };
+  const sectors = terms.sectors as Record<string, string> | undefined;
+  const hazards = terms.hazards as Record<string, string> | undefined;
+  return {
+    ...config,
+    sectors: renamed(config.sectors, sectors),
+    hazards: renamed(config.hazards, hazards),
+  };
 }
 
 const emptyConfig = (country: CountryCode): CountryConfig => ({
@@ -71,7 +99,10 @@ const COUNTRY_DATA: Partial<Record<CountryCode, Partial<CountryConfig>>> = {
 };
 
 export const COUNTRY_CONFIGS = Object.fromEntries(
-  listCountryCodes().map(code => [code, { ...emptyConfig(code), ...COUNTRY_DATA[code] }])
+  listCountryCodes().map(code => [
+    code,
+    withCountryTerms(code, { ...emptyConfig(code), ...COUNTRY_DATA[code] }),
+  ])
 ) as Record<CountryCode, CountryConfig>;
 
 export function getAggregationLabel(countryCode: CountryCode, level: AggregationLevel): string {

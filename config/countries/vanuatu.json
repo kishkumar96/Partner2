@@ -18,11 +18,12 @@
     ]
   },
   "terminology": {
-    "focusAreaSingular": "District",
-    "focusAreaPlural": "Districts",
+    "focusAreaSingular": "Area council",
+    "focusAreaPlural": "Area councils",
     "broaderAreaSingular": "Province",
     "broaderAreaPlural": "Provinces",
-    "nationalLabel": "National"
+    "nationalLabel": "National",
+    "status": "proposed"
   },
   "timeZone": "Pacific/Efate",
   "currency": {

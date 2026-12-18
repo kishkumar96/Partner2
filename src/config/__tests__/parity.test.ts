@@ -9,6 +9,23 @@ import { COUNTRY_CONFIGS } from '@/data/countryConfigs';
 import { vanuatuDistricts, vanuatuProvinces, vanuatuSectors } from '@/data/vanuatuHazards';
 import { listCountries } from '../registry';
 
+/** Deliberate changes since the migration: each country's own area terms (TC06, proposed until approved) */
+const TERMS_SINCE: Record<string, Record<string, string>> = {
+  VU: { focusAreaSingular: 'Area council', focusAreaPlural: 'Area councils' },
+  TO: {
+    focusAreaSingular: 'Division',
+    focusAreaPlural: 'Divisions',
+    broaderAreaSingular: 'Division',
+    broaderAreaPlural: 'Divisions',
+  },
+  CK: {
+    focusAreaSingular: 'Island',
+    focusAreaPlural: 'Islands',
+    broaderAreaSingular: 'Island',
+    broaderAreaPlural: 'Islands',
+  },
+};
+
 describe('parity with the pre-migration code', () => {
   it('keeps the same countries in the same order', () => {
     expect(listCountries().map(c => c.code)).toEqual(fixture.order);
@@ -31,7 +48,10 @@ describe('parity with the pre-migration code', () => {
       expect(listCountries().find(c => c.code === code)?.partnerApi.aliases).toEqual(
         before.partnerApiAliases
       );
-      expect(COUNTRY_CONFIGS[code as keyof typeof COUNTRY_CONFIGS].ui).toEqual(before.ui);
+      expect(COUNTRY_CONFIGS[code as keyof typeof COUNTRY_CONFIGS].ui).toEqual({
+        ...before.ui,
+        ...TERMS_SINCE[code],
+      });
     }
   );
 

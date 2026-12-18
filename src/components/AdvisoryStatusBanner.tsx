@@ -39,7 +39,7 @@ export default function AdvisoryStatusBanner({
   // No usable issue time (TD-013): it cannot be called latest, current or old, and nothing about it is verified
   if (status.kind === 'unknown-time') {
     const text =
-      'Advisory issue time unavailable. This dashboard cannot tell whether this is the latest advisory or how old it is; priorities are unverified.';
+      'Advisory issue time unavailable. This dashboard cannot tell whether this is the latest advisory or how old it is; priorities may be out of date.';
     if (variant === 'pill') {
       return (
         <span
@@ -51,7 +51,9 @@ export default function AdvisoryStatusBanner({
           className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold leading-snug text-amber-100"
         >
           <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0 text-amber-300" aria-hidden="true" />
-          <span className="truncate">Advisory issue time unavailable · priorities unverified</span>
+          <span className="truncate">
+            Advisory issue time unavailable · priorities may be out of date
+          </span>
         </span>
       );
     }
@@ -102,7 +104,7 @@ export default function AdvisoryStatusBanner({
             : `${quiet ? `${NO_ACTIVE_CYCLONE} · last advisory` : 'No newer advisory · issued'} ${age ?? issued}${
                 // The same cut-off as the priority panel's default, so the header and the panel agree
                 hours != null && hours > defaultThresholds().staleAfterHours
-                  ? ' · priorities unverified'
+                  ? ' · priorities may be out of date'
                   : ''
               }`}
         </span>

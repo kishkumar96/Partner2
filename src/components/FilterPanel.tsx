@@ -743,6 +743,8 @@ export default function FilterPanel({
               <div className="px-4 pb-3 border-t border-slate-600/25 bg-slate-900/20">
                 <MapAccessibleFeatures
                   districts={accessibleDistricts}
+                  areaSingular={geographyUi.focusAreaSingular}
+                  areaPlural={geographyUi.focusAreaPlural}
                   visible={isDistrictListOpen && accessibleDistricts.length > 0}
                   inline
                   isOpen={isDistrictListOpen}

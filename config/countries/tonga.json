@@ -18,11 +18,12 @@
     ]
   },
   "terminology": {
-    "focusAreaSingular": "District",
-    "focusAreaPlural": "Districts",
-    "broaderAreaSingular": "District",
-    "broaderAreaPlural": "Districts",
-    "nationalLabel": "National"
+    "focusAreaSingular": "Division",
+    "focusAreaPlural": "Divisions",
+    "broaderAreaSingular": "Division",
+    "broaderAreaPlural": "Divisions",
+    "nationalLabel": "National",
+    "status": "proposed"
   },
   "timeZone": "Pacific/Tongatapu",
   "currency": {
