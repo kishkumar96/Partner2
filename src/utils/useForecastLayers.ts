@@ -8,6 +8,7 @@ import { forecastPeriod, forecastWindowLabel } from '@/utils/forecastPeriod';
 import {
   releaseSteps,
   selectAdvisoryReleases,
+  withDisplayLabels,
   type AdvisoryReleases,
   type ReleaseStep,
   buildAdvisoryPath,
@@ -152,8 +153,13 @@ export function useForecastLayers(
   const setTimeZoneMode = useDisplayPrefsStore(state => state.setTimeZoneMode);
 
   const releases = useMemo(
-    () => selectAdvisoryReleases(extras?.advisoryReleases ?? null, extras?.activeRunId ?? null),
-    [extras?.advisoryReleases, extras?.activeRunId]
+    () =>
+      withDisplayLabels(
+        selectAdvisoryReleases(extras?.advisoryReleases ?? null, extras?.activeRunId ?? null)
+      ),
+    // The labels follow the time zone shown (TC08)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [extras?.advisoryReleases, extras?.activeRunId, timeZoneMode, countryCode]
   );
   const advisoryPath = useMemo(() => buildAdvisoryPath(releases?.origins), [releases]);
   const timeLabels = useMemo(

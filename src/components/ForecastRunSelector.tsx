@@ -2,6 +2,7 @@
 
 import { newestBadgeLabel } from '@/utils/advisoryWording';
 import { useNow } from '@/utils/useNow';
+import { formatDisplayDateTime } from '@/utils/displayTime';
 import { advisoryAge } from '@/utils/forecastBriefing';
 import { useState } from 'react';
 import {
@@ -30,7 +31,7 @@ function formatIssued(iso: string | null): string {
   if (iso === null) return 'Issue time unavailable';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return 'Issue time unavailable';
-  return `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+  return formatDisplayDateTime(date);
 }
 
 function StormChip({

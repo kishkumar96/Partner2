@@ -1,4 +1,5 @@
 import { advisoryAge, type AdvisoryAge } from './forecastBriefing';
+import { formatDisplayStamp } from './displayTime';
 import {
   isExposedDanger,
   isKnown,
@@ -139,12 +140,12 @@ function nameList(names: string[], limit = 3, noun = 'area'): string {
 
 const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** "18 Oct 12:00 UTC" */
+/**
+ * An advisory time: "18 Oct 23:00 UTC+11" in the country's own time on its page (TC08), "18 Oct 12:00 UTC" in UTC
+ * mode or outside a country page. The name predates the local default; the zone is always written.
+ */
 export function utcStamp(iso: string | null | undefined): string {
-  const date = iso ? new Date(iso) : null;
-  if (!date || Number.isNaN(date.getTime())) return 'an earlier advisory';
-  const month = date.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
-  return `${date.getUTCDate()} ${month} ${date.toISOString().slice(11, 16)} UTC`;
+  return formatDisplayStamp(iso) || 'an earlier advisory';
 }
 
 function toInsightArea(area: ExposureArea): InsightArea {
