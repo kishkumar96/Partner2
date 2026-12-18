@@ -67,6 +67,10 @@ export const countrySchema = z
           .min(1, 'needs at least one alias'),
       })
       .strict(),
+    /**
+     * The country's own words for its areas, sectors and hazards (TC06). `status` says whether the
+     * country's focal point has approved them; "proposed" terms are the team's best reading of the data.
+     */
     terminology: z
       .object({
         focusAreaSingular: text,
@@ -74,6 +78,13 @@ export const countrySchema = z
         broaderAreaSingular: text,
         broaderAreaPlural: text,
         nationalLabel: text,
+        /** Display names by sector id (e.g. "Emergency management"); a sector not listed keeps its standard name */
+        sectors: z.record(z.string().min(1), text).optional(),
+        /** Display names by hazard id (e.g. "tropical-cyclone"); a hazard not listed keeps its standard name */
+        hazards: z.record(z.string().min(1), text).optional(),
+        status: z.enum(['proposed', 'approved']).optional(),
+        /** Who approved the terms and when, e.g. "NDMO focal point, 2027-01-15" */
+        approvedBy: text.optional(),
       })
       .strict(),
     /** The country's civil time zone: times are shown in it by default */

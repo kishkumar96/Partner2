@@ -78,15 +78,49 @@ export interface MapURLState {
   viewMode?: 'event' | 'planning';
 }
 
-export function serializeMapState(state: MapURLState): URLSearchParams {
+/** The country's own opening view: a link at that view leaves the position out (TC14) */
+export interface DefaultMapView {
+  center: { lat: number; lng: number };
+  zoom: number;
+}
+
+/** A country's opening view from its config, whose centre is [lng, lat] */
+export function countryDefaultView(country: {
+  center: [number, number];
+  zoom: number;
+}): DefaultMapView {
+  return { center: { lat: country.center[1], lng: country.center[0] }, zoom: country.zoom };
+}
+
+/** Close enough to the opening view that writing it would only lengthen the link (about 1 km, a tenth of a zoom) */
+function isDefaultView(state: MapURLState, view: DefaultMapView | undefined): boolean {
+  if (!view || !state.center || state.zoom === undefined) return false;
+  return (
+    Math.abs(state.center.lat - view.center.lat) < 0.01 &&
+    Math.abs(state.center.lng - view.center.lng) < 0.01 &&
+    Math.abs(state.zoom - view.zoom) < 0.1
+  );
+}
+
+export function serializeMapState(
+  state: MapURLState,
+  options: { defaultView?: DefaultMapView } = {}
+): URLSearchParams {
   const params = new URLSearchParams();
 
-  // Only finite numbers are written: a link must never carry "NaN" or "Infinity"
-  if (state.center && Number.isFinite(state.center.lat) && Number.isFinite(state.center.lng)) {
+  // Only finite numbers are written: a link must never carry "NaN" or "Infinity". A position equal to the
+  // country's opening view is left out, so a plain link stays plain (TC14).
+  const atDefault = isDefaultView(state, options.defaultView);
+  if (
+    !atDefault &&
+    state.center &&
+    Number.isFinite(state.center.lat) &&
+    Number.isFinite(state.center.lng)
+  ) {
     params.set('lat', state.center.lat.toFixed(4));
     params.set('lng', state.center.lng.toFixed(4));
   }
-  if (state.zoom !== undefined && Number.isFinite(state.zoom)) {
+  if (!atDefault && state.zoom !== undefined && Number.isFinite(state.zoom)) {
     params.set('zoom', state.zoom.toFixed(1));
   }
 
@@ -117,7 +151,8 @@ export function serializeMapState(state: MapURLState): URLSearchParams {
   if (state.storyMode) params.set('story', 'true');
   if (state.showFilters) params.set('filters', 'true');
   if (state.showMapControls) params.set('map', 'true');
-  if (state.showSummary) params.set('summary', 'true');
+  // The summary is open by default, so only closing it is written (TC14); "summary=true" is still read
+  if (state.showSummary === false) params.set('summary', 'off');
   if (state.viewMode) params.set('mode', state.viewMode);
   if (state.mobilePanel) params.set('panel', state.mobilePanel);
   if (state.eezVisible === false) params.set('eez', 'off');
@@ -168,6 +203,7 @@ const ZOOM_RANGE = { min: 0, max: 22 } as const;
  *   lat -90..90, lng -180..180 (both needed)   zoom 0..22            plain decimals only (no 1e2, 12abc, NaN)
  *   cyclone, hazRp: whole numbers              hazSlr 0..10 m        advisory: letters, digits, _ and -, not first -
  *   agg, style, mode, panel: known words       map, filters, summary, story: only "true" turns them on
+ *                                               summary=off closes the summary (the default is open)
  *   dateStart, dateEnd: real YYYY-MM-DD        lists: up to 50 plain items of up to 100 characters
  *   basemap: a known name, or an https:// style address
  *   hazProduct: a known product (the scenario is ignored whole if it is not)
@@ -332,7 +368,8 @@ export function inspectMapState(params: URLSearchParams): {
   if (flag('story')) state.storyMode = true;
   if (flag('filters')) state.showFilters = true;
   if (flag('map')) state.showMapControls = true;
-  if (flag('summary')) state.showSummary = true;
+  if (single('summary') === 'off') state.showSummary = false;
+  else if (flag('summary')) state.showSummary = true;
   const panel = word('panel', SHARED_MOBILE_PANELS as readonly SharedMobilePanel[]);
   if (panel) state.mobilePanel = panel;
 
@@ -386,20 +423,29 @@ function decodeBasemapUrl(encoded: string): string | null {
   }
 }
 
-export function buildShareableUrl(state: MapURLState, path: string, baseUrl?: string): string {
-  const params = serializeMapState(state);
+export function buildShareableUrl(
+  state: MapURLState,
+  path: string,
+  baseUrl?: string,
+  defaultView?: DefaultMapView
+): string {
+  const params = serializeMapState(state, { defaultView });
   const base = baseUrl || (typeof window !== 'undefined' ? window.location.origin : '');
   const query = params.toString();
   return `${base}${path}${query ? `?${query}` : ''}`;
 }
 
-export async function copyShareableUrl(state: MapURLState, path: string): Promise<boolean> {
+export async function copyShareableUrl(
+  state: MapURLState,
+  path: string,
+  defaultView?: DefaultMapView
+): Promise<boolean> {
   if (typeof window === 'undefined' || !navigator.clipboard) {
     return false;
   }
 
   try {
-    const url = buildShareableUrl(state, path);
+    const url = buildShareableUrl(state, path, undefined, defaultView);
     await navigator.clipboard.writeText(url);
     return true;
   } catch (error) {

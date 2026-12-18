@@ -236,7 +236,7 @@ describe('ResponsePriorityPanel, the amber watch list', () => {
     renderPanel(make(48).priority);
 
     const summary = screen.getByTestId('priority-amber-summary');
-    expect(summary).toHaveTextContent('Rules read AMBER · 1 watch area: Sola (unverified)');
+    expect(summary).toHaveTextContent('Rules read AMBER · 1 watch area: Sola (may be out of date)');
     expect(summary.className).not.toContain('text-amber-300');
     expect(summary.className).toContain('text-slate-300');
   });

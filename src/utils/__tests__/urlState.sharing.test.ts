@@ -36,7 +36,8 @@ describe('round trip: what is written is what is read back', () => {
       storyMode: true,
       showFilters: true,
       showMapControls: true,
-      showSummary: true,
+      // Open is the default and is not written; closed is (TC14)
+      showSummary: false,
       viewMode: 'event',
       mobilePanel: 'impacts',
       eezVisible: false,

@@ -103,11 +103,11 @@ describe('mapStatusLine', () => {
     );
   });
 
-  it('says "No active cyclone" with the last advisory, and that priorities are unverified, past 48 h', () => {
+  it('says "No active cyclone" with the last advisory, and that priorities may be out of date, past 48 h', () => {
     expect(mapStatusLine(at('latest-aging', 96))).toBe(
-      'No active cyclone · last advisory issued 18 Nov 18:00 UTC (96 hours ago) · priorities unverified'
+      'No active cyclone · last advisory issued 18 Nov 18:00 UTC (96 hours ago) · priorities may be out of date'
     );
-    expect(mapStatusLine(at('latest-aging', 30))).toContain('priorities unverified');
+    expect(mapStatusLine(at('latest-aging', 30))).toContain('priorities may be out of date');
   });
 
   it('names an older advisory and how many are newer', () => {

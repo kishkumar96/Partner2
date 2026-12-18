@@ -1,5 +1,6 @@
 'use client';
 
+import { COUNTRY_CONFIGS } from '@/data/countryConfigs';
 import { useMemo, useState } from 'react';
 import { DollarSign, Wind, ChevronDown, ChevronUp, Info, Droplet } from 'lucide-react';
 import {
@@ -220,7 +221,10 @@ export default function UnifiedMapLegend({
         title: hasActiveWmsLayers ? 'Regional Wind Overlay (km/h)' : 'Peak Wind Speed (km/h)',
         subtitle: hasActiveWmsLayers
           ? 'Regional wind overlay in km/h; historical hazard rasters are listed separately below'
-          : '10-minute sustained wind speed per district (km/h)',
+          : `10-minute sustained wind speed per ${(countryCode
+              ? COUNTRY_CONFIGS[countryCode].ui.focusAreaSingular
+              : 'District'
+            ).toLowerCase()} (km/h)`,
         icon: Wind,
         iconColor: 'text-blue-600 dark:text-blue-400',
         units: 'km/h',
@@ -230,7 +234,7 @@ export default function UnifiedMapLegend({
         rangeLabel: 'Regional range',
       };
     }
-  }, [mode, hasActiveWmsLayers, unit]);
+  }, [mode, hasActiveWmsLayers, unit, countryCode]);
 
   const buildingLegendClasses = useMemo(() => {
     if (!showBuildings) return [];

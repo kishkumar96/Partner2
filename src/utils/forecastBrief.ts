@@ -361,7 +361,7 @@ export function buildForecastBrief(input: ForecastBriefInput): ForecastBriefMode
       unverified:
         [
           stale
-            ? 'Advisory too old to act on: these are the rules’ reading, shown for reference (priorities unverified).'
+            ? 'Advisory too old to act on: these are the rules’ reading, shown for reference (priorities may be out of date).'
             : null,
           input.priority?.issues && input.priority.issues.length > 0
             ? `Some thresholds were not valid and were not used as written (${input.priority.issues.join('; ')}): areas they could change are unverified, not Green.`

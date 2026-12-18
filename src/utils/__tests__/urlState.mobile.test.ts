@@ -14,7 +14,7 @@ describe('mobile panel in the URL', () => {
       viewMode: 'event',
     };
     expect(serializeMapState(legacy).toString()).toBe(
-      'lat=-17.7000&lng=168.3000&zoom=10.0&hazards=cyclone&layers=buildings&summary=true&mode=event'
+      'lat=-17.7000&lng=168.3000&zoom=10.0&hazards=cyclone&layers=buildings&mode=event'
     );
   });
 

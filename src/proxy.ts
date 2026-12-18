@@ -92,8 +92,19 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Country auth gate: check if this is a protected country dashboard route
   const pathSegments = pathname.split('/').filter(Boolean);
+
+  // Short country links (TC14): /vu, /ws, /to, /ck (any case) go to the country page, keeping the query
+  if (pathSegments.length === 1) {
+    const shortSlug = getCountrySlugFromCode(pathSegments[0].toUpperCase());
+    if (shortSlug && pathSegments[0].length === 2) {
+      const nextUrl = request.nextUrl.clone();
+      nextUrl.pathname = `/${shortSlug}`;
+      return NextResponse.redirect(nextUrl);
+    }
+  }
+
+  // Country auth gate: check if this is a protected country dashboard route
   const slug = pathSegments[0];
   const isCountryRoute = COUNTRY_SLUGS.includes(slug);
   const isLoginRoute = pathSegments[1] === 'login';

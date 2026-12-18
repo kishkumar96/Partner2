@@ -740,7 +740,7 @@ export function ForecastLegend({
 }: {
   /** Facilities are switched on but too many to draw at this scale */
   facilitiesNeedZoom?: boolean;
-  /** Which advisory this is, e.g. "Latest received advisory · issued ... · priorities unverified" */
+  /** Which advisory this is, e.g. "Latest received advisory · issued ... · priorities may be out of date" */
   status?: string | null;
   active: Partial<Record<OverlayId, boolean>>;
   /** Name of the zone the time labels use, e.g. "UTC" */

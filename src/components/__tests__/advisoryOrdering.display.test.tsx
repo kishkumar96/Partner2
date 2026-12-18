@@ -82,22 +82,26 @@ describe('an advisory with no usable issue time, once selected', () => {
     now: NOW,
   });
 
-  it('says so in the header pill, and that priorities are unverified', () => {
+  it('says so in the header pill, and that priorities may be out of date', () => {
     render(<AdvisoryStatusBanner status={status} variant="pill" />);
     const pill = screen.getByTestId('advisory-banner');
     expect(pill).toHaveAttribute('data-state', 'unknown-time');
-    expect(pill).toHaveTextContent('Advisory issue time unavailable · priorities unverified');
+    expect(pill).toHaveTextContent(
+      'Advisory issue time unavailable · priorities may be out of date'
+    );
     expect(pill.textContent).not.toMatch(/latest|current/i);
   });
 
   it('says in the full banner that it cannot tell whether it is the latest or how old it is', () => {
     render(<AdvisoryStatusBanner status={status} />);
     expect(screen.getByTestId('advisory-banner')).toHaveTextContent(
-      'cannot tell whether this is the latest advisory or how old it is; priorities are unverified'
+      'cannot tell whether this is the latest advisory or how old it is; priorities may be out of date'
     );
   });
 
   it('puts the same words on the map status line, so a screenshot cannot pass it off as current', () => {
-    expect(mapStatusLine(status)).toBe('Advisory issue time unavailable · priorities unverified');
+    expect(mapStatusLine(status)).toBe(
+      'Advisory issue time unavailable · priorities may be out of date'
+    );
   });
 });

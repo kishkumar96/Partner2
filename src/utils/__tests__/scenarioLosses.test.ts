@@ -178,13 +178,57 @@ describe('loading the files', () => {
     expect(await loadScenarioRows(BASE, 'CK')).toHaveLength(6);
   });
 
-  it('gives null when a file is missing, and tries again next time', async () => {
+  it('gives null when a file is missing, asks again only after five minutes (TC15)', async () => {
     let published = false;
-    installFetch(url =>
+    const calls = installFetch(url =>
       url.endsWith('scenarios.json') && !published ? { status: 404 } : undefined
     );
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    try {
+      expect(await loadScenarioRows(BASE, 'CK')).toBeNull();
+      published = true;
+      // Within five minutes the answer is still "missing", without asking
+      now.mockReturnValue(1_000_000 + 4 * 60_000);
+      expect(await loadScenarioRows(BASE, 'CK')).toBeNull();
+      expect(calls.filter(url => url.endsWith('scenarios.json'))).toHaveLength(1);
+      now.mockReturnValue(1_000_000 + 5 * 60_000 + 1);
+      expect(await loadScenarioRows(BASE, 'CK')).toHaveLength(6);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('takes a network error (the bucket’s 404 without CORS headers) as missing for a minute', async () => {
+    let reachable = false;
+    const calls = installFetch();
+    const fetchMock = global.fetch as jest.Mock;
+    const real = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('scenarios.json') && !reachable) {
+        calls.push(String(input));
+        throw new TypeError('Failed to fetch');
+      }
+      return real(input);
+    });
+    const now = jest.spyOn(Date, 'now').mockReturnValue(2_000_000);
+    try {
+      expect(await loadScenarioRows(BASE, 'CK')).toBeNull();
+      reachable = true;
+      now.mockReturnValue(2_000_000 + 30_000);
+      expect(await loadScenarioRows(BASE, 'CK')).toBeNull();
+      expect(calls.filter(url => url.endsWith('scenarios.json'))).toHaveLength(1);
+      now.mockReturnValue(2_000_000 + 60_001);
+      expect(await loadScenarioRows(BASE, 'CK')).toHaveLength(6);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('asks again at once after a failure that is not "missing"', async () => {
+    let failing = true;
+    installFetch(url => (url.endsWith('scenarios.json') && failing ? { status: 503 } : undefined));
     expect(await loadScenarioRows(BASE, 'CK')).toBeNull();
-    published = true;
+    failing = false;
     expect(await loadScenarioRows(BASE, 'CK')).toHaveLength(6);
   });
 });

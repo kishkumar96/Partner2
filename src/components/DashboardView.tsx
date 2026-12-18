@@ -116,6 +116,7 @@ import {
   deserializeMapState,
   inspectMapState,
   serializeMapState,
+  countryDefaultView,
   MapURLState,
 } from '@/utils/urlState';
 import {
@@ -834,7 +835,9 @@ export default function DashboardView({
           ...state,
         };
 
-        const params = serializeMapState(fullState);
+        const params = serializeMapState(fullState, {
+          defaultView: countryDefaultView(COUNTRIES[selectedCountry]),
+        });
         const newUrl = `${pathname}?${params.toString()}`;
         const newSearch = `?${params.toString()}`;
         const currentUrl = `${window.location.pathname}${window.location.search}`;
@@ -894,6 +897,7 @@ export default function DashboardView({
       showBuildingsLayer,
       showRoadsLayer,
       forecastLayerControls,
+      selectedCountry,
       pathname,
       router,
     ]
@@ -1507,7 +1511,7 @@ export default function DashboardView({
                 forecastWindowLine(exportFacts.windowUtc),
                 ...(exportFacts.advisoryId ? [`Advisory run: ${exportFacts.advisoryId}`] : []),
                 ...(exportFacts.prioritiesUnverifiedAt(exportedAt.getTime())
-                  ? ['Response priorities: unverified for this advisory age']
+                  ? ['Response priorities: may be out of date for this advisory age']
                   : []),
               ],
             }
@@ -2046,7 +2050,7 @@ export default function DashboardView({
               'Export the tables as CSV for planning',
             ]
           : [
-              'Regional Impacts: District-level summaries with sortable columns',
+              `Regional Impacts: ${COUNTRY_CONFIGS[selectedCountry].ui.broaderAreaSingular}-level summaries with sortable columns`,
               'Buildings & Roads: Asset-level damage with coordinates',
               'Analytics: Comparison charts across regions and sectors',
             ],
@@ -2118,7 +2122,7 @@ export default function DashboardView({
     });
 
     return baseSteps;
-  }, [cycloneForecast, damagedBuildings, damagedRoads, analysisMode]);
+  }, [cycloneForecast, damagedBuildings, damagedRoads, analysisMode, selectedCountry]);
 
   useEffect(() => {
     if (!isTourOpen) return;
@@ -2401,6 +2405,48 @@ export default function DashboardView({
     },
     [forecastRecord, forecastRuns, assessmentRecord, scenarioLayersByCategory]
   );
+
+  // Once a view has loaded, read the other event mode's data in the background (TC15). Switching to
+  // Post-disaster first took 5-10 s while its risk tables (about 2.5 MB for Vanuatu) downloaded; the
+  // loader keeps what it read and shares a read still in flight, so the switch then has nothing to wait
+  // for. Once per country and event, after a pause so it does not compete with the view being opened.
+  const prefetchedEventsRef = useRef(new Set<string>());
+  const prefetchAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (isLoadingData || modeUnresolved || !forecastRecord || !assessmentRecord) return;
+    const other =
+      analysisMode === 'forecast'
+        ? assessmentRecord
+        : analysisMode === 'assessment'
+          ? forecastRecord
+          : null;
+    if (!other) return;
+    const key = `${selectedCountry}:${other.id}`;
+    if (prefetchedEventsRef.current.has(key)) return;
+    const timer = window.setTimeout(() => {
+      prefetchedEventsRef.current.add(key);
+      const controller = new AbortController();
+      prefetchAbortRef.current = controller;
+      void loadAllRealData({
+        signal: controller.signal,
+        includeDamagedAssets: true,
+        includeSupplementaryData: true,
+        countryCode: selectedCountry,
+        selectedEventIds: [other.id],
+        dateRange: filtersRef.current.dateRange,
+      }).catch(() => prefetchedEventsRef.current.delete(key));
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [
+    isLoadingData,
+    modeUnresolved,
+    analysisMode,
+    forecastRecord,
+    assessmentRecord,
+    selectedCountry,
+  ]);
+  // A background read for another country is no use once the country changes
+  useEffect(() => () => prefetchAbortRef.current?.abort('Country changed'), [selectedCountry]);
 
   // The header's event picker: forecast storms with their advisories, then observed events
   const stormGroups = useMemo(() => groupForecastRuns(forecastRuns, now), [forecastRuns, now]);
@@ -3710,7 +3756,9 @@ export default function DashboardView({
                 data-tour="export-controls"
               >
                 <ShareLinkButton
-                  path={`/${CODE_TO_SLUG[selectedCountry]}`}
+                  // The two-letter path (/vu) redirects to the country page: short enough to read out (TC14)
+                  path={`/${selectedCountry.toLowerCase()}`}
+                  defaultView={countryDefaultView(COUNTRIES[selectedCountry])}
                   mapState={{
                     center: mapInstance
                       ? {

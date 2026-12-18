@@ -150,7 +150,7 @@ describe('BottomTabs with a hazard scenario selected', () => {
     const note = screen.getByRole('note');
     expect(note).toHaveTextContent(/baseline analysis/i);
     expect(note).toHaveTextContent('Combined (TC + Swell) · SLR 0 m · 10-yr return period');
-    expect(note).toHaveTextContent('These region figures don’t change');
+    expect(note).toHaveTextContent('These island figures don’t change');
     expect(note).toHaveTextContent('$1.02M loss, 1.38K people exposed');
   });
 

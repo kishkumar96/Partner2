@@ -8,12 +8,16 @@
 'use client';
 
 import { useState } from 'react';
+import { prependBasePath } from '@/utils/basePath';
 import { Share2, Check } from 'lucide-react';
-import { MapURLState, copyShareableUrl } from '@/utils/urlState';
+import { type DefaultMapView, MapURLState, copyShareableUrl } from '@/utils/urlState';
 
 interface ShareLinkButtonProps {
   mapState: MapURLState;
+  /** The page's path without the base path, e.g. "/vu"; the base path is added here */
   path: string;
+  /** The country's opening view, so a link at that view carries no position */
+  defaultView?: DefaultMapView;
   className?: string;
   compact?: boolean;
 }
@@ -21,6 +25,7 @@ interface ShareLinkButtonProps {
 export default function ShareLinkButton({
   mapState,
   path,
+  defaultView,
   className = '',
   compact = false,
 }: ShareLinkButtonProps) {
@@ -28,7 +33,7 @@ export default function ShareLinkButton({
   const [showTooltip, setShowTooltip] = useState(false);
 
   const handleShare = async () => {
-    const success = await copyShareableUrl(mapState, path);
+    const success = await copyShareableUrl(mapState, prependBasePath(path), defaultView);
 
     if (success) {
       setCopied(true);

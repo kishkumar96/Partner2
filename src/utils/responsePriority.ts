@@ -259,7 +259,7 @@ export function validateThresholds(raw: unknown): PriorityThresholds {
   if (limitProblem)
     issues.push({
       where: 'Advisory age limit',
-      message: `${limitProblem}, so priorities are shown as unverified`,
+      message: `${limitProblem}, so priorities are shown as possibly out of date`,
     });
   return {
     version: 1,

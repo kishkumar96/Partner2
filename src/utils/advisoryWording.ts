@@ -76,7 +76,7 @@ export function noNewerSentence(
  */
 export function mapStatusLine(status: AdvisoryStatus | null | undefined): string | null {
   if (status?.kind === 'unknown-time')
-    return 'Advisory issue time unavailable · priorities unverified';
+    return 'Advisory issue time unavailable · priorities may be out of date';
   if (!status || !status.issuedAt) return null;
   const issued = utcStamp(status.issuedAt);
   const age = status.age?.label;
@@ -87,7 +87,7 @@ export function mapStatusLine(status: AdvisoryStatus | null | undefined): string
   }
   const unverified =
     status.age !== null && status.age.hours > defaultThresholds().staleAfterHours
-      ? ' · priorities unverified'
+      ? ' · priorities may be out of date'
       : '';
   if (status.kind === 'latest-aging') {
     if (newestAdvisoryState(status.age?.hours) === 'quiet')

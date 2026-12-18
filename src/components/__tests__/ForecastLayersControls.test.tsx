@@ -219,11 +219,11 @@ describe('ForecastLegend', () => {
     render(
       <ForecastLegend
         active={active}
-        status="Latest received advisory · issued 18 Nov 18:00 UTC (4 days ago) · priorities unverified"
+        status="Latest received advisory · issued 18 Nov 18:00 UTC (4 days ago) · priorities may be out of date"
       />
     );
     expect(screen.getByTestId('map-advisory-status')).toHaveTextContent(
-      'Latest received advisory · issued 18 Nov 18:00 UTC (4 days ago) · priorities unverified'
+      'Latest received advisory · issued 18 Nov 18:00 UTC (4 days ago) · priorities may be out of date'
     );
   });
 

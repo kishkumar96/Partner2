@@ -245,7 +245,7 @@ export default function ResponsePriorityPanel({
           >
             {stale ? 'Rules read AMBER' : 'AMBER'} · {amber.length} watch{' '}
             {amber.length === 1 ? 'area' : 'areas'}: {amberNames}
-            {stale ? ' (unverified)' : ''}
+            {stale ? ' (may be out of date)' : ''}
           </summary>
           <p className="mt-1 text-xs text-slate-400">
             Confirm readiness and local contacts; monitor advisory changes.
