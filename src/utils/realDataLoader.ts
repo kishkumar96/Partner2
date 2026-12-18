@@ -54,6 +54,7 @@ import {
   prepareEventRows,
   riskRowModelRunId,
   scopeRiskRowsToEvent,
+  withTrackAgencies,
 } from '@/utils/partnerEvents';
 import { listCountryCodes } from '@/config/registry';
 import {
@@ -2696,9 +2697,12 @@ async function loadPartnerApiCountryData(
       const run = riskRowModelRunId(row);
       return run !== null && modelRunIds.includes(run);
     });
-    const eventRecords = linkEventRisksFromModelRuns(
-      expandEventModelRuns(normalizedEventRecords, runRiskRows, toArrayPayload(cyclonePayload)),
-      runRiskRows
+    const eventRecords = withTrackAgencies(
+      linkEventRisksFromModelRuns(
+        expandEventModelRuns(normalizedEventRecords, runRiskRows, toArrayPayload(cyclonePayload)),
+        runRiskRows
+      ),
+      toArrayPayload(cyclonePayload)
     );
     const activeEventRecord =
       eventRecords.length > 0
@@ -3085,9 +3089,22 @@ export async function loadAllRealData(
     fetchEventRecords(countryCode, signal),
   ]);
   const partnerApiActive = isPartnerApiEnabled() && isPartnerApiCountryEnabled(countryCode);
-  const eventRecords = partnerApiActive
-    ? fetchedEventRecords.filter(record => record.countryCode === countryCode)
-    : resolveEventRecords(countryCode, fetchedEventRecords);
+  // /api/events does not read the tracks; the partner chain did, so each record's track agency comes
+  // from there by id (TC03)
+  const agencyById = new Map(
+    (partnerData.eventRecords ?? [])
+      .filter(record => record.trackAgency)
+      .map(record => [record.id, record.trackAgency as string])
+  );
+  const eventRecords = (
+    partnerApiActive
+      ? fetchedEventRecords.filter(record => record.countryCode === countryCode)
+      : resolveEventRecords(countryCode, fetchedEventRecords)
+  ).map(record =>
+    !record.trackAgency && agencyById.has(record.id)
+      ? { ...record, trackAgency: agencyById.get(record.id) }
+      : record
+  );
   const activeEventRecord = partnerApiActive
     ? eventRecords.length > 0
       ? resolveActiveEventRecord(countryCode, eventRecords, selectedEventIds, dateRange)

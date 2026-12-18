@@ -565,3 +565,42 @@ export function inferEventTrackId(
   );
   return pick ? toIdString(pick.id) : null;
 }
+
+/**
+ * Display names for the agency codes the pipeline writes: the importer records "RSMC" when a track names
+ * none. A code not listed here is shown as written.
+ */
+const AGENCY_NAMES: Record<string, string> = {
+  RSMC: 'RSMC Nadi',
+  'RSMC NADI': 'RSMC Nadi',
+  FMS: 'RSMC Nadi',
+  VMGD: 'VMGD (Vanuatu Meteorology and Geo-hazards Department)',
+};
+
+export function agencyDisplayName(agency: string | null | undefined): string | undefined {
+  const trimmed = typeof agency === 'string' ? agency.trim() : '';
+  if (!trimmed) return undefined;
+  return AGENCY_NAMES[trimmed.toUpperCase()] ?? trimmed;
+}
+
+/**
+ * Each record's track agency, from the cyclone_track rows by id (TC03). Read here rather than from the
+ * event, so it also works against the shared API, whose events do not carry it.
+ */
+export function withTrackAgencies<
+  T extends { backendCycloneTrackId?: string; trackAgency?: string },
+>(records: T[], trackRows: Array<Record<string, unknown>>): T[] {
+  const byId = new Map<string, string>();
+  for (const row of trackRows) {
+    const id = toIdString(row.id);
+    const agency = agencyDisplayName(row.issued_agency as string | null | undefined);
+    if (id && agency) byId.set(id, agency);
+  }
+  if (byId.size === 0) return records;
+  return records.map(record => {
+    const agency = record.backendCycloneTrackId
+      ? byId.get(record.backendCycloneTrackId)
+      : undefined;
+    return agency && !record.trackAgency ? { ...record, trackAgency: agency } : record;
+  });
+}

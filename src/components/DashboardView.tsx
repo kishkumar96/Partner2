@@ -3762,6 +3762,7 @@ export default function DashboardView({
                     }}
                     isForecast={!!forecastExposure}
                     issuedAt={activeEventRecord?.trackIssuedTime}
+                    trackAgency={activeEventRecord?.trackAgency}
                     eventName={hasNamedEvent ? activeCycloneName : undefined}
                     scenarioParts={
                       effectiveHazardScenario
@@ -3861,6 +3862,7 @@ export default function DashboardView({
                   assessmentMeta={{
                     eventDate: activeEventRecord?.date ?? null,
                     dataSource: activeEventRecord?.dataSource ?? null,
+                    trackAgency: activeEventRecord?.trackAgency ?? null,
                     modelRunDate:
                       activeEventRecord?.modelRunFinishedAt ??
                       activeEventRecord?.modelRunCreatedAt ??
@@ -3901,6 +3903,7 @@ export default function DashboardView({
                           countryCode: selectedCountry,
                           eventName: activeEventRecord?.name ?? 'Forecast',
                           issuedAt: issueTimeOf(activeEventRecord ?? {}) ?? undefined,
+                          trackAgency: activeEventRecord?.trackAgency ?? null,
                           runCompletedAt: activeEventRecord?.modelRunFinishedAt,
                           modelRunStatus: exportRunStatus,
                           forecastWindow: forecastLayerControls?.windowUtc ?? null,
@@ -3947,6 +3950,7 @@ export default function DashboardView({
                     eventName: activeEventRecord?.name,
                     countryName: COUNTRIES[selectedCountry].name,
                     issuedAt: issueTimeOf(activeEventRecord ?? {}) ?? undefined,
+                    trackAgency: activeEventRecord?.trackAgency ?? null,
                     runCompletedAt: activeEventRecord?.modelRunFinishedAt,
                   }}
                 />
@@ -4176,6 +4180,15 @@ export default function DashboardView({
                 <span className="rounded-full border border-slate-600/60 bg-slate-800/60 px-2.5 py-1">
                   Source: {devDataSourceLabel || 'Pacific Disaster Impact & Exposure local dataset'}
                 </span>
+                {(analysisMode === 'forecast' || analysisMode === 'assessment') && (
+                  // The agency, not the API it came through, is what says whose forecast this is (TC03)
+                  <span
+                    className="rounded-full border border-slate-600/60 bg-slate-800/60 px-2.5 py-1"
+                    data-testid="context-track-agency"
+                  >
+                    Track issued by: {activeEventRecord?.trackAgency ?? 'not recorded'}
+                  </span>
+                )}
                 {analysisMode !== 'scenarios' && (
                   <span className="rounded-full border border-slate-600/60 bg-slate-800/60 px-2.5 py-1">
                     Reference date: {activeContextDate}

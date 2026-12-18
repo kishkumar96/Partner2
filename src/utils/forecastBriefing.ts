@@ -89,6 +89,8 @@ export interface ForecastExportMeta {
   countryName?: string;
   /** Forecast track issue time */
   issuedAt?: string;
+  /** Who issued the track (TC03) */
+  trackAgency?: string | null;
   runCompletedAt?: string;
   exportedAt?: string;
 }
@@ -165,6 +167,7 @@ export function forecastCsvRows(
     ['event', meta.eventName ?? ''],
     ['country', meta.countryName ?? ''],
     ['forecast_track_issued', meta.issuedAt ?? ''],
+    ['forecast_track_issued_by', meta.trackAgency || 'not recorded'],
     ['run_completed', meta.runCompletedAt || 'not recorded'],
     ['exported', meta.exportedAt ?? ''],
     [

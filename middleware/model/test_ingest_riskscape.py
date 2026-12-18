@@ -18,6 +18,7 @@ from event.models import Event
 from event_type.models import EventType
 from risk_information.models import RiskInformation
 
+from . import ingest_service as svc
 from . import riskscape_ingest as rs
 from .models import ModelRun
 from .tests import QueueTestCase, write_ref_outputs
@@ -253,6 +254,27 @@ class IngestRiskScapeRunTests(QueueTestCase):
     def test_the_external_url_is_only_what_the_caller_gives(self):
         self.ingest(external_url="https://riskscape.nz/api/model-runs/by-id/20515")
         self.assertEqual(ModelRun.objects.get().external_url, "https://riskscape.nz/api/model-runs/by-id/20515")
+
+    def test_tells_apart_two_agencies_tracks_for_the_same_advisory(self):
+        # TC03: the RSMC and a national met service can both issue a 2026-10-18 18Z track for Wati
+        advisory = svc.Advisory(
+            name="2026101818_Wati",
+            storm="Wati",
+            base_time=datetime.datetime(2026, 10, 18, 18, tzinfo=datetime.timezone.utc),
+            title="",
+        )
+        rsmc, national = CycloneTrack.objects.bulk_create(
+            [
+                CycloneTrack(cyclone_name=advisory.name, country=self.ck, issued_agency="RSMC", track_file="a.csv"),
+                CycloneTrack(cyclone_name=advisory.name, country=self.ck, issued_agency="CKMS", track_file="b.csv"),
+            ]
+        )
+        self.assertEqual(svc.find_track(advisory, self.ck, "rsmc").pk, rsmc.pk)
+        self.assertEqual(svc.find_track(advisory, self.ck, "CKMS").pk, national.pk)
+        self.assertIsNone(svc.find_track(advisory, self.ck, "VMGD"))
+        self.assertIsNotNone(svc.find_track(advisory, self.ck))
+        self.assertEqual(svc.track_agency({}), "RSMC")
+        self.assertEqual(svc.track_agency({"issued_agency": " CKMS "}), "CKMS")
 
     def test_running_it_twice_imports_once(self):
         self.ingest()

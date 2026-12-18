@@ -13,6 +13,8 @@ export interface EventRecord {
   hazardId: string;
   backendEventId?: string;
   backendCycloneTrackId?: string;
+  /** Who issued the track this record is run on, e.g. "RSMC Nadi" or "VMGD" (cyclone_track.issued_agency, TC03) */
+  trackAgency?: string;
   backendHazardIds?: string[];
   backendRiskIds?: string[];
   /** ModelRun ids the Partner API lists on the Event (`model_runs`); their risk rows carry `model_run`. */
