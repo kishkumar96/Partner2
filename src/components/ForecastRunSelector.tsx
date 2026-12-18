@@ -15,6 +15,7 @@ import {
 } from '@/utils/forecastRunFilters';
 import {
   advisoryOrderingNotes,
+  distinctAgencies,
   groupForecastRuns,
   newestUsableRun,
   type ForecastRun,
@@ -220,6 +221,9 @@ export default function ForecastRunSelector({
     onSelect(newestUsableRun(group).id);
   };
 
+  // Two agencies issuing tracks for one storm: each advisory says whose track it ran on (TC03)
+  const bySource = distinctAgencies(selected.runs).length > 1;
+  const singleAgency = !bySource ? selected.runs.find(run => run.agency)?.agency : undefined;
   const collapsed = selected.runs.length > COLLAPSE_AFTER && !showAll;
   const visible = collapsed
     ? [
@@ -244,6 +248,12 @@ export default function ForecastRunSelector({
         className={plain ? 'sr-only' : 'text-xs font-semibold text-slate-100'}
       >
         Advisory issue time
+        {singleAgency && (
+          <span className="font-normal text-slate-400" data-testid="track-agency">
+            {' '}
+            · track by {singleAgency}
+          </span>
+        )}
       </p>
 
       {(showSearch || showResultsToggle) && (
@@ -332,6 +342,12 @@ export default function ForecastRunSelector({
                 }`}
               >
                 <span className="font-medium">{formatIssued(run.issuedAt)}</span>
+                {run.agency && bySource && (
+                  // Which agency's track this advisory ran on (TC03): per run when the storm has several
+                  <span className="text-[11px] text-slate-400" data-testid="run-agency">
+                    {run.agency}
+                  </span>
+                )}
                 {run.isLatest && (
                   <span className="ml-2 text-sky-300">
                     {newestBadgeLabel(advisoryAge(run.issuedAt, clockNow)?.hours)}

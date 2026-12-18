@@ -112,6 +112,8 @@ export function ForecastFreshness({ event }: { event: EventRecord | null }) {
         Source:{' '}
         {event.dataSource === 'rapid_exposure_forecast' ? 'Rapid Exposure Forecast' : 'Partner API'}
       </p>
+      {/* Whose track the run used (TC03), as recorded with the track */}
+      <p data-testid="track-agency-line">Track issued by: {event.trackAgency ?? 'not recorded'}</p>
       {issued && <p>Advisory issued: {formatDisplayDateTime(issued)}</p>}
       {event.modelRunFinishedAt && (
         <p>Run completed: {formatDisplayDateTime(event.modelRunFinishedAt)}</p>

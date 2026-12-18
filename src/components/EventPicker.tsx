@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Search } from 'lucide-react';
-import type { StormGroup } from '@/utils/forecastRuns';
+import { distinctAgencies, type StormGroup } from '@/utils/forecastRuns';
 import { utcStamp } from '@/utils/forecastInsight';
 import { NO_ACTIVE_CYCLONE } from '@/utils/advisoryWording';
 
@@ -239,6 +239,10 @@ export default function EventPicker({
                         <span className="ml-1.5 font-normal text-slate-500">
                           {group.active ? 'active' : 'past'} · {group.runs.length}{' '}
                           {group.runs.length === 1 ? 'advisory' : 'advisories'}
+                          {/* Whose tracks (TC03): one agency for the storm, or each run says its own */}
+                          {distinctAgencies(group.runs).length === 0 &&
+                            group.runs[0]?.agency &&
+                            ` · ${group.runs[0].agency}`}
                         </span>
                       </p>
                       {group.runs.map(run => (
@@ -254,6 +258,9 @@ export default function EventPicker({
                             {run.issuedAt && !Number.isNaN(new Date(run.issuedAt).getTime())
                               ? `Issued ${utcStamp(run.issuedAt)}`
                               : 'Advisory (issue time not recorded)'}
+                            {run.agency && distinctAgencies(group.runs).length > 0
+                              ? ` · ${run.agency}`
+                              : ''}
                           </span>
                           {run.isLatest && (
                             <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-200">

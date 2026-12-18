@@ -21,6 +21,17 @@ export interface ForecastRun {
   isLatest: boolean;
   /** True when this run shares the newest issue time with another run of its storm: their order is not known */
   sharesLatestIssueTime?: boolean;
+  /** Who issued the track the run used (RSMC Nadi, a national met service), when recorded (TC03) */
+  agency?: string;
+}
+
+/**
+ * The agencies of a storm's runs, when there is more than one, so each run can be labelled with its source.
+ * Empty when all runs come from one agency (or none says): then one label for the storm is enough.
+ */
+export function distinctAgencies(runs: ForecastRun[]): string[] {
+  const agencies = [...new Set(runs.map(run => run.agency).filter((a): a is string => !!a))];
+  return agencies.length > 1 ? agencies.sort() : [];
 }
 
 /**
@@ -95,6 +106,7 @@ export function listForecastRuns(records: EventRecord[], countryCode: string): F
       issuedAt: time === null ? null : (record.trackIssuedTime as string),
       status: record.modelRunStatus,
       error: record.modelRunError,
+      ...(record.trackAgency ? { agency: record.trackAgency } : {}),
       isLatest,
       ...(isLatest && (atNewest.get(key) ?? 0) > 1 ? { sharesLatestIssueTime: true } : {}),
     };

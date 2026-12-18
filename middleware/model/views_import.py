@@ -86,7 +86,7 @@ class ModelRunImportView(APIView):
                 advisory = svc.resolve_advisory(track_data, csv_bytes, data["storm"] or None)
                 # One transaction, so a run that fails halfway leaves no track behind
                 with transaction.atomic():
-                    track = svc.find_track(advisory, country)
+                    track = svc.find_track(advisory, country, svc.track_agency(track_data))
                     existing = svc.imported_run(track)
                     if existing and not data["replace"]:
                         return Response(
