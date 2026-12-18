@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { partnerTargetPath } from '@/utils/partnerProxyPath';
 import { ThreddsBusyError, threddsGate } from '@/utils/threddsGate';
+import { threddsEnabled } from '@/utils/threddsSwitch';
 
 const PARTNER_API_BASE = process.env.PARTNER_API_BASE_URL ?? 'http://localhost:8000';
 
@@ -99,6 +100,13 @@ async function proxyRequest(request: NextRequest, context: RouteContext): Promis
   const url = new URL(request.url);
   const targetUrl = `${targetBase}/${targetPath}${url.search}`;
   const isThreddsRequest = targetPath.startsWith('thredds/');
+  // Switched off once every hazard layer reads from Zarr (TC16): refused here, never sent upstream
+  if (isThreddsRequest && !threddsEnabled()) {
+    return NextResponse.json(
+      { error: 'THREDDS is switched off for this dashboard; hazard layers are read from Zarr.' },
+      { status: 410 }
+    );
+  }
   const requestType = getQueryParamCaseInsensitive(url.searchParams, 'REQUEST')?.toUpperCase();
   const isGetMapRequest = requestType === 'GETMAP';
   // Partner API data endpoints (risk_information, event, etc.) can be large/slow on pagination.

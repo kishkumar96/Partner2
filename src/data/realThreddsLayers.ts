@@ -1,3 +1,4 @@
+import { isThreddsLayer, threddsEnabled } from '@/utils/threddsSwitch';
 import { BUILDING_DAMAGE_COLORS, ROAD_DAMAGE_COLORS } from '@/theme/colors';
 import { getLossSequentialColors, WIND_SEQUENTIAL_COLORS } from '@/utils/colorSystem';
 import { CountryCode } from '@/types/thredds';
@@ -526,6 +527,24 @@ export function getLayersForCountry(
   selectedEventIds: string[] = [],
   hazardScenarioSelection?: HazardScenarioSelection | null,
   layerMode: HazardLayerMode = 'all'
+): RealWMSLayer[] {
+  const layers = layersForCountry(
+    countryCode,
+    dynamicLayers,
+    selectedEventIds,
+    hazardScenarioSelection,
+    layerMode
+  );
+  // With THREDDS switched off (TC16) only tile and Zarr layers are listed, so nothing asks it for a map
+  return threddsEnabled() ? layers : layers.filter(layer => !isThreddsLayer(layer));
+}
+
+function layersForCountry(
+  countryCode: CountryCode,
+  dynamicLayers: RealWMSLayer[],
+  selectedEventIds: string[],
+  hazardScenarioSelection: HazardScenarioSelection | null | undefined,
+  layerMode: HazardLayerMode
 ): RealWMSLayer[] {
   const countryPartnerLayers = dynamicLayers.filter(layer => layer.countryCode === countryCode);
   if (layerMode === 'planning') {

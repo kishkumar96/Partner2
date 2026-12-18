@@ -127,3 +127,32 @@ describe('partner-proxy forwarded headers', () => {
     expect(await next.text()).toBe('png');
   });
 });
+
+describe('THREDDS switched off (TC16)', () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+    delete process.env.THREDDS_ENABLED;
+  });
+
+  it('refuses a THREDDS path without asking upstream, and still serves the partner API', async () => {
+    process.env.THREDDS_ENABLED = 'false';
+    const fetchMock = jest.fn(async () => new Response('[]', { status: 200 }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const wms = await GET(
+      new NextRequest(
+        'https://x/partner2/api/partner-proxy/thredds/wms/POP/a.nc?SERVICE=WMS&REQUEST=GetMap'
+      ),
+      { params: Promise.resolve({ path: ['thredds', 'wms', 'POP', 'a.nc'] }) }
+    );
+    expect(wms.status).toBe(410);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const api = await GET(
+      new NextRequest('https://x/partner2/api/partner-proxy/partner_api/v1/country/'),
+      { params: Promise.resolve({ path: ['partner_api', 'v1', 'country'] }) }
+    );
+    expect(api.status).toBe(200);
+  });
+});
