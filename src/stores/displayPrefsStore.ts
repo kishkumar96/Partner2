@@ -25,6 +25,9 @@ interface DisplayPrefsState {
   priceYear: number | null;
   setPriceMode: (mode: PriceMode) => void;
   setPriceYear: (year: number | null) => void;
+  /** On-screen language, e.g. "en" or "fr" (TC11); kept when moving between countries that offer it */
+  language: string;
+  setLanguage: (language: string) => void;
 }
 
 /**
@@ -60,4 +63,6 @@ export const useDisplayPrefsStore = create<DisplayPrefsState>(set => ({
   priceYear: null,
   setPriceMode: priceMode => set({ priceMode }),
   setPriceYear: priceYear => set({ priceYear }),
+  language: 'en',
+  setLanguage: language => set({ language }),
 }));

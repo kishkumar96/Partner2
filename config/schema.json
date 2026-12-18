@@ -175,6 +175,13 @@
       "required": ["name", "source", "retrieved", "values"],
       "additionalProperties": false
     },
+    "languages": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z]{2,3}$"
+      }
+    },
     "report": {
       "type": "object",
       "properties": {

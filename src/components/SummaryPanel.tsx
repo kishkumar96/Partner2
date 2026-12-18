@@ -64,6 +64,7 @@ import {
 } from '@/types';
 import { CountryCode, COUNTRIES } from '@/types/thredds';
 import { formatCurrency, formatNumber } from '@/utils/formatters';
+import { useT } from '@/i18n';
 import {
   moneyPrefix,
   pricesLabel,
@@ -269,6 +270,7 @@ export default function SummaryPanel({
   eventName,
   regionalImpacts,
 }: SummaryPanelProps) {
+  const t = useT();
   const geographyUi = selectedCountry
     ? COUNTRY_CONFIGS[selectedCountry].ui
     : {
@@ -739,7 +741,7 @@ export default function SummaryPanel({
           {scenarioTotals ? (
             <>
               <HeroMetric
-                label="Estimated Direct Economic Damage"
+                label={t('summary.damage')}
                 value={formatSummaryCurrency(scenarioTotals.totalLoss, displayCurrency)}
                 subtitle="National loss for this scenario"
                 icon={DollarSign}
@@ -752,7 +754,7 @@ export default function SummaryPanel({
                 </p>
               )}
               <HeroMetric
-                label="Estimated Affected Population"
+                label={t('summary.population')}
                 value={formatSummaryNumber(scenarioTotals.affectedPopulation)}
                 subtitle="People exposed in this scenario"
                 icon={Users}
@@ -831,7 +833,7 @@ export default function SummaryPanel({
       {/* Header */}
       <div className="p-4 space-y-3 border-b border-borderGlow bg-surface/95 backdrop-blur-sm flex-shrink-0">
         <div>
-          <h2 className="text-lg font-semibold text-slate-100">Summary Dashboard</h2>
+          <h2 className="text-lg font-semibold text-slate-100">{t('summary.title')}</h2>
           <p className="text-xs text-slate-400 mt-1">
             {csvTotals
               ? `${csvTotals.districtCount} ${csvTotals.districtCount === 1 ? areaLabelSingular : areaLabelPlural}`
@@ -911,7 +913,7 @@ export default function SummaryPanel({
                   className={`w-2 h-2 rounded-full ${hasActiveFilters ? 'bg-blue-400 animate-pulse' : 'bg-slate-400'}`}
                 />
                 <span className="text-xs font-semibold text-slate-200">
-                  {hasActiveFilters ? 'FILTERED DATA' : 'ALL DATA'}
+                  {hasActiveFilters ? t('summary.filteredData') : t('summary.allData')}
                 </span>
               </div>
               {hasActiveFilters && (
@@ -939,7 +941,7 @@ export default function SummaryPanel({
             <div className="space-y-3">
               {/* Total Economic Damage, with the year whose prices it is in (TC09) */}
               <HeroMetric
-                label={`Estimated Direct Economic Damage${
+                label={`${t('summary.damage')}${
                   !scenarioTotals && pricesLabel(displayCurrency)
                     ? ` (${pricesLabel(displayCurrency)})`
                     : ''
@@ -965,7 +967,7 @@ export default function SummaryPanel({
 
               {/* Affected Population */}
               <HeroMetric
-                label="Estimated Affected Population"
+                label={t('summary.population')}
                 value={formatSummaryNumber(
                   scenarioTotals
                     ? scenarioTotals.affectedPopulation
@@ -1260,7 +1262,7 @@ export default function SummaryPanel({
                     <div className="flex items-center gap-2 mb-3">
                       <Target className="w-4 h-4 text-amber-300" aria-hidden="true" />
                       <h3 className="text-xs font-semibold text-slate-300 uppercase tracking-wide">
-                        Key Insights
+                        {t('summary.keyInsights')}
                       </h3>
                       {hasActiveFilters && (
                         <span className="ml-auto px-2 py-0.5 bg-blue-500/20 text-blue-300 text-[10px] font-bold rounded-full">
@@ -1376,7 +1378,7 @@ export default function SummaryPanel({
                   <div>
                     <div className="flex items-center gap-2 mb-3">
                       <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wide">
-                        Impact Highlights
+                        {t('summary.highlights')}
                       </h4>
                       {hasActiveFilters && (
                         <span className="px-2 py-0.5 bg-blue-500/20 text-blue-300 text-[10px] font-bold rounded-full">
@@ -1734,7 +1736,7 @@ export default function SummaryPanel({
                 className={`w-2 h-2 rounded-full ${hasActiveFilters ? 'bg-blue-400 animate-pulse' : 'bg-slate-400'}`}
               />
               <span className="text-xs font-semibold text-slate-200">
-                {hasActiveFilters ? 'FILTERED DATA' : 'ALL DATA'}
+                {hasActiveFilters ? t('summary.filteredData') : t('summary.allData')}
               </span>
             </div>
             {hasActiveFilters && (
@@ -1984,7 +1986,7 @@ export default function SummaryPanel({
                 className={`w-2 h-2 rounded-full ${hasActiveFilters ? 'bg-blue-400 animate-pulse' : 'bg-slate-400'}`}
               />
               <span className="text-xs font-semibold text-slate-200">
-                {hasActiveFilters ? 'FILTERED DATA' : 'ALL DATA'}
+                {hasActiveFilters ? t('summary.filteredData') : t('summary.allData')}
               </span>
             </div>
             {hasActiveFilters && (
@@ -2310,7 +2312,7 @@ export default function SummaryPanel({
                 className={`w-2 h-2 rounded-full ${hasActiveFilters ? 'bg-blue-400 animate-pulse' : 'bg-slate-400'}`}
               />
               <span className="text-xs font-semibold text-slate-200">
-                {hasActiveFilters ? 'FILTERED DATA' : 'ALL DATA'}
+                {hasActiveFilters ? t('summary.filteredData') : t('summary.allData')}
               </span>
             </div>
             {hasActiveFilters && (
