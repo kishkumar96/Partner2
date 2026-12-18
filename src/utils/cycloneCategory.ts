@@ -1,3 +1,5 @@
+import { formatDisplayStamp, showsLocalTime } from '@/utils/displayTime';
+
 /** Classification is source-specific; a country's location does not establish its scale. */
 export type CycloneScale = 'australian' | 'saffir-simpson';
 export interface CycloneSourceContext {
@@ -80,7 +82,9 @@ export function cycloneScaleLabel(scale?: CycloneScale) {
       : 'Scale unspecified';
 }
 
+/** A track point's time, in the country's own time on its page (TC08), else UTC; the zone is written */
 export function formatCycloneTime(time: Date) {
+  if (showsLocalTime()) return formatDisplayStamp(time);
   return `${time.toLocaleString('en-GB', {
     timeZone: 'UTC',
     month: 'short',

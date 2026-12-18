@@ -1,6 +1,7 @@
 import type { EventRecord } from '@/data/eventRecords';
 import { parseForecastPointsFromGeometry } from '@/utils/cycloneAnimationLoader';
 import { listForecastRuns } from '@/utils/forecastRuns';
+import { formatDisplayStamp, showsLocalTime } from '@/utils/displayTime';
 
 /**
  * Where each advisory of a storm begins.
@@ -213,6 +214,31 @@ export interface ReleaseStep {
   issuedAt: string;
   isLatest: boolean;
   selected: boolean;
+}
+
+/**
+ * The same releases with their labels in the time now shown: the country's own ("18 Nov 21:00 UTC+11") by default
+ * (TC08), or the compact UTC form ("18 Nov 10Z"). Labels are built at load in UTC; this redoes them for display.
+ */
+export function withDisplayLabels(releases: AdvisoryReleases | null): AdvisoryReleases | null {
+  if (!releases) return releases;
+  const stamp = showsLocalTime() ? formatDisplayStamp : formatUtcStamp;
+  return {
+    ...releases,
+    origins: {
+      ...releases.origins,
+      features: releases.origins.features.map(feature => ({
+        ...feature,
+        properties: {
+          ...feature.properties,
+          label: stamp(feature.properties.issuedAt) || feature.properties.label,
+          positionLabel: feature.properties.positionTime
+            ? stamp(feature.properties.positionTime) || feature.properties.positionLabel
+            : feature.properties.positionLabel,
+        },
+      })),
+    },
+  };
 }
 
 /** The storm's advisories oldest first, for stepping through them. */

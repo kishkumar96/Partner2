@@ -1,5 +1,7 @@
 'use client';
 
+import { formatDisplayDateTime } from '@/utils/displayTime';
+
 interface ViewStatusLineProps {
   /** Planning mode: opens the scenario selector so it can be changed from here */
   onChangeScenario?: () => void;
@@ -45,7 +47,7 @@ export function buildViewStatusSegments({
     if (eventName) segments.push(eventName.replace(/^Tropical Cyclone\s+/i, 'TC '));
     const issued = issuedAt ? new Date(issuedAt) : null;
     if (isForecast && issued && !Number.isNaN(issued.getTime())) {
-      segments.push(`track issued ${issued.toISOString().slice(0, 16).replace('T', ' ')} UTC`);
+      segments.push(`track issued ${formatDisplayDateTime(issued)}`);
     }
   }
   if (aggregationLabel) segments.push(`by ${aggregationLabel.toLowerCase()}`);
