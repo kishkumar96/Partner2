@@ -34,6 +34,20 @@ services:
       db:
         condition: service_healthy
 
+  # Every 30 minutes: email RUNNER_ALERT_EMAILS if a runner has gone silent or a run waits in the queue
+  # (TC01). Failed runs are emailed when they fail, so they are left out here (--failed-within-hours 0).
+  queue-monitor:
+    build: .
+    restart: unless-stopped
+    command: >
+      sh -c "while true; do
+      python manage.py check_runner_health --email --failed-within-hours 0 || true;
+      sleep 1800; done"
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+
   db:
     image: postgres:14
     restart: unless-stopped

@@ -16,6 +16,7 @@ import logging
 import re
 
 from django.conf import settings
+from django.core.mail import send_mail
 from django.db import transaction
 from django.db.models import Prefetch, Q
 from django.utils import timezone
@@ -182,7 +183,31 @@ def finish_run(run: ModelRun, status: str, error: str = "", external_url: str = 
 
     if status == ModelRun.COMPLETE:
         return publish_run_to_event(run)
+    # A failed run is told to the team at once (TC01), not only when check_runner_health next runs
+    transaction.on_commit(lambda: alert_failed_run(run))
     return None
+
+
+def alert_failed_run(run: ModelRun) -> bool:
+    """Email RUNNER_ALERT_EMAILS that a run failed; False when nobody is configured or sending failed."""
+    recipients = [a.strip() for a in getattr(settings, "RUNNER_ALERT_EMAILS", "").split(",") if a.strip()]
+    if not recipients:
+        return False
+    track = run.tc_track
+    body = "\n".join(
+        [
+            f"Run {run.pk} ({run.name}) failed.",
+            f"Track: {track.cyclone_name or track.pk} ({track.issued_agency or 'agency not recorded'})",
+            f"Error: {(run.error or 'no reason recorded')[:1000]}",
+            "Nothing was published. Re-queue the track from the operator console once the cause is fixed.",
+        ]
+    )
+    try:
+        sent = send_mail(f"Cyclone model run failed: {run.name}", body, None, recipients)
+    except Exception:  # a mail outage must not hide the failure itself, which is recorded on the run
+        logger.exception("Could not email the failure of model run %s", run.pk)
+        return False
+    return sent > 0
 
 
 def publish_run_to_event(run: ModelRun, country_id: int | None = None) -> Event | None:
