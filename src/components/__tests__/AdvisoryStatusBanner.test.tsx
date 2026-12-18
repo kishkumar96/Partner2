@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import AdvisoryStatusBanner from '../AdvisoryStatusBanner';
 import type { AdvisoryStatus } from '@/utils/forecastInsight';
 
-const age = { hours: 50, label: '2 days ago', stale: true };
+const age = { hours: 30, label: '1 day ago', stale: true };
 
 describe('AdvisoryStatusBanner', () => {
   it('says plainly that a newer advisory exists and offers one button to it', () => {
@@ -18,7 +18,7 @@ describe('AdvisoryStatusBanner', () => {
     const banner = screen.getByTestId('advisory-banner');
     expect(banner).toHaveAttribute('data-state', 'older');
     expect(banner).toHaveTextContent('This is not the latest forecast');
-    expect(banner).toHaveTextContent('issued 17 Oct 12:00 UTC (2 days ago)');
+    expect(banner).toHaveTextContent('issued 17 Oct 12:00 UTC (1 day ago)');
     expect(banner).toHaveTextContent(
       '7 newer ones have been issued; the latest is 19 Oct 12:00 UTC'
     );
@@ -76,8 +76,8 @@ describe('AdvisoryStatusBanner', () => {
     expect(banner).toHaveTextContent('No newer advisory received since 18 Oct 12:00 UTC');
     expect(banner).toHaveTextContent('Confirm with the issuing agency before acting');
     expect(banner).not.toHaveTextContent(/check for (a )?newer/i);
-    // Two days quiet is overdue, not yet "the storm may be over"
-    expect(banner).not.toHaveTextContent('may be over');
+    // A day quiet is overdue, not yet "No active cyclone"
+    expect(banner).not.toHaveTextContent('No active cyclone');
   });
 
   it('is a quiet line when this is the latest, recent advisory', () => {
@@ -106,12 +106,12 @@ describe('AdvisoryStatusBanner', () => {
 
     const banner = screen.getByTestId('advisory-banner');
     expect(banner).toHaveAttribute('data-variant', 'bar');
-    expect(banner).toHaveAttribute('data-state', 'aging');
-    expect(banner).toHaveTextContent(
-      'No newer advisory received since 19 Oct 12:00 UTC (14 days ago)'
-    );
-    expect(banner).toHaveTextContent('The storm may be over');
-    expect(banner).toHaveTextContent('Confirm with the issuing agency before acting');
+    expect(banner).toHaveAttribute('data-state', 'no-active');
+    expect(banner).toHaveTextContent('No active cyclone.');
+    expect(banner).toHaveTextContent('Last advisory received 19 Oct 12:00 UTC (14 days ago)');
+    expect(banner).toHaveTextContent('confirm with the issuing agency');
+    // Neutral, not the amber of a late advisory
+    expect(banner.className).not.toMatch(/amber/);
   });
 
   it('fits beside the event picker as a pill, with a way to the latest', () => {
@@ -131,7 +131,7 @@ describe('AdvisoryStatusBanner', () => {
     expect(onSwitch).toHaveBeenCalledTimes(1);
   });
 
-  it('the header pill says "Latest received advisory" once the quiet is long, and not "latest" or "check for newer"', () => {
+  it('the header pill says "No active cyclone" once past 48 h, and not "latest" or "check for newer"', () => {
     const quiet: AdvisoryStatus = {
       kind: 'latest-aging',
       issuedAt: '2026-10-14T12:00:00Z',
@@ -140,9 +140,12 @@ describe('AdvisoryStatusBanner', () => {
     };
     const { unmount } = render(<AdvisoryStatusBanner variant="pill" status={quiet} />);
     expect(screen.getByTestId('advisory-banner')).toHaveTextContent(
-      'Latest received advisory · issued 5 days ago · priorities unverified'
+      'No active cyclone · last advisory 5 days ago · priorities unverified'
     );
-    expect(screen.getByTestId('advisory-banner').getAttribute('title')).toMatch(/may be over/);
+    expect(screen.getByTestId('advisory-banner')).toHaveAttribute('data-state', 'no-active');
+    expect(screen.getByTestId('advisory-banner').getAttribute('title')).toMatch(
+      /Last advisory received/
+    );
     unmount();
 
     const { unmount: unmount2 } = render(

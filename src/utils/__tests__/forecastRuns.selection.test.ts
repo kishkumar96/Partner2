@@ -177,11 +177,11 @@ describe('groupForecastRuns and newestUsableRun', () => {
     isLatest: false,
   });
 
-  it('calls a storm active up to 72 hours after its newest advisory, and past after that', () => {
-    expect(STORM_ACTIVE_WITHIN_HOURS).toBe(72);
-    const exactly72 = new Date(NOW - 72 * 3_600_000).toISOString();
-    const justOver = new Date(NOW - 72 * 3_600_000 - 1).toISOString();
-    expect(groupForecastRuns([run('a', 'A', exactly72)], NOW)[0].active).toBe(true);
+  it('calls a storm active up to 48 hours after its newest advisory, and past after that (TC12)', () => {
+    expect(STORM_ACTIVE_WITHIN_HOURS).toBe(48);
+    const exactly48 = new Date(NOW - 48 * 3_600_000).toISOString();
+    const justOver = new Date(NOW - 48 * 3_600_000 - 1).toISOString();
+    expect(groupForecastRuns([run('a', 'A', exactly48)], NOW)[0].active).toBe(true);
     expect(groupForecastRuns([run('a', 'A', justOver)], NOW)[0].active).toBe(false);
   });
 

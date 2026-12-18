@@ -9,7 +9,7 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import { noNewerParts } from '@/utils/advisoryWording';
+import { newestAdvisoryState, noNewerParts } from '@/utils/advisoryWording';
 import AdvisoryStatusBanner from './AdvisoryStatusBanner';
 import ForecastTrendChart from './ForecastTrendChart';
 import { windAreaLabel } from '@/utils/windScale';
@@ -149,7 +149,13 @@ export default function ForecastSummaryView({
         {!showStatus && insight.status.kind !== 'latest' && (
           <p
             data-testid="summary-advisory-age"
-            className="mt-1 text-sm font-semibold leading-snug text-amber-200"
+            className={`mt-1 text-sm font-semibold leading-snug ${
+              // "No active cyclone" is not a warning about the forecast on screen: neutral, as in the banner
+              insight.status.kind === 'latest-aging' &&
+              newestAdvisoryState(insight.status.age?.hours) === 'quiet'
+                ? 'text-slate-200'
+                : 'text-amber-200'
+            }`}
           >
             {insight.status.kind === 'unknown-time' ? (
               <>Advisory issue time unavailable: its age cannot be verified.</>

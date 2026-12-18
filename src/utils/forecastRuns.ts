@@ -216,8 +216,13 @@ export function assessmentGap(
   return { forecastStorm: storm, assessmentName: assessment.name };
 }
 
-/** A storm with an advisory this recent is still active; older ones are past storms */
-export const STORM_ACTIVE_WITHIN_HOURS = 72;
+/**
+ * A storm with an advisory this recent is still active; older ones are past storms, and with none active the
+ * dashboard says "No active cyclone" (TC12). One limit for the landing card, storm picker, badge and banner.
+ * 48 h is provisional until the countries agree it: long enough that a late advisory (normally every 6 h)
+ * does not end a storm early, short enough that a finished storm stops looking current within two days.
+ */
+export const STORM_ACTIVE_WITHIN_HOURS = 48;
 
 export interface StormGroup {
   storm: string;

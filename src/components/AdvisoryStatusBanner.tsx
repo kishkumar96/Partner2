@@ -2,7 +2,12 @@
 
 import { AlertTriangle, CheckCircle2, Clock } from 'lucide-react';
 import { utcStamp, type AdvisoryStatus } from '@/utils/forecastInsight';
-import { newestAdvisoryState, noNewerParts, noNewerSentence } from '@/utils/advisoryWording';
+import {
+  NO_ACTIVE_CYCLONE,
+  newestAdvisoryState,
+  noNewerParts,
+  noNewerSentence,
+} from '@/utils/advisoryWording';
 import { defaultThresholds } from '@/utils/responsePriority';
 
 /**
@@ -26,6 +31,10 @@ export default function AdvisoryStatusBanner({
   const age = status.age?.label;
   const hours = status.age?.hours;
   const quiet = newestAdvisoryState(hours) === 'quiet';
+  // Past the active limit there is no storm to warn about: neutral, not the amber of a late advisory (TC12)
+  const tone = quiet
+    ? { box: 'border-slate-500/50 bg-slate-700/40 text-slate-100', icon: 'text-slate-300' }
+    : { box: 'border-amber-400/40 bg-amber-500/10 text-amber-100', icon: 'text-amber-300' };
 
   // No usable issue time (TD-013): it cannot be called latest, current or old, and nothing about it is verified
   if (status.kind === 'unknown-time') {
@@ -71,24 +80,26 @@ export default function AdvisoryStatusBanner({
       <span
         role="status"
         data-testid="advisory-banner"
-        data-state={older ? 'older' : 'aging'}
+        data-state={older ? 'older' : quiet ? 'no-active' : 'aging'}
         data-variant="pill"
         title={
           older
             ? `Not the latest forecast: ${status.newer!.count} newer, latest ${utcStamp(status.newer!.issuedAt)}`
             : noNewerSentence(hours, issued, age)
         }
-        className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold leading-snug text-amber-100"
+        className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold leading-snug ${
+          older ? 'border-amber-400/50 bg-amber-500/15 text-amber-100' : tone.box
+        }`}
       >
         {older ? (
           <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0 text-amber-300" aria-hidden="true" />
         ) : (
-          <Clock className="h-3.5 w-3.5 flex-shrink-0 text-amber-300" aria-hidden="true" />
+          <Clock className={`h-3.5 w-3.5 flex-shrink-0 ${tone.icon}`} aria-hidden="true" />
         )}
         <span className="truncate">
           {older
             ? `Not the latest · ${status.newer!.count} newer`
-            : `${quiet ? 'Latest received advisory' : 'No newer advisory'} · issued ${age ?? issued}${
+            : `${quiet ? `${NO_ACTIVE_CYCLONE} · last advisory` : 'No newer advisory · issued'} ${age ?? issued}${
                 // The same cut-off as the priority panel's default, so the header and the panel agree
                 hours != null && hours > defaultThresholds().staleAfterHours
                   ? ' · priorities unverified'
@@ -183,11 +194,11 @@ export default function AdvisoryStatusBanner({
         <div
           role="status"
           data-testid="advisory-banner"
-          data-state="aging"
+          data-state={quiet ? 'no-active' : 'aging'}
           data-variant="bar"
-          className="flex items-center gap-2 rounded-lg border border-amber-400/40 bg-amber-500/10 px-3 py-1 text-xs leading-snug text-amber-100 sm:text-sm"
+          className={`flex items-center gap-2 rounded-lg border px-3 py-1 text-xs leading-snug sm:text-sm ${tone.box}`}
         >
-          <Clock className="h-4 w-4 flex-shrink-0 text-amber-300" aria-hidden="true" />
+          <Clock className={`h-4 w-4 flex-shrink-0 ${tone.icon}`} aria-hidden="true" />
           <p className="min-w-0">
             <span className="font-semibold">{noNewerParts(hours, issued, age).headline}.</span>{' '}
             {noNewerParts(hours, issued, age).detail}
@@ -199,11 +210,11 @@ export default function AdvisoryStatusBanner({
       <div
         role="status"
         data-testid="advisory-banner"
-        data-state="aging"
-        className="rounded-xl border border-amber-400/40 bg-amber-500/10 p-3 text-sm leading-snug text-amber-100"
+        data-state={quiet ? 'no-active' : 'aging'}
+        className={`rounded-xl border p-3 text-sm leading-snug ${tone.box}`}
       >
         <p className="flex items-start gap-2">
-          <Clock className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-300" aria-hidden="true" />
+          <Clock className={`mt-0.5 h-4 w-4 flex-shrink-0 ${tone.icon}`} aria-hidden="true" />
           <span>{noNewerSentence(hours, issued, age)}</span>
         </p>
       </div>
