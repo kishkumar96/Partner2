@@ -2406,6 +2406,48 @@ export default function DashboardView({
     [forecastRecord, forecastRuns, assessmentRecord, scenarioLayersByCategory]
   );
 
+  // Once a view has loaded, read the other event mode's data in the background (TC15). Switching to
+  // Post-disaster first took 5-10 s while its risk tables (about 2.5 MB for Vanuatu) downloaded; the
+  // loader keeps what it read and shares a read still in flight, so the switch then has nothing to wait
+  // for. Once per country and event, after a pause so it does not compete with the view being opened.
+  const prefetchedEventsRef = useRef(new Set<string>());
+  const prefetchAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (isLoadingData || modeUnresolved || !forecastRecord || !assessmentRecord) return;
+    const other =
+      analysisMode === 'forecast'
+        ? assessmentRecord
+        : analysisMode === 'assessment'
+          ? forecastRecord
+          : null;
+    if (!other) return;
+    const key = `${selectedCountry}:${other.id}`;
+    if (prefetchedEventsRef.current.has(key)) return;
+    const timer = window.setTimeout(() => {
+      prefetchedEventsRef.current.add(key);
+      const controller = new AbortController();
+      prefetchAbortRef.current = controller;
+      void loadAllRealData({
+        signal: controller.signal,
+        includeDamagedAssets: true,
+        includeSupplementaryData: true,
+        countryCode: selectedCountry,
+        selectedEventIds: [other.id],
+        dateRange: filtersRef.current.dateRange,
+      }).catch(() => prefetchedEventsRef.current.delete(key));
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [
+    isLoadingData,
+    modeUnresolved,
+    analysisMode,
+    forecastRecord,
+    assessmentRecord,
+    selectedCountry,
+  ]);
+  // A background read for another country is no use once the country changes
+  useEffect(() => () => prefetchAbortRef.current?.abort('Country changed'), [selectedCountry]);
+
   // The header's event picker: forecast storms with their advisories, then observed events
   const stormGroups = useMemo(() => groupForecastRuns(forecastRuns, now), [forecastRuns, now]);
   const observedEventOptions = useMemo(

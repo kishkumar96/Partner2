@@ -72,14 +72,42 @@ async function readJson(response: Response): Promise<unknown> {
   return plain.json();
 }
 
-/** One download per file; a failure is not remembered, so the next request tries again. */
+/** How long a file the bucket said was not there is taken as still missing (TC15) */
+const MISSING_FOR_MS = 5 * 60_000;
+/**
+ * The bucket answers a missing file with a 404 that has no CORS headers, so the browser reports it as a
+ * network error, not a 404. Such an error is taken as "missing" too, but only for a minute, so a real
+ * outage is retried soon.
+ */
+const UNREACHABLE_FOR_MS = 60_000;
+const missingUntil = new Map<string, number>();
+
+/**
+ * One download per file. A file the bucket says is not there is taken as missing for a while: every mode
+ * switch asked again and waited up to 2 s for the same answer (TC15), yet a file published while the page
+ * is open still turns up. Other HTTP failures are not remembered.
+ */
 function fetchFile(url: string, signal?: AbortSignal): Promise<unknown> {
+  const until = missingUntil.get(url);
+  if (until !== undefined && Date.now() < until) {
+    return Promise.reject(new Error(`${url}: not published`));
+  }
   let pending = files.get(url);
   if (!pending) {
-    pending = fetch(url, { signal }).then(response => {
-      if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-      return readJson(response);
-    });
+    pending = fetch(url, { signal }).then(
+      response => {
+        if (response.status === 404 || response.status === 403) {
+          missingUntil.set(url, Date.now() + MISSING_FOR_MS);
+        }
+        if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+        missingUntil.delete(url);
+        return readJson(response);
+      },
+      (error: unknown) => {
+        if (!signal?.aborted) missingUntil.set(url, Date.now() + UNREACHABLE_FOR_MS);
+        throw error;
+      }
+    );
     files.set(url, pending);
     pending.catch(() => files.delete(url));
   }
@@ -88,6 +116,7 @@ function fetchFile(url: string, signal?: AbortSignal): Promise<unknown> {
 
 export function clearScenarioLossesCache(): void {
   files.clear();
+  missingUntil.clear();
   bases.clear();
 }
 

@@ -1829,6 +1829,49 @@ async function fetchPartnerCollection(
   if (missingPartnerPaths.has(partnerPathOf(url))) return null;
   const hit = partnerResponseCache.get(url);
   if (hit && Date.now() - hit.at < PARTNER_RESPONSE_TTL_MS) return JSON.parse(hit.body);
+  // A read with its own skip rule cannot be shared: another caller's rule may want the body
+  if (shouldRead) return fetchAndCache(url, signal, shouldRead);
+  // One download per URL at a time (TC15): the background read of the other mode and a switch to it
+  // made while that read is still running share it. The shared read is not tied to any caller's signal,
+  // so one caller giving up does not cancel it for the others; each caller stops waiting on its own.
+  let shared = partnerRequestsInFlight.get(url);
+  if (!shared) {
+    shared = fetchAndCache(url, undefined, undefined).finally(() =>
+      partnerRequestsInFlight.delete(url)
+    );
+    partnerRequestsInFlight.set(url, shared);
+  }
+  const payload = await untilAborted(shared, signal);
+  return payload === undefined ? null : JSON.parse(JSON.stringify(payload));
+}
+
+const partnerRequestsInFlight = new Map<string, Promise<unknown>>();
+
+/** The promise's value, or undefined as soon as the signal aborts */
+export function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T | undefined> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.resolve(undefined);
+  return new Promise(resolve => {
+    const onAbort = () => resolve(undefined);
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      value => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      () => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(undefined);
+      }
+    );
+  });
+}
+
+async function fetchAndCache(
+  url: string,
+  signal: AbortSignal | undefined,
+  shouldRead: ((response: Response) => boolean) | undefined
+): Promise<unknown> {
   const payload = await fetchPartnerCollectionUncached(url, signal, shouldRead);
   // A failed or aborted request answers null; asking again later is right for those
   if (payload != null && !signal?.aborted) {
