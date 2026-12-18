@@ -116,6 +116,7 @@ import {
   deserializeMapState,
   inspectMapState,
   serializeMapState,
+  countryDefaultView,
   MapURLState,
 } from '@/utils/urlState';
 import {
@@ -834,7 +835,9 @@ export default function DashboardView({
           ...state,
         };
 
-        const params = serializeMapState(fullState);
+        const params = serializeMapState(fullState, {
+          defaultView: countryDefaultView(COUNTRIES[selectedCountry]),
+        });
         const newUrl = `${pathname}?${params.toString()}`;
         const newSearch = `?${params.toString()}`;
         const currentUrl = `${window.location.pathname}${window.location.search}`;
@@ -894,6 +897,7 @@ export default function DashboardView({
       showBuildingsLayer,
       showRoadsLayer,
       forecastLayerControls,
+      selectedCountry,
       pathname,
       router,
     ]
@@ -3710,7 +3714,9 @@ export default function DashboardView({
                 data-tour="export-controls"
               >
                 <ShareLinkButton
-                  path={`/${CODE_TO_SLUG[selectedCountry]}`}
+                  // The two-letter path (/vu) redirects to the country page: short enough to read out (TC14)
+                  path={`/${selectedCountry.toLowerCase()}`}
+                  defaultView={countryDefaultView(COUNTRIES[selectedCountry])}
                   mapState={{
                     center: mapInstance
                       ? {
