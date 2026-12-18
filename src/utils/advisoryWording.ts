@@ -11,16 +11,19 @@ import { defaultThresholds } from '@/utils/responsePriority';
  * They used to. A storm was "past" after 72 hours, the newest advisory was "Latest" however old, and the
  * banner told people to "check for newer" after 12: so a storm five days quiet was past, latest and possibly
  * superseded all at once. The dashboard can only know what it has received, so it says that, and says when
- * the quiet has gone on long enough that the storm may be over. It cannot tell a finished storm from a feed
- * that has stopped, and does not pretend to.
+ * the quiet has gone on long enough to call the storm over. It cannot tell a finished storm from a feed
+ * that has stopped, so "No active cyclone" always comes with the last advisory's time and a line to confirm.
  *
  *   up to 12 h        current  the newest advisory, nothing to add (12 h is when the banner has always appeared)
- *   12 h to 72 h      overdue  still the newest, but nothing newer has come in
- *   over 72 h         quiet    "Last received", and the storm may be over (the picker calls it past)
+ *   12 h to 48 h      overdue  still the newest, but nothing newer has come in
+ *   over 48 h         quiet    "No active cyclone": the storm is a past one, its advisory "Last received" (TC12)
  *
  * Separate rule, not changed here: priorities are greyed out after 24 h (responsePriority staleAfterHours).
  */
 export type NewestAdvisoryState = 'current' | 'overdue' | 'quiet';
+
+/** What the dashboard says once the newest advisory of every storm is older than the active limit (TC12) */
+export const NO_ACTIVE_CYCLONE = 'No active cyclone';
 
 export function newestAdvisoryState(
   hours: number | null | undefined,
@@ -45,11 +48,16 @@ export function noNewerParts(
   issued: string | null,
   age: string | undefined
 ): { headline: string; detail: string } {
-  const since = issued ? ` since ${issued}${age ? ` (${age})` : ''}` : '';
-  const over = newestAdvisoryState(hours) === 'quiet' ? 'The storm may be over. ' : '';
+  const when = issued ? `${issued}${age ? ` (${age})` : ''}` : '';
+  if (newestAdvisoryState(hours) === 'quiet') {
+    return {
+      headline: NO_ACTIVE_CYCLONE,
+      detail: `${when ? `Last advisory received ${when}. ` : ''}If a storm is approaching, confirm with the issuing agency.`,
+    };
+  }
   return {
-    headline: `No newer advisory received${since}`,
-    detail: `${over}Confirm with the issuing agency before acting.`,
+    headline: `No newer advisory received${when ? ` since ${when}` : ''}`,
+    detail: 'Confirm with the issuing agency before acting.',
   };
 }
 
@@ -82,11 +90,9 @@ export function mapStatusLine(status: AdvisoryStatus | null | undefined): string
       ? ' · priorities unverified'
       : '';
   if (status.kind === 'latest-aging') {
-    const label =
-      newestAdvisoryState(status.age?.hours) === 'quiet'
-        ? 'Latest received advisory'
-        : 'No newer advisory';
-    return `${label} · ${when}${unverified}`;
+    if (newestAdvisoryState(status.age?.hours) === 'quiet')
+      return `${NO_ACTIVE_CYCLONE} · last advisory ${when}${unverified}`;
+    return `No newer advisory · ${when}${unverified}`;
   }
   return `Advisory ${when}`;
 }

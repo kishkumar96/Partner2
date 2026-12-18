@@ -3,15 +3,28 @@ import { landingEventStatus, ageLabel } from '../landingEventStatus';
 const now = Date.parse('2026-12-02T12:00:00Z');
 
 describe('landingEventStatus', () => {
-  it('flags a 14-day-old forecast as having nothing newer, without calling it active', () => {
+  it('says "No active cyclone" for a 14-day-old forecast and dates its last advisory (TC12)', () => {
     const s = landingEventStatus(
       { date: '2026-11-18', trackIssuedTime: '2026-11-18T12:00:00Z', eventKind: 'forecast' },
       now
     );
     expect(s.state).toBe('quiet');
-    expect(s.note).toBe('No newer advisory received');
-    expect(s.dateLabel).toBe('Latest advisory issued');
+    expect(s.headline).toBe('No active cyclone');
+    expect(s.note).toBeNull();
+    expect(s.dateLabel).toBe('Last advisory issued');
     expect(s.age).toBe('14 days ago');
+  });
+  it('still calls a 30-hour-old forecast the latest, with nothing newer received', () => {
+    const s = landingEventStatus(
+      { date: '2026-12-01', trackIssuedTime: '2026-12-01T06:00:00Z', eventKind: 'forecast' },
+      now
+    );
+    expect(s).toMatchObject({
+      state: 'overdue',
+      headline: null,
+      note: 'No newer advisory received',
+      dateLabel: 'Latest advisory issued',
+    });
   });
   it('dates a forecast by its issue time, not the whole-day record date', () => {
     const s = landingEventStatus(
@@ -44,6 +57,7 @@ describe('landingEventStatus', () => {
         age: null,
         state: null,
         note: 'Cannot tell whether this is the latest advisory or how old it is',
+        headline: null,
       });
     }
   });

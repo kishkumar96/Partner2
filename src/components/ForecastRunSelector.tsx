@@ -1,6 +1,6 @@
 'use client';
 
-import { newestBadgeLabel } from '@/utils/advisoryWording';
+import { NO_ACTIVE_CYCLONE, newestBadgeLabel } from '@/utils/advisoryWording';
 import { useNow } from '@/utils/useNow';
 import { formatDisplayDateTime } from '@/utils/displayTime';
 import { advisoryAge } from '@/utils/forecastBriefing';
@@ -265,6 +265,11 @@ export default function ForecastRunSelector({
           {active.length > 1 && (
             <p className="text-[11px] text-amber-200" data-testid="active-storms">
               {active.length} active storms: {active.map(group => group.storm).join(', ')}
+            </p>
+          )}
+          {latestPast.length > 0 && (
+            <p className="text-[11px] text-slate-300" data-testid="no-active-cyclone">
+              {NO_ACTIVE_CYCLONE}. Most recent storm:
             </p>
           )}
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Storm">

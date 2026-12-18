@@ -3,7 +3,7 @@
  *
  *   12 h  feed freshness      "No newer advisory received"   (strictly more than 12 h)
  *   24 h  priority validity   priorities shown Grey          (strictly more than 24 h; tested in responsePriority.rules)
- *   72 h  last received       "the storm may be over"        (strictly more than 72 h)
+ *   48 h  no active cyclone   storm moves to past events     (strictly more than 48 h; TC12, cut-off provisional)
  *
  * These are application policy, not meteorological standards, and none of them says a cyclone is active or a
  * forecast valid. The tests fix the numbers and the strictness so a change to either is deliberate.
@@ -20,25 +20,25 @@ const ISSUED = '2026-11-18T18:00:00Z';
 const after = (hours: number) => Date.parse(ISSUED) + hours * HOUR;
 
 describe('the three thresholds', () => {
-  it('are 12, 24 and 72 hours, in that order', () => {
+  it('are 12, 24 and 48 hours, in that order', () => {
     expect(STALE_AFTER_HOURS).toBe(12);
     expect(defaultThresholds().staleAfterHours).toBe(24);
-    expect(STORM_ACTIVE_WITHIN_HOURS).toBe(72);
-    // the feed warning comes first, then priorities go Grey, then "may be over"
+    expect(STORM_ACTIVE_WITHIN_HOURS).toBe(48);
+    // the feed warning comes first, then priorities go Grey, then "No active cyclone"
     expect(STALE_AFTER_HOURS).toBeLessThan(defaultThresholds().staleAfterHours);
     expect(defaultThresholds().staleAfterHours).toBeLessThan(STORM_ACTIVE_WITHIN_HOURS);
   });
 });
 
-describe('newestAdvisoryState (12 h and 72 h)', () => {
+describe('newestAdvisoryState (12 h and 48 h)', () => {
   it.each([
     [0, 'current'],
     [11.99, 'current'],
     [12, 'current'], // strictly more than 12 h
     [12.01, 'overdue'],
-    [71.99, 'overdue'],
-    [72, 'overdue'], // strictly more than 72 h
-    [72.01, 'quiet'],
+    [47.99, 'overdue'],
+    [48, 'overdue'], // strictly more than 48 h
+    [48.01, 'quiet'],
     [10_000, 'quiet'],
     [-5, 'current'], // a future-dated advisory is not stale
   ] as Array<[number, string]>)('%s h is %s', (hours, state) => {
@@ -52,20 +52,20 @@ describe('newestAdvisoryState (12 h and 72 h)', () => {
   });
 
   it('labels the newest advisory "Latest" until the quiet state, then "Last received"', () => {
-    expect(newestBadgeLabel(72)).toBe('Latest');
-    expect(newestBadgeLabel(72.01)).toBe('Last received');
+    expect(newestBadgeLabel(48)).toBe('Latest');
+    expect(newestBadgeLabel(48.01)).toBe('Last received');
     expect(newestBadgeLabel(1)).toBe('Latest');
   });
 
-  it('says the storm may be over only in the quiet state, and always says to confirm', () => {
+  it('says "No active cyclone" only in the quiet state, with the last advisory, and always says to confirm', () => {
     const overdue = noNewerSentence(40, '18 Nov 18:00 UTC', '1 day ago');
     const quiet = noNewerSentence(100, '18 Nov 18:00 UTC', '4 days ago');
-    expect(overdue).not.toContain('may be over');
-    expect(quiet).toContain('The storm may be over.');
-    for (const text of [overdue, quiet]) {
-      expect(text).toContain('No newer advisory received since 18 Nov 18:00 UTC');
-      expect(text).toContain('Confirm with the issuing agency before acting.');
-    }
+    expect(overdue).not.toContain('No active cyclone');
+    expect(overdue).toContain('No newer advisory received since 18 Nov 18:00 UTC');
+    expect(overdue).toContain('Confirm with the issuing agency before acting.');
+    expect(quiet).toMatch(/^No active cyclone\. /);
+    expect(quiet).toContain('Last advisory received 18 Nov 18:00 UTC (4 days ago)');
+    expect(quiet).toContain('confirm with the issuing agency');
   });
 });
 
@@ -127,10 +127,18 @@ describe('the landing card applies the same policy to the advisory issue time', 
       after(hours)
     );
 
-  it('shows no warning up to 12 h, then "No newer advisory received", for any later age', () => {
+  it('shows no warning up to 12 h, "No newer advisory received" up to 48 h, then "No active cyclone"', () => {
     expect(card(12).note).toBeNull();
-    for (const h of [12.01, 30, 72, 72.01, 500]) {
+    for (const h of [12.01, 30, 48]) {
       expect(card(h).note).toBe('No newer advisory received');
+      expect(card(h).headline).toBeNull();
+    }
+    for (const h of [48.01, 72, 500]) {
+      expect(card(h)).toMatchObject({
+        headline: 'No active cyclone',
+        note: null,
+        dateLabel: 'Last advisory issued',
+      });
     }
   });
 

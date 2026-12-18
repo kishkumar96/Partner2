@@ -57,16 +57,31 @@ export default function CountryLatestEvent({ countryCode }: { countryCode: strin
 
   if (state === 'loading') return <p className="mt-3 text-xs text-slate-500">Checking events…</p>;
   if (state === 'none') return <p className="mt-3 text-xs text-slate-500">No events yet</p>;
-  const kind = state.eventKind ? KIND_LABEL[state.eventKind] : state.isForecast ? 'Forecast' : null;
   const status = landingEventStatus(state, now);
+  const ended = status.state === 'quiet';
+  const kind = ended
+    ? 'Past storm'
+    : state.eventKind
+      ? KIND_LABEL[state.eventKind]
+      : state.isForecast
+        ? 'Forecast'
+        : null;
   const unavailable = status.dateLabel === 'Advisory issue time unavailable';
-  const issued = status.dateLabel === 'Latest advisory issued' ? state.trackIssuedTime : undefined;
+  const issued = status.state !== null ? state.trackIssuedTime : undefined;
   // With no issue time the card says so and shows no date: the event's date must not stand in for it (TD-013)
   const date = unavailable ? '' : issued ? utcStamp(issued) : shortDate(state.date);
   return (
-    <div className="mt-3 text-xs text-slate-300">
-      <p>
-        <span className="font-semibold text-slate-100">{state.name}</span>
+    <div className="mt-3 text-xs text-slate-300" data-testid="country-latest-event">
+      {status.headline && (
+        <p className="mb-0.5 font-semibold text-emerald-200" data-testid="no-active-cyclone">
+          {status.headline}
+        </p>
+      )}
+      <p className={ended ? 'text-slate-400' : undefined}>
+        {ended ? 'Last: ' : ''}
+        <span className={ended ? 'text-slate-300' : 'font-semibold text-slate-100'}>
+          {state.name}
+        </span>
         {kind ? ` · ${kind}` : ''}
       </p>
       {(date || unavailable) && (

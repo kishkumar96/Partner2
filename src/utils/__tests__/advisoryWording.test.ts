@@ -10,14 +10,14 @@ import { STORM_ACTIVE_WITHIN_HOURS, groupForecastRuns } from '../forecastRuns';
 import { STALE_AFTER_HOURS } from '../forecastBriefing';
 
 describe('newestAdvisoryState', () => {
-  it('is current up to the banner’s own 12 hours, overdue after, quiet after 72', () => {
+  it('is current up to the banner’s own 12 hours, overdue after, quiet after 48', () => {
     expect(STALE_AFTER_HOURS).toBe(12);
-    expect(STORM_ACTIVE_WITHIN_HOURS).toBe(72);
+    expect(STORM_ACTIVE_WITHIN_HOURS).toBe(48);
     expect(newestAdvisoryState(0)).toBe('current');
     expect(newestAdvisoryState(12)).toBe('current');
     expect(newestAdvisoryState(12.01)).toBe('overdue');
-    expect(newestAdvisoryState(72)).toBe('overdue');
-    expect(newestAdvisoryState(72.01)).toBe('quiet');
+    expect(newestAdvisoryState(48)).toBe('overdue');
+    expect(newestAdvisoryState(48.01)).toBe('quiet');
     expect(newestAdvisoryState(24 * 30)).toBe('quiet');
   });
 
@@ -32,7 +32,7 @@ describe('the wording', () => {
   it('keeps "Latest" until the quiet is long, then says "Last received"', () => {
     expect(newestBadgeLabel(1)).toBe('Latest');
     expect(newestBadgeLabel(48)).toBe('Latest');
-    expect(newestBadgeLabel(73)).toBe('Last received');
+    expect(newestBadgeLabel(49)).toBe('Last received');
   });
 
   it('says what is known, then what it cannot know, then what to do: never "check for newer"', () => {
@@ -40,8 +40,9 @@ describe('the wording', () => {
     expect(overdue.headline).toBe('No newer advisory received since 18 Nov 18:00 UTC (1 day ago)');
     expect(overdue.detail).toBe('Confirm with the issuing agency before acting.');
     const quiet = noNewerParts(120, '18 Nov 18:00 UTC', '5 days ago');
+    expect(quiet.headline).toBe('No active cyclone');
     expect(quiet.detail).toBe(
-      'The storm may be over. Confirm with the issuing agency before acting.'
+      'Last advisory received 18 Nov 18:00 UTC (5 days ago). If a storm is approaching, confirm with the issuing agency.'
     );
     expect(noNewerSentence(120, '18 Nov 18:00 UTC', '5 days ago')).not.toMatch(/check for/i);
   });
@@ -68,7 +69,7 @@ describe('the storm picker, the badge and the wording cannot disagree', () => {
       NOW
     )[0];
 
-  it.each([1, 11, 13, 30, 71, 73, 100, 500])(
+  it.each([1, 11, 13, 30, 47, 49, 71, 73, 100, 500])(
     'at %s hours: "past" in the picker exactly when the badge says "Last received"',
     hours => {
       const past = !group(hours).active;
@@ -102,9 +103,9 @@ describe('mapStatusLine', () => {
     );
   });
 
-  it('says "Latest received" and that priorities are unverified once the quiet is long', () => {
+  it('says "No active cyclone" with the last advisory, and that priorities are unverified, past 48 h', () => {
     expect(mapStatusLine(at('latest-aging', 96))).toBe(
-      'Latest received advisory · issued 18 Nov 18:00 UTC (96 hours ago) · priorities unverified'
+      'No active cyclone · last advisory issued 18 Nov 18:00 UTC (96 hours ago) · priorities unverified'
     );
     expect(mapStatusLine(at('latest-aging', 30))).toContain('priorities unverified');
   });

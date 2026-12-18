@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import { ChevronDown, Search } from 'lucide-react';
 import type { StormGroup } from '@/utils/forecastRuns';
 import { utcStamp } from '@/utils/forecastInsight';
+import { NO_ACTIVE_CYCLONE } from '@/utils/advisoryWording';
 
 export interface ObservedEventOption {
   id: string;
@@ -225,6 +226,11 @@ export default function EventPicker({
                 <section aria-label="Forecast storms">
                   <h3 className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-amber-300/90">
                     Forecast
+                    {stormGroups.every(group => !group.active) && (
+                      <span className="ml-1.5 font-normal normal-case tracking-normal text-slate-400">
+                        · {NO_ACTIVE_CYCLONE}
+                      </span>
+                    )}
                   </h3>
                   {storms.map(group => (
                     <div key={group.storm} className="mb-1">
