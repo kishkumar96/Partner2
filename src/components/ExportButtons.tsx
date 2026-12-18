@@ -1,5 +1,8 @@
 'use client';
 
+import { reportGuide } from '@/utils/reportGuide';
+import { mapWidthKm, type BoundsLike } from '@/utils/mapScale';
+import { getReportContact, type CountryCode } from '@/config/registry';
 import {
   ASSESSMENT_FIGURE_DEFINITIONS,
   ASSESSMENT_LIMITATIONS,
@@ -118,6 +121,7 @@ const LARGE_SVG_TIMEOUT_MS = 15000; // Extra time for template backgrounds
 /** Minimal map type -avoids importing all of maplibre-gl into this module */
 type MapLike = {
   getCanvas: () => HTMLCanvasElement;
+  getBounds?: () => BoundsLike;
   once?: (event: string, callback: () => void) => void;
   triggerRepaint?: () => void;
 } | null;
@@ -187,6 +191,8 @@ interface ExportButtonsProps {
     dataSource?: string | null;
     modelRunDate?: string | null;
     areaWord?: string;
+    /** Who issued the track the assessment was modelled on, when the data says (TC03, TC18) */
+    trackAgency?: string | null;
   };
   mapInstance?: MapLike;
   reportLocale?: string;
@@ -214,7 +220,7 @@ interface ExportButtonsProps {
    * planning signal) and the damage-based PDF report is unavailable. */
   forecastExposure?: ForecastExposure | null;
   forecastMeta?: ForecastExportMeta;
-  /** With a forecast showing, the PDF is the two-page exposure brief built from this */
+  /** With a forecast showing, the PDF is the exposure brief built from this (two pages and a reading guide) */
   forecastBrief?: ForecastBriefContext;
   /** Where the brief's map should be framed: the islands and the part of the track near them */
   getForecastFocusBounds?: () => unknown;
@@ -583,6 +589,7 @@ export default function ExportButtons({
           exposure: forecastExposure,
           generatedAt,
           dashboardUrl,
+          mapWidthKm: mapWidthKm(mapInstance?.getBounds?.()),
         }),
         mapImageUrl,
         qrCodeSrc,
@@ -897,6 +904,13 @@ export default function ExportButtons({
           generated: reportDate,
         }),
         limitations: ASSESSMENT_LIMITATIONS,
+        guide: reportGuide({
+          kind: 'assessment',
+          countryName: cFull,
+          eventName,
+          trackAgency: assessmentMeta?.trackAgency ?? null,
+          contact: countryCode ? getReportContact(countryCode as CountryCode) : null,
+        }),
         about:
           'Generated from the Pacific Disaster Impact & Exposure (PDIE) Dashboard using modelled hazard and exposure data provided by SPC.',
       };
@@ -945,7 +959,9 @@ export default function ExportButtons({
         personIconSrc,
         buildingIconSrc,
         situationNarrative,
-        mapCaption: scenarioCaption ? undefined : assessmentMapCaption(cFull, mapStyle),
+        mapCaption: scenarioCaption
+          ? undefined
+          : assessmentMapCaption(cFull, mapStyle, mapWidthKm(mapInstance?.getBounds?.())),
         explanation: scenarioCaption ? undefined : explanation,
         qrCodeSrc,
         tableFooterBannerSrc,
@@ -1992,7 +2008,7 @@ export default function ExportButtons({
       off ? 'cursor-not-allowed text-slate-500' : 'text-slate-100 hover:bg-slate-700/60'
     }`;
   const pdfTitle = isForecastBrief
-    ? 'Preview the two-page forecast exposure brief (not a damage report)'
+    ? 'Preview the forecast exposure brief (not a damage report)'
     : pdfUnavailableForForecast
       ? 'The PDF report covers damage and loss, which a forecast does not have. Use CSV or Map PNG for forecast exposure.'
       : disabled
@@ -2064,7 +2080,7 @@ export default function ExportButtons({
                       {pdfUnavailableForForecast
                         ? 'Not available for a forecast'
                         : isForecastBrief
-                          ? 'Two-page exposure brief'
+                          ? 'Exposure brief, with a reading guide'
                           : scenarioReport
                             ? 'Scenario impact report'
                             : 'Damage and loss report'}
@@ -2140,7 +2156,7 @@ export default function ExportButtons({
             }`}
             title={
               isForecastBrief
-                ? 'Preview the two-page forecast exposure brief (not a damage report)'
+                ? 'Preview the forecast exposure brief (not a damage report)'
                 : pdfUnavailableForForecast
                   ? 'The PDF report covers damage and loss, which a forecast does not have. Use CSV or Map PNG for forecast exposure.'
                   : disabled

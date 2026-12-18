@@ -1,6 +1,7 @@
 'use client';
 
 import { forwardRef } from 'react';
+import GuideSections from './ReportGuideSections';
 import { WIND_DANGER_ORDER, windDangerColor } from '@/utils/forecastExposure';
 import { windBandShortLabel } from '@/utils/windScale';
 import {
@@ -87,7 +88,7 @@ function Footer({ brief, page }: { brief: ForecastBriefModel; page: number }) {
     >
       <span style={{ fontWeight: 700, color: NAVY }}>{brief.disclaimer}</span>
       <span style={{ whiteSpace: 'nowrap' }}>
-        Pacific Disaster Impact &amp; Exposure · Page {page} of 2
+        Pacific Disaster Impact &amp; Exposure · Page {page} of 3
       </span>
     </div>
   );
@@ -164,7 +165,7 @@ function Table({
   table: { title: string; headers: string[]; rows: string[][]; note?: string };
   maxRows?: number;
 }) {
-  // The brief is deliberately a two-page operational product. Keep dense or
+  // The brief is deliberately two operational pages (plus the reading guide). Keep dense or
   // unexpectedly large uploads from pushing its decision context below the
   // A4 footer; the complete, row-level data remains available through CSV.
   const visibleRows = table.rows.slice(0, maxRows);
@@ -583,6 +584,28 @@ const REFPDFTemplate = forwardRef<HTMLDivElement, REFPDFTemplateProps>(
             </div>
           </div>
           <Footer brief={brief} page={2} />
+        </div>
+
+        {/* ───────── Page 3: reading this report (TC18) ───────── */}
+        <div style={PAGE} data-testid="ref-brief-page-3">
+          <div
+            style={{
+              background: NAVY,
+              color: '#ffffff',
+              padding: '4mm 10mm',
+              display: 'flex',
+              justifyContent: 'space-between',
+            }}
+          >
+            <span style={{ fontWeight: 800, fontSize: '10pt' }}>{brief.heading}</span>
+            <span style={{ fontSize: '8pt', color: AMBER, fontWeight: 700 }}>
+              READING THIS REPORT
+            </span>
+          </div>
+          <div style={{ padding: '6mm 10mm', fontSize: '9pt', lineHeight: 1.45, color: '#0f172a' }}>
+            <GuideSections guide={brief.guide} accent={NAVY} />
+          </div>
+          <Footer brief={brief} page={3} />
         </div>
       </div>
     );

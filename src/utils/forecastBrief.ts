@@ -2,7 +2,10 @@ import { advisoryAge } from './forecastBriefing';
 import { windBandShortLabel } from './windScale';
 import { COUNTRY_TIME_ZONES, timeZoneName } from './trackTimeLabels';
 import type { CountryCode } from '@/types/thredds';
-import { activeCurrency, moneyPrefix } from './displayCurrency';
+import { activeCurrency, currencyStatement, moneyPrefix } from './displayCurrency';
+import { reportGuide, type ReportGuide } from './reportGuide';
+import { mapWidthNote } from './mapScale';
+import { getReportContact } from '@/config/registry';
 import {
   WIND_DANGER_ORDER,
   isExposedDanger,
@@ -12,7 +15,7 @@ import {
 import { isAdvisoryStale, type PriorityLevel, type PriorityResult } from './responsePriority';
 
 /**
- * The content of the Rapid Exposure Forecast operational brief (a two-page
+ * The content of the Rapid Exposure Forecast operational brief (two pages and a reading guide, an
  * A4 PDF): what it says, already formatted, so the template only lays it out
  * and the wording can be tested. It says "not recorded" for anything the data
  * does not carry rather than leaving a gap or implying certainty.
@@ -49,6 +52,10 @@ export interface ForecastBriefInput {
   regionLabel: string;
   generatedAt: Date;
   dashboardUrl?: string;
+  /** Who issued the track the run used, when the data says (TC03, TC18) */
+  trackAgency?: string | null;
+  /** East-west width of the printed map, for its caption (the canvas grab has no scale bar) */
+  mapWidthKm?: number | null;
 }
 
 export interface BriefFreshness {
@@ -84,6 +91,8 @@ export interface ForecastBriefModel {
   windTable: { title: string; headers: string[]; rows: string[][] };
   context: string[];
   dashboardUrl: string | null;
+  /** Page 3, "Reading this report": what it is, what it leaves out, a glossary and a contact (TC18) */
+  guide: ReportGuide;
 }
 
 const NOT_RECORDED = 'not recorded';
@@ -308,7 +317,9 @@ export function buildForecastBrief(input: ForecastBriefInput): ForecastBriefMode
     windowLine: forecastWindowLine(input.forecastWindow),
     timesLine: `${issued ? `Advisory issued: ${issued}${localTimeNote(input.issuedAt, input.countryCode, input.countryName)}` : 'Advisory issue time not recorded'} · Generated: ${generated}`,
     freshness: freshnessOf(input),
-    mapCaption: `Forecast wind exposure. Map shows: ${input.layerSummary}. Track: ${trackSource}.`,
+    mapCaption: `Forecast wind exposure. Map shows: ${input.layerSummary}. Track: ${trackSource}.${
+      mapWidthNote(input.mapWidthKm) ? ` ${mapWidthNote(input.mapWidthKm)}` : ''
+    }`,
     disclaimer:
       'Exposure forecast, not a damage estimate. Exposure is not a probability of damage or casualty.',
     headline: [
@@ -402,11 +413,20 @@ export function buildForecastBrief(input: ForecastBriefInput): ForecastBriefMode
       `Model run / version: ${NOT_RECORDED}`,
       `Exposure dataset date: ${NOT_RECORDED}`,
       `Forecast track: ${trackSource}`,
+      `Track issued by: ${input.trackAgency ?? NOT_RECORDED}`,
+      `${currencyStatement()} Price year of building values: ${NOT_RECORDED}.`,
       'Forecasts change; use the latest advisory. Small differences between advisories can be forecast movement, not real change.',
       'Exposure is not a probability of damage or casualty. Floodplain overlap marks where flooding is possible, not that it will occur.',
       'Population, buildings, facilities and evacuation centres come from static datasets and may be out of date.',
     ],
     dashboardUrl: input.dashboardUrl ?? null,
+    guide: reportGuide({
+      kind: 'forecast',
+      countryName: input.countryName,
+      eventName: shortName(input.eventName),
+      trackAgency: input.trackAgency ?? null,
+      contact: input.countryCode ? getReportContact(input.countryCode) : null,
+    }),
   };
 }
 

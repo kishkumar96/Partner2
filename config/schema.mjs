@@ -89,6 +89,21 @@ export const countrySchema = z
       .strict(),
     /** The country's civil time zone: times are shown in it by default */
     timeZone,
+    /** For the PDF reports (TC18): who readers can ask about them */
+    report: z
+      .object({
+        contact: z
+          .object({
+            name: text,
+            organisation: text.optional(),
+            email: z.string().email().optional(),
+            phone: text.optional(),
+          })
+          .strict()
+          .optional(),
+      })
+      .strict()
+      .optional(),
     /**
      * The country's currency: money is shown in it by default. Figures are stored in US dollars and
      * converted at `perUsd`, a fixed rate whose date and source are shown beside the figures.

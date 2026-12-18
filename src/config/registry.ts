@@ -13,6 +13,7 @@ import {
   EVENT_DEFINITIONS,
   LAYER_DEFINITIONS,
 } from '@/generated/config-registry';
+import type { ReportContact } from '@/utils/reportGuide';
 
 export type CountryDefinition = (typeof COUNTRY_DEFINITIONS)[number];
 /** The configured country codes, e.g. 'VU' | 'WS' | 'TO' | 'CK', generated from config/. */
@@ -81,6 +82,13 @@ export function getCountryPresentation(code: CountryCode): CountryPresentation {
     appName: `${country.name} ${APP_NAME_SUFFIX}`,
     terminology: country.terminology,
   };
+}
+
+/** Who readers of a country's PDF reports can ask (TC18); null until the country names someone */
+export function getReportContact(code: CountryCode): ReportContact | null {
+  const country: Record<string, unknown> | null = getCountryByCode(code);
+  const report = country?.report as { contact?: ReportContact } | undefined;
+  return report?.contact ?? null;
 }
 
 /** Version and content hash of the configuration this build was made from. */
