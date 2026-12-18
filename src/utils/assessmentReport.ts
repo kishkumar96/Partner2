@@ -6,6 +6,7 @@
  * something (the model version, the valuation year), the report says so instead of guessing.
  */
 import { readLoss } from '@/utils/lossValue';
+import { mapWidthNote } from '@/utils/mapScale';
 import { activeCurrency, exchangeRateNote } from '@/utils/displayCurrency';
 import { formatCurrency } from '@/utils/formatters';
 import { classifiedShare, isUnclassifiedSector } from '@/utils/sectorLoss';
@@ -32,7 +33,7 @@ export const ASSESSMENT_FIGURE_DEFINITIONS: ReadonlyArray<{ label: string; meani
   {
     label: 'Estimated Economic Damage',
     meaning:
-      'The modelled loss to the assets in the model, in US dollars. An estimate, not a measured or reported loss.',
+      'The modelled loss to the assets in the model, in the currency shown (converted from US dollars; see Currency below). An estimate, not a measured or reported loss.',
   },
   {
     label: 'Evacuation Centres',
@@ -150,11 +151,13 @@ export function assessmentInterpretation(args: {
 /** One line under the map on page 1: what the map shows; the full key is on the explanation page */
 export function assessmentMapCaption(
   country: string,
-  mapStyle: 'loss' | 'wind' | undefined
+  mapStyle: 'loss' | 'wind' | undefined,
+  widthKm?: number | null
 ): string {
   const what =
     mapStyle === 'wind' ? 'Modelled maximum wind by area' : 'Modelled economic damage by area';
-  return `Fig. 1: ${what}, ${country}. Map key and coverage: see "About these figures".`;
+  const scale = mapWidthNote(widthKm);
+  return `Fig. 1: ${what}, ${country}.${scale ? ` ${scale}` : ''} Map key and coverage: see "About these figures".`;
 }
 
 /** The map key, in words, for the explanation page */

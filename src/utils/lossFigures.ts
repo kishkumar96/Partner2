@@ -15,7 +15,12 @@ import {
   sumLoss,
   type LossValue,
 } from '@/utils/lossValue';
-import { activeCurrency, moneyPrefix, type DisplayCurrency } from '@/utils/displayCurrency';
+import {
+  activeCurrency,
+  moneyPrefix,
+  toDisplayAmount,
+  type DisplayCurrency,
+} from '@/utils/displayCurrency';
 
 type Row = Record<string, unknown>;
 
@@ -69,7 +74,7 @@ export function formatSummaryCurrency(
   currency: DisplayCurrency = activeCurrency()
 ): string {
   if (value === null || value === undefined || value === '') return '—';
-  const amount = Number(value) * currency.perUsd;
+  const amount = toDisplayAmount(Number(value), currency);
   if (!Number.isFinite(amount)) return '—';
   const size = Math.abs(amount);
   const [divisor, suffix, digits] =

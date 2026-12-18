@@ -9,7 +9,7 @@ import {
   LegendSettings,
 } from '@/data/realThreddsLayers';
 import { formatCurrency } from '@/utils/formatters';
-import { useDisplayCurrency } from '@/utils/displayCurrency';
+import { pricesLabel, useDisplayCurrency } from '@/utils/displayCurrency';
 import { WIND_SEQUENTIAL_COLORS, getLossSequentialColors } from '@/utils/colorSystem';
 import { RealWMSLayer } from '@/data/realThreddsLayers';
 import ZarrDepthLegend from '@/components/ZarrDepthLegend';
@@ -170,7 +170,10 @@ export default function UnifiedMapLegend({
   const [isExpanded, setIsExpanded] = useState(false);
   // Thresholds are US$; formatCurrency shows them in the display currency, so the memos depend on it
   const displayCurrency = useDisplayCurrency();
-  const unit = displayCurrency.code;
+  // The price year goes with the currency wherever it is known: "VUV, 2025 prices" (TC09)
+  const unit = pricesLabel(displayCurrency)
+    ? `${displayCurrency.code}, ${pricesLabel(displayCurrency)}`
+    : displayCurrency.code;
   const hasActiveWmsLayers = activeWmsLayers.length > 0;
   // scenarios drawn from the Zarr store have an exact scale of their own; the rest are THREDDS layers
   const zarrLayers = activeWmsLayers.filter(layer => layer.zarrScenario);

@@ -90,6 +90,37 @@ export const countrySchema = z
     /** The country's civil time zone: times are shown in it by default */
     timeZone,
     /**
+     * The country's consumer price index, for showing past events' money in a later year's prices (TC09).
+     * `values` maps a year to the index; the latest year is the one figures are adjusted to.
+     */
+    priceIndex: z
+      .object({
+        name: text,
+        source: text,
+        /** When the values were copied from the source */
+        retrieved: isoDate,
+        values: z
+          .record(z.string().regex(/^\d{4}$/, 'must be a year such as "2023"'), z.number().positive())
+          .refine(values => Object.keys(values).length >= 2, 'needs at least two years'),
+      })
+      .strict()
+      .optional(),
+    /** For the PDF reports (TC18): who readers can ask about them */
+    report: z
+      .object({
+        contact: z
+          .object({
+            name: text,
+            organisation: text.optional(),
+            email: z.string().email().optional(),
+            phone: text.optional(),
+          })
+          .strict()
+          .optional(),
+      })
+      .strict()
+      .optional(),
+    /**
      * The country's currency: money is shown in it by default. Figures are stored in US dollars and
      * converted at `perUsd`, a fixed rate whose date and source are shown beside the figures.
      */

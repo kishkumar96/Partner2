@@ -1,5 +1,7 @@
 'use client';
 
+import type { ReportGuide } from '@/utils/reportGuide';
+import GuideSections from './ReportGuideSections';
 import { knownNumber, knownTotal, pdfFigure, totalRowLabel } from '@/utils/lossFigures';
 import { useEffect, forwardRef } from 'react';
 import { currencyStatement, useDisplayCurrency } from '@/utils/displayCurrency';
@@ -140,6 +142,8 @@ interface PDFTemplateProps {
     methodRows: Array<{ label: string; value: string }>;
     limitations: readonly string[];
     about: string;
+    /** "Reading this report": what it is, what it leaves out, a glossary and a contact (TC18) */
+    guide?: ReportGuide;
   };
   qrCodeSrc?: string;
 }
@@ -1075,6 +1079,38 @@ export const PDFTemplate = forwardRef<HTMLDivElement, PDFTemplateProps>(
             <p style={{ marginTop: '4mm', fontSize: '8pt', fontStyle: 'italic' }}>
               {explanation.about}
             </p>
+          </div>
+        )}
+
+        {explanation?.guide && (
+          <div
+            className="relative bg-white"
+            data-testid="pdf-reading-guide"
+            style={{
+              width: `${PDF_TEMPLATE_CONFIG.page.widthMm}mm`,
+              height: `${PDF_TEMPLATE_CONFIG.page.heightMm}mm`,
+              fontFamily: 'Helvetica, Arial, sans-serif',
+              pageBreakBefore: 'always',
+              boxShadow: '0 18px 40px rgba(15, 23, 42, 0.18)',
+              overflow: 'hidden',
+              padding: `14mm ${PDF_TEMPLATE_CONFIG.page.horizontalMarginMm + 4}mm`,
+              color: PDF_TEXT_PRIMARY,
+              fontSize: '9.5pt',
+              lineHeight: 1.4,
+            }}
+          >
+            <h1
+              style={{
+                fontSize: '15pt',
+                fontWeight: 'bold',
+                color: PDF_TEXT_ACCENT,
+                textAlign: 'center',
+                margin: '0 0 5mm',
+              }}
+            >
+              READING THIS REPORT
+            </h1>
+            <GuideSections guide={explanation.guide} accent={PDF_TEXT_ACCENT} />
           </div>
         )}
       </div>
