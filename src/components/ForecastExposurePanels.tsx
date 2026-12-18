@@ -40,6 +40,7 @@ import type { EventRecord } from '@/data/eventRecords';
 import { FORECAST_SIGNAL, advisoryAge, operationalPriorities } from '@/utils/forecastBriefing';
 import ResponsePriorityPanel from './ResponsePriorityPanel';
 import AdvisoryStatusBanner from './AdvisoryStatusBanner';
+import { useT } from '@/i18n';
 import ForecastSummaryView from './ForecastSummaryView';
 import { buildForecastInsight } from '@/utils/forecastInsight';
 import { strongestBandLabel, type TimelinePoint } from '@/utils/forecastTimeline';
@@ -198,7 +199,7 @@ export function ForecastRunStatusPanel({
   return (
     <div className={PANEL_CLASSES} data-testid="forecast-run-status-panel">
       <div className="p-4 border-b border-borderGlow bg-surface/95 backdrop-blur-sm flex-shrink-0">
-        <h2 className="text-lg font-semibold text-slate-100">Exposure Forecast</h2>
+        <ExposureForecastTitle />
       </div>
       <div className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-3">
         <ForecastNote />
@@ -396,7 +397,7 @@ export function ForecastExposureSummary({
     <div className={PANEL_CLASSES} data-testid="summary-panel">
       <div className="p-4 border-b border-borderGlow bg-surface/95 backdrop-blur-sm flex-shrink-0">
         <div className="flex items-start justify-between gap-2">
-          <h2 className="text-lg font-semibold text-slate-100">Exposure Forecast</h2>
+          <ExposureForecastTitle />
           <button
             type="button"
             onClick={() => setShowInfo(open => !open)}
@@ -1192,4 +1193,10 @@ function RowLabel({
       {detail && <span className="text-xs text-slate-400">· {detail}</span>}
     </span>
   );
+}
+
+/** The panel's title, in the language in use (TC11) */
+function ExposureForecastTitle() {
+  const t = useT();
+  return <h2 className="text-lg font-semibold text-slate-100">{t('forecast.title')}</h2>;
 }

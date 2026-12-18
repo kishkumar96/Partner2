@@ -105,6 +105,12 @@ export const countrySchema = z
       })
       .strict()
       .optional(),
+    /**
+     * Languages the country page offers besides English (TC11), as codes with a dictionary in src/i18n,
+     * e.g. ["fr"]. Until a native speaker has checked its text (`reviewed` in src/i18n/messages.ts) the
+     * menu marks it "draft".
+     */
+    languages: z.array(z.string().regex(/^[a-z]{2,3}$/, 'must be a language code such as "fr"')).optional(),
     /** For the PDF reports (TC18): who readers can ask about them */
     report: z
       .object({

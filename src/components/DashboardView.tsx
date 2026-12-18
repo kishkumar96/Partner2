@@ -1,6 +1,7 @@
 'use client';
 
 import { prependBasePath } from '@/utils/basePath';
+import { LANGUAGES, languagesFor, useT } from '@/i18n';
 import ExchangeRateDialog from '@/components/ExchangeRateDialog';
 import { addKnownPopulation } from '@/utils/filterUtils';
 import type { AdvisoryReleases } from '@/utils/advisoryReleases';
@@ -26,6 +27,7 @@ import {
   SlidersHorizontal,
   ClipboardList,
   Clock,
+  Globe,
 } from 'lucide-react';
 import maplibregl from 'maplibre-gl';
 import ActiveFilters from '@/components/ActiveFilters';
@@ -312,6 +314,16 @@ export default function DashboardView({
   const setPriceMode = useDisplayPrefsStore(state => state.setPriceMode);
   const priceYear = useDisplayPrefsStore(state => state.priceYear);
   const priceIndex = priceIndexOf(countryCode);
+  const tr = useT();
+  const language = useDisplayPrefsStore(state => state.language);
+  const countryLanguages = useMemo(() => languagesFor(countryCode), [countryCode]);
+  // A language this country does not offer falls back to English; the page's lang follows (TC11)
+  useEffect(() => {
+    if (!countryLanguages.includes(language)) useDisplayPrefsStore.getState().setLanguage('en');
+  }, [countryLanguages, language]);
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
 
   // Next.js router for URL state management
   const searchParams = useSearchParams();
@@ -3989,6 +4001,19 @@ export default function DashboardView({
                       hidden: localCurrency.isUsd,
                       onSelect: () => setCurrencyMode(currencyMode === 'local' ? 'usd' : 'local'),
                     },
+                    ...countryLanguages
+                      .filter(code => code !== language)
+                      .map(code => ({
+                        id: `language-${code}`,
+                        label: `${tr('menu.language')}: ${LANGUAGES[code].name}${
+                          LANGUAGES[code].reviewed ? '' : ' (draft)'
+                        }`,
+                        hint: LANGUAGES[code].reviewed
+                          ? undefined
+                          : 'Not yet checked by a native speaker; untranslated text stays in English',
+                        icon: <Globe className="h-4 w-4" />,
+                        onSelect: () => useDisplayPrefsStore.getState().setLanguage(code),
+                      })),
                     {
                       id: 'prices',
                       label:
@@ -4064,7 +4089,7 @@ export default function DashboardView({
                   title="Filters"
                 >
                   <SlidersHorizontal className="h-4 w-4" />
-                  <span className="hidden 2xl:inline">Filters</span>
+                  <span className="hidden 2xl:inline">{tr('header.filters')}</span>
                 </button>
                 <button
                   onClick={() => setShowAnalytics(current => !current)}
@@ -4079,7 +4104,7 @@ export default function DashboardView({
                   title="Data tables"
                 >
                   <BarChart3 className="h-4 w-4" />
-                  <span className="hidden 2xl:inline">Data</span>
+                  <span className="hidden 2xl:inline">{tr('header.data')}</span>
                 </button>
                 <button
                   onClick={() => setShowSummary(current => !current)}
@@ -4094,7 +4119,7 @@ export default function DashboardView({
                   title="Impact summary"
                 >
                   <ClipboardList className="h-4 w-4" />
-                  <span className="hidden 2xl:inline">Impact</span>
+                  <span className="hidden 2xl:inline">{tr('header.impact')}</span>
                 </button>
                 <button
                   type="button"
@@ -4112,7 +4137,7 @@ export default function DashboardView({
                   <ChevronDown
                     className={`h-4 w-4 transition-transform ${showMetadata ? 'rotate-180' : ''}`}
                   />
-                  <span className="hidden 2xl:inline">Context</span>
+                  <span className="hidden 2xl:inline">{tr('header.context')}</span>
                   {activeFilterCount > 0 && <span>{activeFilterCount}</span>}
                 </button>
               </div>

@@ -5,7 +5,7 @@
 export const CONFIG_RELEASE = {
   configVersion: '1.0.0',
   schemaVersion: 1,
-  contentSha256: '8a5514f18e799d00d891c6b9f6f9c1c80b8de15984587e322cfa400f07b7b482',
+  contentSha256: '119119af9b5350b4c58cdded9ce2d78b81ae0108f95150233fab319180088b7f',
 } as const;
 
 export const DEFAULT_COUNTRY_CODE = 'VU' as const;
@@ -55,6 +55,7 @@ export const COUNTRY_DEFINITIONS = [
         '2025': 152.47,
       },
     },
+    languages: ['fr'],
     currency: {
       code: 'VUV',
       name: 'Vanuatu vatu',
