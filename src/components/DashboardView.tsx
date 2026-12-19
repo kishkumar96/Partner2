@@ -28,6 +28,7 @@ import {
   ClipboardList,
   Clock,
   Globe,
+  MessageCircle,
 } from 'lucide-react';
 import maplibregl from 'maplibre-gl';
 import ActiveFilters from '@/components/ActiveFilters';
@@ -37,6 +38,10 @@ import TopInsightsCards from '@/components/TopInsightsCards';
 import ViewStatusLine from '@/components/ViewStatusLine';
 import AdvisoryStatusBanner from '@/components/AdvisoryStatusBanner';
 import { mapStatusLine } from '@/utils/advisoryWording';
+import AssistantPanel, { assistantUiEnabled } from '@/components/AssistantPanel';
+import { assessmentContextFigures, forecastContextFigures } from '@/utils/assistantContextBuilder';
+import type { AssistantContext } from '@/utils/assistantContext';
+import { ASSESSMENT_LIMITATIONS } from '@/utils/assessmentReport';
 import { useNow } from '@/utils/useNow';
 import { isAdvisoryStale } from '@/utils/responsePriority';
 import { buildAdvisoryStatus, utcStamp } from '@/utils/forecastInsight';
@@ -49,6 +54,7 @@ import { useDisplayPrefsStore } from '@/stores/displayPrefsStore';
 import { formatCurrency } from '@/utils/formatters';
 import {
   canAdjustPrices,
+  currencyStatement,
   exchangeRateNote,
   localCurrencyOf,
   priceIndexOf,
@@ -303,6 +309,7 @@ export default function DashboardView({
   }, [countryCode]);
   // Subscribing here re-renders the dashboard, and the panels under it, when the currency is switched
   const [showExchangeRateDialog, setShowExchangeRateDialog] = useState(false);
+  const [showAssistant, setShowAssistant] = useState(false);
   const displayCurrency = useDisplayCurrency();
   const displayCountry = useDisplayPrefsStore(state => state.country);
   const localCurrency = localCurrencyOf(countryCode);
@@ -3577,10 +3584,52 @@ export default function DashboardView({
     return <div role="status">Loading country settings…</div>;
   }
 
+  /** The figures on screen, for the AI helper (TC13); read when a question is asked */
+  const assistantContext = (): AssistantContext => {
+    const isForecastView = analysisMode === 'forecast';
+    const figures =
+      isForecastView && forecastExposure
+        ? forecastContextFigures(forecastExposure, displayCurrency)
+        : assessmentContextFigures(
+            {
+              national: nationalSummary?.[0] ?? null,
+              regions: regionalSummary ?? [],
+              sectors: impactBySector ?? [],
+            },
+            displayCurrency
+          );
+    return {
+      country: COUNTRIES[selectedCountry].name,
+      view: isForecastView ? 'forecast' : analysisMode === 'history' ? 'history' : 'assessment',
+      eventName: activeEventRecord?.name ?? null,
+      advisory: isForecastView ? mapStatusLine(advisoryStatus) : null,
+      status: null,
+      currency: currencyStatement(displayCurrency),
+      areaWord: countryUi.broaderAreaPlural,
+      ...figures,
+      notes: isForecastView
+        ? [
+            'Exposure forecast, not a damage estimate. Exposure is not a probability of damage or casualty.',
+            'Winds only: storm surge, waves and rain are not part of this forecast.',
+            `Track issued by: ${activeEventRecord?.trackAgency ?? 'not recorded'}.`,
+          ]
+        : [...ASSESSMENT_LIMITATIONS],
+    };
+  };
+
   return (
     <div className="flex flex-col h-screen bg-transparent overflow-hidden">
       {showExchangeRateDialog && (
         <ExchangeRateDialog key={countryCode} onClose={() => setShowExchangeRateDialog(false)} />
+      )}
+      {assistantUiEnabled() && (
+        <AssistantPanel
+          countryCode={selectedCountry}
+          open={showAssistant}
+          onClose={() => setShowAssistant(false)}
+          getContext={assistantContext}
+          viewKey={`${selectedCountry}:${analysisMode}:${activeEventRecord?.id ?? ''}`}
+        />
       )}
       {/* Header */}
       {/* For keyboard and screen-reader users: jump past the header to the map and panels */}
@@ -4051,6 +4100,15 @@ export default function DashboardView({
                           : 'Now in UTC, as advisories are issued',
                       icon: <Clock className="h-4 w-4" />,
                       onSelect: () => setTimeZoneMode(timeZoneMode === 'local' ? 'utc' : 'local'),
+                    },
+                    {
+                      id: 'assistant',
+                      label: 'Ask about these figures',
+                      hint: 'AI helper; answers only from the figures on screen',
+                      icon: <MessageCircle className="h-4 w-4" />,
+                      // Scenarios have no per-area figures to answer from yet
+                      hidden: !assistantUiEnabled() || isPlanningMode,
+                      onSelect: () => setShowAssistant(true),
                     },
                     {
                       id: 'tour',
