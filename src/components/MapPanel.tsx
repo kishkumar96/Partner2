@@ -8,6 +8,7 @@
  * - MapPanel: Controls HOW to visualize data (display settings)
  */
 
+import T from '@/i18n/T';
 import { useEffect, useRef, useState, memo, useMemo, type ReactNode, type Ref } from 'react';
 import ForecastLayersSection from '@/components/ForecastLayersSection';
 import type { ForecastLayerControls } from '@/utils/useForecastLayers';
@@ -442,7 +443,9 @@ const MapPanel = memo(function MapPanel({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <MapIcon className="w-4 h-4 text-purple-400" />
-              <h2 className="text-sm font-bold text-white tracking-tight">Map Controls</h2>
+              <h2 className="text-sm font-bold text-white tracking-tight">
+                <T k="map.controls" />
+              </h2>
             </div>
             <button
               onClick={() => setShowAdvancedControls(!showAdvancedControls)}

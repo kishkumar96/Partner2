@@ -25,6 +25,14 @@ export const en = {
   'forecast.title': 'Exposure Forecast',
   'status.noActiveCyclone': 'No active cyclone',
   'menu.language': 'Language',
+  'header.tools': 'Tools',
+  'header.export': 'Export',
+  'forecast.summary': 'Summary',
+  'forecast.details': 'Details',
+  'forecast.tabRegions': 'Exposure by {area} ({count} exposed)',
+  'forecast.tabWind': 'By forecast wind',
+  'forecast.tabDistance': 'By distance from track',
+  'map.controls': 'Map Controls',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -50,6 +58,14 @@ export const fr: Messages = {
   'forecast.title': 'Prévision d’exposition',
   'status.noActiveCyclone': 'Aucun cyclone actif',
   'menu.language': 'Langue',
+  'header.tools': 'Outils',
+  'header.export': 'Exporter',
+  'forecast.summary': 'Résumé',
+  'forecast.details': 'Détails',
+  'forecast.tabRegions': 'Exposition par zone : {area} ({count} exposées)',
+  'forecast.tabWind': 'Par vent prévu',
+  'forecast.tabDistance': 'Par distance à la trajectoire',
+  'map.controls': 'Contrôles de la carte',
 };
 
 export interface LanguageInfo {
