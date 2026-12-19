@@ -1,4 +1,4 @@
-import { checkAnswer, numbersInText, type AssistantContext } from '../assistantContext';
+import { formatFigure, renderAnswer, type AssistantContext } from '../assistantContext';
 import { assessmentContextFigures, forecastContextFigures } from '../assistantContextBuilder';
 import type { DisplayCurrency } from '../displayCurrency';
 
@@ -25,64 +25,125 @@ const context: AssistantContext = {
   notes: [],
 };
 
-describe('the AI helper’s answer check (TC13)', () => {
-  it('reads numbers as written, leaving out years, times and small counts', () => {
-    expect(
-      numbersInText(
-        'About 8,710 people in Shefa; VT 1.31B; 42% of 2023 losses at 11:00 in 3 provinces'
-      ).map(n => n.value)
-    ).toEqual([8710, 1.31e9, 42]);
-    expect(numbersInText('1.3 million people')[0].value).toBe(1.3e6);
+describe('the AI helper’s answers (TC13)', () => {
+  const ctx: AssistantContext = {
+    ...context,
+    eventName: 'Tropical Cyclone Lola 2023',
+    totals: { 'People exposed': 10000 },
+    areas: [
+      {
+        name: 'Shefa',
+        figures: { 'People exposed': 1000, 'Strongest forecast wind': 'Gale Winds' },
+      },
+      { name: 'Malampa', figures: { 'People exposed': 9000 } },
+    ],
+  };
+  const value = (id: number, row: string | null, field = 'People exposed') => ({
+    id,
+    kind: 'value' as const,
+    table: row ? ('areas' as const) : ('totals' as const),
+    row,
+    field,
+    of: null,
+    rows: null,
   });
 
-  it('ticks figures found in the data and has nothing to warn about', () => {
-    const result = checkAnswer(
+  it('fills every figure from the data, and works out shares and sums itself', () => {
+    const result = renderAnswer(
       {
-        answer: 'Shefa has about 8,710 people exposed and about VT 1.31B of estimated damage.',
+        answer:
+          'Shefa has [[1]] people exposed, [[2]] of the total. Shefa and Malampa together have [[3]]. In Shefa winds reach [[4]].',
         figures: [
-          { table: 'areas', row: 'Shefa', field: 'People exposed', value: 8710 },
+          value(1, 'Shefa'),
           {
+            id: 2,
+            kind: 'share',
             table: 'areas',
-            row: 'shefa',
-            field: 'Estimated economic damage (VUV, 2023 prices)',
-            value: 1310000000,
+            row: 'Shefa',
+            field: 'People exposed',
+            of: { table: 'totals', row: null, field: 'People exposed' },
+            rows: null,
           },
+          {
+            id: 3,
+            kind: 'sum',
+            table: 'areas',
+            row: null,
+            field: 'People exposed',
+            of: null,
+            rows: ['Shefa', 'Malampa'],
+          },
+          value(4, 'Shefa', 'Strongest forecast wind'),
         ],
         unanswerable: false,
       },
-      context
+      ctx
     );
-    expect(result.figures.every(f => f.verified)).toBe(true);
-    expect(result.warnings).toEqual([]);
-  });
-
-  it('warns about a figure the data does not have, or a different value', () => {
-    const result = checkAnswer(
-      {
-        answer: 'Penama has 5,000 people exposed.',
-        figures: [
-          { table: 'areas', row: 'Penama', field: 'People exposed', value: 5000 },
-          { table: 'areas', row: 'Malampa', field: 'People exposed', value: 12000 },
-        ],
-        unanswerable: false,
-      },
-      context
-    );
-    expect(result.figures.map(f => f.verified)).toEqual([false, false]);
-    expect(result.warnings[0]).toMatch(/2 figures in this answer could not be found/);
-    expect(result.warnings[1]).toMatch(/not found in the data on screen \(5,000\)/);
-  });
-
-  it('accepts rounding in the text, and totals it worked out from the data', () => {
-    const result = checkAnswer(
-      {
-        answer: 'Nearly 97,600 people were exposed, about 3.1 billion vatu.',
-        figures: [],
-        unanswerable: false,
-      },
-      context
+    expect(result.answer).toBe(
+      'Shefa has 1,000 people exposed, 10% of the total. Shefa and Malampa together have 10,000. In Shefa winds reach Gale Winds.'
     );
     expect(result.warnings).toEqual([]);
+    expect(result.problems).toEqual([]);
+  });
+
+  it('catches a number the model wrote itself: "Shefa has 9,000" when that is Malampa’s', () => {
+    const result = renderAnswer(
+      { answer: 'Shefa has 9,000 people exposed.', figures: [], unanswerable: false },
+      ctx
+    );
+    expect(result.problems.join()).toMatch(/numbers written without a placeholder: 9,000/);
+    expect(result.warnings).toHaveLength(1);
+  });
+
+  it('catches a percentage the model wrote itself: "Shefa accounts for 99%"', () => {
+    const result = renderAnswer(
+      { answer: 'Shefa accounts for 99% of people exposed.', figures: [], unanswerable: false },
+      ctx
+    );
+    expect(result.problems.join()).toMatch(/99%/);
+  });
+
+  it('catches one area’s figure put in a sentence about another', () => {
+    const result = renderAnswer(
+      {
+        answer: 'Shefa has [[1]] people exposed.',
+        figures: [value(1, 'Malampa')],
+        unanswerable: false,
+      },
+      ctx
+    );
+    expect(result.problems.join()).toMatch(
+      /Malampa's figure, in a sentence that does not name Malampa/
+    );
+  });
+
+  it('says when a figure is not in the data, and never invents one', () => {
+    const result = renderAnswer(
+      {
+        answer: 'Penama has [[1]] people exposed; [[2]] more.',
+        figures: [value(1, 'Penama')],
+        unanswerable: false,
+      },
+      ctx
+    );
+    expect(result.answer).toBe(
+      'Penama has [figure not found] people exposed; [figure not found] more.'
+    );
+    expect(result.problems.join()).toMatch(/no figure "Penama · People exposed"/);
+    expect(result.problems.join()).toMatch(/\[\[2\]\] is used but not listed/);
+  });
+
+  it('lets numbers that are part of the given names through: the event "TC Lola 2023"', () => {
+    const result = renderAnswer(
+      {
+        answer: 'For Tropical Cyclone Lola 2023, Shefa had [[1]].',
+        figures: [value(1, 'Shefa')],
+        unanswerable: false,
+      },
+      ctx
+    );
+    expect(result.problems).toEqual([]);
+    expect(formatFigure(1310000000)).toBe('1.31 billion');
   });
 });
 

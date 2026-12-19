@@ -10,9 +10,12 @@ export function assistantUiEnabled(): boolean {
   return process.env.NEXT_PUBLIC_ASSISTANT_ENABLED === 'true';
 }
 
+/** What the route returns: the checked answer, without the internal list of problems */
+type ShownAnswer = Omit<CheckedAnswer, 'problems'>;
+
 type Turn =
   | { role: 'user'; text: string }
-  | { role: 'assistant'; text: string; result: CheckedAnswer }
+  | { role: 'assistant'; text: string; result: ShownAnswer }
   | { role: 'error'; text: string };
 
 const EXAMPLES = [
@@ -44,10 +47,20 @@ export default function AssistantPanel({
   const [question, setQuestion] = useState('');
   const [busy, setBusy] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+  // The question in flight and the view it was asked about: a reply for an earlier view is never shown
+  const pending = useRef<AbortController | null>(null);
+  const currentView = useRef(viewKey);
 
-  useEffect(() => setTurns([]), [viewKey]);
   useEffect(() => {
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
+    currentView.current = viewKey;
+    pending.current?.abort();
+    pending.current = null;
+    setTurns([]);
+    setBusy(false);
+  }, [viewKey]);
+  useEffect(() => () => pending.current?.abort(), []);
+  useEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
   }, [turns, busy]);
 
   if (!open) return null;
@@ -62,6 +75,13 @@ export default function AssistantPanel({
       .map(t => ({ role: t.role, text: t.text }));
     setTurns(current => [...current, { role: 'user', text: q }]);
     setBusy(true);
+    const askedAbout = viewKey;
+    const controller = new AbortController();
+    pending.current = controller;
+    const stillCurrent = () =>
+      currentView.current === askedAbout &&
+      pending.current === controller &&
+      !controller.signal.aborted;
     try {
       const response = await fetch(
         prependBasePath(`/api/assistant?country=${encodeURIComponent(countryCode)}`),
@@ -69,9 +89,11 @@ export default function AssistantPanel({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ context: getContext(), history, question: q }),
+          signal: controller.signal,
         }
       );
       const payload = await response.json().catch(() => null);
+      if (!stillCurrent()) return;
       if (!response.ok || !payload || typeof payload.answer !== 'string') {
         setTurns(current => [
           ...current,
@@ -80,13 +102,18 @@ export default function AssistantPanel({
       } else {
         setTurns(current => [
           ...current,
-          { role: 'assistant', text: payload.answer, result: payload as CheckedAnswer },
+          { role: 'assistant', text: payload.answer, result: payload as ShownAnswer },
         ]);
       }
     } catch {
-      setTurns(current => [...current, { role: 'error', text: 'No connection to the helper.' }]);
+      if (stillCurrent()) {
+        setTurns(current => [...current, { role: 'error', text: 'No connection to the helper.' }]);
+      }
     } finally {
-      setBusy(false);
+      if (pending.current === controller) {
+        pending.current = null;
+        setBusy(false);
+      }
     }
   };
 
@@ -162,12 +189,12 @@ export default function AssistantPanel({
                     Figures used ({turn.result.figures.length})
                   </summary>
                   <ul className="mt-1 space-y-0.5">
-                    {turn.result.figures.map((figure, i) => (
-                      <li key={i} className="flex items-start gap-1.5">
-                        {figure.verified ? (
+                    {turn.result.figures.map(figure => (
+                      <li key={figure.id} className="flex items-start gap-1.5">
+                        {figure.shown !== null ? (
                           <Check
                             className="mt-0.5 h-3 w-3 text-emerald-300"
-                            aria-label="found in the data"
+                            aria-label="taken from the data"
                           />
                         ) : (
                           <AlertTriangle
@@ -176,8 +203,7 @@ export default function AssistantPanel({
                           />
                         )}
                         <span>
-                          {figure.row ? `${figure.row} · ` : ''}
-                          {figure.field}: {String(figure.value)}
+                          {figure.shown ?? 'not found'}: {figure.source}
                         </span>
                       </li>
                     ))}

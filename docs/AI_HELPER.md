@@ -1,49 +1,109 @@
 # AI helper: "Ask about these figures" (TC13)
 
-A chat panel (Tools → Ask about these figures) that explains the figures on screen in plain language. It is
-built as the scoping note (`docs/AI_CHATBOT_SCOPING.md`) describes, and is **off** until switched on.
+A chat panel (Tools → Ask about these figures) that explains the figures on screen in plain language, using
+an open model on a self-hosted [Ollama](https://docs.ollama.com) server. **Off** until switched on; no data
+leaves SPC's network.
 
-## How it stays grounded
+## How answers stay tied to the figures
 
 1. When a question is asked, the browser sends the figures the person is looking at: the view (forecast or
    post-disaster), event, advisory line and track agency, currency and price year, the totals, one row per
-   area, and the sectors (`src/utils/assistantContextBuilder.ts`). Money is already in the currency and prices
-   on screen; unavailable figures are left out, never sent as 0.
-2. The server (`src/app/api/assistant/route.ts`, `src/lib/assistant.ts`) asks the model once, with fixed
-   instructions and that data, for a structured reply: the answer, and every figure it used with its table,
-   row, field and value.
-3. Each figure is looked up in the data, and every number written in the answer is compared with the data
-   (`src/utils/assistantContext.ts`). The panel shows the answer, the figures used (ticked when found), and a
-   warning for any figure or number that was not found.
+   area and the sectors (`src/utils/assistantContextBuilder.ts`). These are the same hazard-scoped figures the
+   summary and tables show (wind, flooding or all hazards). Money is already in the currency and prices on
+   screen; unavailable figures are left out, never sent as 0.
+2. The server asks the model once (`src/lib/assistant.ts`), for a reply in a fixed JSON form that Ollama
+   enforces (`format`) and the server validates. **The model writes no numbers.** Every figure in its answer is a
+   placeholder, `[[1]]`, naming where the figure is in the data: one value, a share (a percentage of another
+   figure) or a sum over several rows.
+3. The server fills each placeholder from the data, working out shares and sums itself
+   (`src/utils/assistantContext.ts`, `renderAnswer`). It flags: a placeholder with no figure behind it, an
+   area's figure in a sentence that does not name that area, and any number the model typed itself. If
+   anything is flagged it asks the model once more, saying what was wrong; if the second answer is still
+   flagged, the panel shows it with a warning.
 
-Because the figures come from the person's own screen, the helper can only talk about what they can already
-see; roles (TC05) apply to it automatically once they exist.
+What this proves: the answer matches the figures that were sent. It does **not** prove the figures are
+authoritative or that the person may see them, because they come from the browser. Permissions are the
+server's job: today the route lets only a signed-in person ask (below); when roles exist (TC05) the route must
+also check the person's role against the view they ask about (for example, refuse a post-disaster view to
+someone without that permission), not rely on the panel being hidden.
 
 ## Who can use it
 
-Only someone signed in for the country: an Ocean Portal session (`docs/OCEAN_PORTAL_SIGNIN.md`) or the
-country's own session, whether or not the country's pages are public. 20 questions per person per 10 minutes.
-Not offered in Scenarios yet.
+- Someone signed in for that country, whether or not the country's pages are public: an Ocean Portal session
+  for the country, or the country's own session, checked for expiry, revocation and session version like
+  every protected route. With `PORTAL_AUTH_REQUIRED=true`, only the portal session counts.
+- A deployment locked to one country (`TENANT_COUNTRY`) answers for no other.
+- 20 questions per person per 10 minutes. Not offered in Scenarios yet.
+- Changing the view (country, mode, event or hazard) cancels a question in flight, and a late reply for an
+  earlier view is never shown.
 
 ## Settings
 
-| Setting | Effect |
-|---|---|
-| `ASSISTANT_ENABLED=true` (server) | The route answers; otherwise 404 |
-| `NEXT_PUBLIC_ASSISTANT_ENABLED=true` (browser, at build) | The Tools menu offers it |
-| `ANTHROPIC_API_KEY` | The Claude API credential (server only, never sent to the browser) |
-| `ASSISTANT_MODEL` | Default `claude-opus-5-5` |
-| `ASSISTANT_EFFORT` | `low`, `medium` (default) or `high` |
+Browser (build-time; a Docker build argument in `Dockerfile` and `docker-compose.prod.yml`):
 
-The request uses Anthropic's server-side fallback (`fallbacks: "default"`): a question the model declines is
-re-run on the recommended fallback model; if that declines too, the panel says it cannot answer.
+| Setting                              | Effect                                                                  |
+| ------------------------------------ | ----------------------------------------------------------------------- |
+| `NEXT_PUBLIC_ASSISTANT_ENABLED=true` | The Tools menu offers it. Setting it at runtime has no effect: rebuild. |
 
-Instructions and the view's data are sent as cacheable blocks, so follow-up questions about the same view
-cost less.
+Server:
+
+| Setting                    | Default               | Effect                                                                                |
+| -------------------------- | --------------------- | ------------------------------------------------------------------------------------- |
+| `ASSISTANT_ENABLED`        | off                   | The route answers; otherwise 404                                                      |
+| `ASSISTANT_OLLAMA_URL`     | `http://ollama:11434` | Ollama on the private network                                                         |
+| `ASSISTANT_MODEL`          | none (required)       | A pinned, tested tag, e.g. `qwen2.5:14b-instruct-q4_K_M`                              |
+| `ASSISTANT_NUM_CTX`        | 16384                 | Context size. Ollama's default is 4096; a view that would not fit is refused, not cut |
+| `ASSISTANT_NUM_PREDICT`    | 1024                  | Most tokens an answer may have; a reply cut off there is refused                      |
+| `ASSISTANT_TIMEOUT_MS`     | 90000                 | One deadline for waiting, answering and the retry                                     |
+| `ASSISTANT_MAX_CONCURRENT` | 1                     | Questions sent to Ollama at once. Raise only after measuring memory                   |
+| `ASSISTANT_MAX_QUEUE`      | 8                     | Questions that may wait; more get "busy, try again"                                   |
+| `ASSISTANT_KEEP_ALIVE`     | `30m`                 | How long Ollama keeps the model loaded                                                |
+| `ASSISTANT_OLLAMA_TOKEN`   | none                  | Bearer token, only if Ollama sits behind an authenticating proxy                      |
+
+`/api/health` reports whether Ollama answers and has the model pulled (`services.assistant`), without
+marking the dashboard unhealthy.
+
+## Running Ollama
+
+`docker-compose.prod.yml` has an `ollama` service under the `assistant` profile
+(`docker compose --profile assistant up -d`). It:
+
+- publishes **no port**: Ollama has no login of its own, so only the dashboard reaches it, on the compose
+  network. Never expose it to the internet;
+- runs local-only (`OLLAMA_NO_CLOUD=1`: no cloud models, no web search);
+- starts with one request at a time (`OLLAMA_NUM_PARALLEL=1`), a queue of 8 and a 16,384-token context.
+  Context size and parallel requests both multiply memory use;
+- keeps models in the `ollama_models` volume. Pull the model once:
+  `docker compose exec ollama ollama pull <tag>`;
+- has a GPU block to uncomment on a host with the NVIDIA container toolkit.
+
+Pin `OLLAMA_IMAGE` to a tested Ollama version and `ASSISTANT_MODEL` to a tested model tag; upgrade both only
+after re-running the trial below.
+
+Rough sizes (quantized models): about 8B parameters needs ~6 GB of GPU memory, ~14B ~10 GB, ~32B ~20 GB, plus
+the context. On CPU only, expect tens of seconds per answer.
+
+## Data policy to agree before use
+
+Self-hosting keeps data in SPC's network, but these still need a decision and a setting:
+
+- **Logs:** the dashboard logs failures and their reasons, not questions or answers. Ollama's own logs (and any
+  proxy in front of it) must not record request bodies; check the log level in the chosen version.
+- **Caches:** Ollama keeps the loaded model and its recent context in memory until `ASSISTANT_KEEP_ALIVE`
+  passes; nothing is written to disk by the dashboard.
+- **Retention:** whether to keep questions and answers for review, for how long, and who can read them. Today
+  nothing is kept.
+
+## Choosing the model (trial)
+
+Before use with country staff: 20 real questions per country, run against two or three models that fit the
+hardware (for example the `qwen2.5:14b-instruct` the repo's scripts already use, a Llama and a Gemma or Mistral
+of similar size). Score each on figures flagged by the checker (automatic), plain wording, staying within the
+data, and time per answer. Check each model's licence for SPC's use. Local languages will be weak in most
+open models: English first.
 
 ## Not yet done
 
-- **No real answer has been tested**: the code is tested with the model mocked. A trial needs a Claude API
-  key on a staging server and a small budget (see the scoping note's costs).
-- The two-week trial with country staff (scoping note §9) to choose the model and judge the answers.
-- SPC decisions in the scoping note: hosting, data retention, budget cap, languages.
+- No real model has answered yet: the code is tested with Ollama mocked.
+- The hardware (server, GPU or not) and the model are not chosen.
+- Roles (TC05) are not built; see the permissions note above.

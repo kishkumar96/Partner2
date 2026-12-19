@@ -10,6 +10,7 @@ import { NextResponse } from 'next/server';
 import { Client } from 'pg';
 import { getConfigRelease } from '@/config/registry';
 import { DatabaseNotConfiguredError, getDatabaseUrl } from '@/lib/databaseUrl';
+import { assistantEnabled, assistantHealth } from '@/lib/assistant';
 
 export async function GET() {
   const checks: any = {
@@ -22,6 +23,12 @@ export async function GET() {
       database: 'unknown',
     },
   };
+
+  // The AI helper's model server, when the helper is on. Reported, but it does not make the dashboard
+  // unhealthy: the helper is optional and the rest works without it
+  if (assistantEnabled()) {
+    checks.services.assistant = await assistantHealth();
+  }
 
   let client: Client | null = null;
 
