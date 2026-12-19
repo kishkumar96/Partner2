@@ -1,7 +1,8 @@
 # Scoping note: an AI helper for the cyclone dashboard (TC13)
 
-Status: **draft for agreement**, 18 December 2026. Nothing is built. Building waits for TC04 and TC05
-(login for the whole app, and a separate permission for Post-disaster Assessment), as the task says.
+Status: **draft for agreement**, 18 December 2026. A first version is built and switched off
+(`docs/AI_HELPER.md`, 20 December 2026): it answers from the figures on screen, so it shows each person only
+what they can already see, and it needs a sign-in.
 
 ## 1. What it is for
 
