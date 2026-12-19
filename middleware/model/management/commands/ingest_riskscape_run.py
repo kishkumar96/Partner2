@@ -80,7 +80,7 @@ class Command(BaseCommand):
             f"Advisory {advisory.name}, base time {advisory.base_time:%Y-%m-%d %H:%MZ}, title '{advisory.title}'"
         )
 
-        track = svc.find_track(advisory, country)
+        track = svc.find_track(advisory, country, svc.track_agency(track_data))
         if svc.imported_run(track) and not options["replace"]:
             self.stdout.write(f"Already imported as track {track.pk}; nothing to do (--replace to import again).")
             return

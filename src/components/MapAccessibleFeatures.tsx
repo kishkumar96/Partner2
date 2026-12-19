@@ -24,6 +24,9 @@ interface MapAccessibleFeaturesProps {
   showToggle?: boolean;
   defaultOpen?: boolean;
   returnFocusRef?: RefObject<HTMLElement>;
+  /** The country's word for these areas, singular and plural (TC06); defaults to district(s) */
+  areaSingular?: string;
+  areaPlural?: string;
 }
 
 /**
@@ -41,7 +44,11 @@ export default function MapAccessibleFeatures({
   showToggle = true,
   defaultOpen = false,
   returnFocusRef,
+  areaSingular = 'District',
+  areaPlural = 'Districts',
 }: MapAccessibleFeaturesProps) {
+  const one = areaSingular.toLowerCase();
+  const many = areaPlural.toLowerCase();
   const [isOpenInternal, setIsOpenInternal] = useState(defaultOpen);
   const [searchTerm, setSearchTerm] = useState('');
   const [focusedIndex, setFocusedIndex] = useState(0);
@@ -157,12 +164,12 @@ export default function MapAccessibleFeatures({
         <button
           onClick={() => setOpen(!resolvedIsOpen)}
           className="fixed top-20 right-4 z-[20] glass-panel p-3 rounded-lg shadow-lg hover:bg-white/10 dark:hover:bg-black/20 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 pointer-events-auto"
-          aria-label="Open accessible district list"
+          aria-label={`Open accessible ${one} list`}
           aria-expanded={resolvedIsOpen}
-          title="View district list (keyboard accessible)"
+          title={`View ${one} list (keyboard accessible)`}
         >
           <List className="w-5 h-5 text-slate-200" aria-hidden="true" />
-          <span className="sr-only">District list for keyboard navigation</span>
+          <span className="sr-only">{areaSingular} list for keyboard navigation</span>
         </button>
       )}
 
@@ -177,7 +184,7 @@ export default function MapAccessibleFeatures({
           ref={panelRef}
           role={inline ? 'region' : 'dialog'}
           aria-modal={inline ? undefined : true}
-          aria-label="District features list"
+          aria-label={`${areaSingular} features list`}
           onKeyDown={event => {
             handleKeyDown(event);
             trapFocus(event);
@@ -188,7 +195,7 @@ export default function MapAccessibleFeatures({
             <div className="flex items-center gap-2">
               <List className="w-5 h-5 text-blue-400" aria-hidden="true" />
               <h2 className="text-sm font-semibold text-slate-200">
-                Districts ({filteredDistricts.length})
+                {areaPlural} ({filteredDistricts.length})
               </h2>
             </div>
             <button
@@ -196,7 +203,7 @@ export default function MapAccessibleFeatures({
                 setOpen(false);
               }}
               className="p-1 hover:bg-white/10 dark:hover:bg-black/20 rounded transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500"
-              aria-label="Close district list"
+              aria-label={`Close ${one} list`}
             >
               <X className="w-5 h-5 text-slate-400" aria-hidden="true" />
             </button>
@@ -214,14 +221,14 @@ export default function MapAccessibleFeatures({
                 name="districtSearch"
                 ref={searchInputRef}
                 type="text"
-                placeholder="Search districts..."
+                placeholder={`Search ${many}...`}
                 value={searchTerm}
                 onChange={e => {
                   setSearchTerm(e.target.value);
                   setFocusedIndex(0);
                 }}
                 className="w-full pl-10 pr-4 py-2 bg-slate-900/50 border border-slate-700 rounded-lg text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                aria-label="Search districts"
+                aria-label={`Search ${many}`}
               />
             </div>
             <p className="mt-2 text-xs text-slate-400">
@@ -234,7 +241,7 @@ export default function MapAccessibleFeatures({
             ref={listRef}
             className="max-h-96 overflow-y-auto divide-y divide-white/10"
             role="listbox"
-            aria-label="District list"
+            aria-label={`${areaSingular} list`}
           >
             {filteredDistricts.length === 0 ? (
               <div className="px-4 py-8 text-center text-slate-400 text-sm">

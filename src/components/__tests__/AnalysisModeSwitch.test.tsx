@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import AnalysisModeSwitch from '../AnalysisModeSwitch';
 
 const REF = 'Rapid Exposure Forecast (REF)';
-const PDA = 'Post Disaster Analysis';
+const PDA = 'Post-disaster Assessment';
 
 describe('AnalysisModeSwitch', () => {
   it('offers only the modes the country has data for, in a fixed order', () => {
@@ -19,7 +19,7 @@ describe('AnalysisModeSwitch', () => {
         b => b.getAttribute('aria-label') ?? b.textContent
       )
     ).toEqual([REF, PDA, 'Scenarios']);
-    expect(screen.queryByRole('button', { name: 'History' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Historical Events' })).not.toBeInTheDocument();
   });
 
   it('marks the active mode and switches on click', () => {
@@ -71,7 +71,7 @@ describe('AnalysisModeSwitch', () => {
     expect(narrow).toHaveTextContent('Forecast (REF)');
     expect(narrow).toHaveClass('min-[1920px]:hidden');
 
-    // Post Disaster Analysis has no model abbreviation, so it is one plain label at every width
+    // Post-disaster Assessment has no model abbreviation, so it is one plain label at every width
     const assessment = screen.getByRole('button', { name: PDA });
     expect(assessment.querySelectorAll('span')).toHaveLength(0);
   });
@@ -136,8 +136,8 @@ describe('AnalysisModeSwitch', () => {
     );
     expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual([
       'Forecast (REF)',
-      'Post Disaster Analysis',
-      'History',
+      'Post-disaster Assessment',
+      'Historical Events',
     ]);
   });
 

@@ -1,0 +1,8 @@
+{
+  "_ARRAY_DIMENSIONS": [
+    "return_period",
+    "slr",
+    "chunk_row_1",
+    "chunk_col_1"
+  ]
+}

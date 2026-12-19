@@ -16,6 +16,8 @@ from shapely import force_2d, from_wkb
 from shapely.geometry import mapping
 from shapely.ops import transform
 
+from risk_information.lonlat import make_continuous_geometry
+
 from .queueing import storm_name
 
 DEFAULT_RISKSCAPE_URL = "https://riskscape.nz"
@@ -114,9 +116,7 @@ def convert_geopackage(path) -> dict:
         transformer = Transformer.from_crs(f"EPSG:{srs_id}", "EPSG:4326", always_xy=True)
 
         def project(x, y):
-            lons, lats = transformer.transform(x, y)
-            # The Pacific-centred system can return longitudes past 180
-            return [((lon + 180) % 360) - 180 for lon in lons], lats
+            return transformer.transform(x, y)
 
     features = []
     for row in rows:
@@ -128,7 +128,10 @@ def convert_geopackage(path) -> dict:
         geometry = force_2d(from_wkb(blob[8 + _ENVELOPE_BYTES[(flags >> 1) & 7] :]))
         if project is not None:
             geometry = transform(project, geometry)
-        features.append({"type": "Feature", "properties": properties, "geometry": mapping(geometry)})
+        # Not wrapped vertex by vertex: that drew a polygon across 180 degrees the long way round
+        features.append(
+            {"type": "Feature", "properties": properties, "geometry": make_continuous_geometry(mapping(geometry)) if project is not None else mapping(geometry)}
+        )
     return {
         "type": "FeatureCollection",
         "name": table,

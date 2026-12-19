@@ -113,6 +113,37 @@ describe('legacyImpactRow', () => {
   });
 });
 
+describe('missing and invalid figures are carried, not turned into 0 (TD-021A)', () => {
+  it('a blank, null or junk loss keeps its value in the old column; a known one becomes a number', () => {
+    const out = legacyImpactRow({
+      ID: 'a',
+      Area: 'A',
+      Loss_All_Sectors: '',
+      Wind_Loss: null,
+      Coastal_Flooding_Loss: 'n/a',
+      Fluvial_Flooding_Loss: '1500',
+    });
+    expect(out.Total_Loss).toBe('');
+    expect(out.Total_Wind_Loss).toBeNull();
+    expect(out.Total_Coastal_Loss).toBe('n/a');
+    expect(out.Total_Fluvial_Loss).toBe(1500);
+  });
+
+  it('a known zero stays 0', () => {
+    expect(legacyImpactRow({ ID: 'a', Area: 'A', Loss_All_Sectors: 0 }).Total_Loss).toBe(0);
+  });
+
+  it('a sector with a missing loss has no loss figure, not a loss of 0', () => {
+    const rows = sectorRowsFromNational({
+      Total_Loss_All_Sectors: 10,
+      Total_Loss_Health_Sector: null,
+      Total_Loss_Education_Sector: 4,
+    });
+    expect(rows.find(r => r.Sector === 'Health')?.Total_Loss).toBeNull();
+    expect(rows.find(r => r.Sector === 'Education')?.Total_Loss).toBe(4);
+  });
+});
+
 describe('sector tables', () => {
   it('builds impact-by-sector rows from the national row, new sectors included', () => {
     expect(sectorRowsFromNational(national)).toEqual([
@@ -120,15 +151,15 @@ describe('sector tables', () => {
         Sector: 'Residential',
         Total_Loss: 17897053,
         Total_Exposed_Value: 1026317620,
-        Number_Exposed_Buildings: 0,
+        Number_Exposed_Buildings: null, // the column is absent: unavailable, not 0 (TD-021A)
         Number_Damaged_Buildings: 6000,
       },
       {
         Sector: 'Emergency management',
         Total_Loss: 998572,
         Total_Exposed_Value: 52216270,
-        Number_Exposed_Buildings: 0,
-        Number_Damaged_Buildings: 0,
+        Number_Exposed_Buildings: null,
+        Number_Damaged_Buildings: null,
       },
     ]);
   });

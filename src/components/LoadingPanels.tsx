@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 
 /**
@@ -37,5 +38,28 @@ export function LoadingDataWorkspace() {
         Loading data…
       </p>
     </div>
+  );
+}
+
+/** After this long a load is called slow, so the person knows it is the data service, not the page */
+export const SLOW_LOAD_AFTER_MS = 15_000;
+
+/**
+ * Said under a loading message once the load has taken SLOW_LOAD_AFTER_MS: a country could sit on
+ * "Loading Samoa…" for a minute with nothing to say it was still working. Requests give up after a minute
+ * (PARTNER_REQUEST_TIMEOUT_MS), so the load always ends.
+ */
+export function SlowLoadNote() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_LOAD_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!slow) return null;
+  return (
+    <p role="status" className="mt-3 text-xs text-amber-200" data-testid="slow-load-note">
+      The data service is answering slowly. Still trying: a request that gets no answer within a
+      minute is given up, and what did arrive is shown.
+    </p>
   );
 }

@@ -185,9 +185,9 @@ export function scopeRiskFeatures(
 }
 
 interface EconomicRecord {
-  totalLoss?: number;
-  directLoss?: number;
-  indirectLoss?: number;
+  totalLoss?: number | null;
+  directLoss?: number | null;
+  indirectLoss?: number | null;
 }
 
 /**
@@ -200,10 +200,9 @@ export function scopeEconomicRecords<T extends EconomicRecord>(
 ): T[] {
   if (scope === 'all') return records;
   return records.map(record => {
-    const wind = record.directLoss ?? 0;
-    const flood = record.indirectLoss ?? 0;
+    // The other hazard's column is not part of this view: unavailable, not a zero loss (TD-021C)
     return scope === 'wind'
-      ? { ...record, totalLoss: wind, indirectLoss: 0 }
-      : { ...record, totalLoss: flood, directLoss: 0 };
+      ? { ...record, totalLoss: record.directLoss ?? null, indirectLoss: null }
+      : { ...record, totalLoss: record.indirectLoss ?? null, directLoss: null };
   });
 }

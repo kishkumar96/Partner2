@@ -1,6 +1,13 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useCurrencyPopup } from '@/utils/useCurrencyPopup';
+import { assetTypeLabel, tidy } from '@/utils/classificationLabels';
+import { whenStyleReady } from '@/utils/whenStyleReady';
+import { withRoadTotalLoss } from '@/utils/lossTotals';
+import { formatLoss, readLossColumn } from '@/utils/lossValue';
+import { formatCurrency } from '@/utils/formatters';
+import { knownLossValue, whenLossKnown } from '@/utils/lossPaint';
+import { useEffect, useRef } from 'react';
 import maplibregl, { Map as MapLibreMap, MapMouseEvent } from 'maplibre-gl';
 import { LegendThreshold } from '@/data/realThreddsLayers';
 import { ROAD_DAMAGE_COLORS } from '@/theme/colors';
@@ -28,6 +35,12 @@ export default function DamagedRoadsLayer({
   const sourceId = 'damaged-roads';
   const layerId = 'damaged-roads-layer';
   const layerIdOutline = 'damaged-roads-outline';
+  // The setup effect re-runs without a data change, and must refill the source it recreates
+  const dataRef = useRef(data);
+  const currencyPopup = useCurrencyPopup();
+  useEffect(() => {
+    dataRef.current = data;
+  }, [data]);
 
   // Effect 1: Setup layers/sources - doesn't depend on data
   useEffect(() => {
@@ -54,7 +67,9 @@ export default function DamagedRoadsLayer({
       damageStrong.textContent = 'Total Damage:';
       damageP.appendChild(damageStrong);
       damageP.appendChild(
-        document.createTextNode(' $' + Number(props.Total_Loss || 0).toLocaleString())
+        document.createTextNode(
+          ' ' + formatLoss(readLossColumn(props as never, 'Total_Loss'), formatCurrency)
+        )
       );
       popupContent.appendChild(damageP);
 
@@ -63,7 +78,11 @@ export default function DamagedRoadsLayer({
       const roadTypeStrong = document.createElement('strong');
       roadTypeStrong.textContent = 'Road Type:';
       roadTypeP.appendChild(roadTypeStrong);
-      roadTypeP.appendChild(document.createTextNode(' ' + (props.road_type || 'Unknown')));
+      roadTypeP.appendChild(
+        document.createTextNode(
+          ' ' + (props.road_type ? assetTypeLabel(String(props.road_type), 'Road') : 'Unknown')
+        )
+      );
       popupContent.appendChild(roadTypeP);
 
       const surfaceP = document.createElement('p');
@@ -71,10 +90,15 @@ export default function DamagedRoadsLayer({
       const surfaceStrong = document.createElement('strong');
       surfaceStrong.textContent = 'Surface:';
       surfaceP.appendChild(surfaceStrong);
-      surfaceP.appendChild(document.createTextNode(' ' + (props.Surface || 'Unknown')));
+      surfaceP.appendChild(
+        document.createTextNode(' ' + (props.Surface ? tidy(String(props.Surface)) : 'Unknown'))
+      );
       popupContent.appendChild(surfaceP);
 
-      new maplibregl.Popup().setLngLat(e.lngLat).setDOMContent(popupContent).addTo(map);
+      currencyPopup.current = new maplibregl.Popup()
+        .setLngLat(e.lngLat)
+        .setDOMContent(popupContent)
+        .addTo(map);
     };
 
     const handleMouseEnter = () => {
@@ -91,7 +115,9 @@ export default function DamagedRoadsLayer({
       if (!map.getSource(sourceId)) {
         map.addSource(sourceId, {
           type: 'geojson',
-          data: { type: 'FeatureCollection', features: [] },
+          data: dataRef.current
+            ? withRoadTotalLoss(dataRef.current as GeoJSON.FeatureCollection)
+            : { type: 'FeatureCollection', features: [] },
         });
       }
 
@@ -120,22 +146,24 @@ export default function DamagedRoadsLayer({
         });
 
         // Use coalesce to handle null/undefined values
-        const lossProperty: maplibregl.ExpressionSpecification = [
-          'coalesce',
-          ['get', 'Total_Loss'],
-          0,
-        ];
-        colorExpression = ['step', lossProperty, baseColor, ...colorStops];
-        widthExpression = ['step', lossProperty, 4, ...widthStops];
-        outlineWidthExpression = ['step', lossProperty, 6, ...outlineStops];
+        // A missing loss is its own colour at the thinnest width, not the lowest class (TD-021E)
+        const lossProperty = knownLossValue('Total_Loss');
+        colorExpression = whenLossKnown('Total_Loss', [
+          'step',
+          lossProperty,
+          baseColor,
+          ...colorStops,
+        ]);
+        widthExpression = whenLossKnown('Total_Loss', ['step', lossProperty, 4, ...widthStops], 4);
+        outlineWidthExpression = whenLossKnown(
+          'Total_Loss',
+          ['step', lossProperty, 6, ...outlineStops],
+          6
+        );
       } else {
         // Default thresholds: $1K, $2K, $3K (aligned with legend)
-        const lossProperty: maplibregl.ExpressionSpecification = [
-          'coalesce',
-          ['get', 'Total_Loss'],
-          0,
-        ];
-        colorExpression = [
+        const lossProperty = knownLossValue('Total_Loss');
+        colorExpression = whenLossKnown('Total_Loss', [
           'step',
           lossProperty,
           ROAD_DAMAGE_COLORS.light,
@@ -145,9 +173,17 @@ export default function DamagedRoadsLayer({
           ROAD_DAMAGE_COLORS.heavy,
           3000,
           ROAD_DAMAGE_COLORS.severe,
-        ];
-        widthExpression = ['step', lossProperty, 4, 1000, 5.5, 2000, 7, 3000, 8.5];
-        outlineWidthExpression = ['step', lossProperty, 6, 1000, 7.5, 2000, 9, 3000, 10.5];
+        ]);
+        widthExpression = whenLossKnown(
+          'Total_Loss',
+          ['step', lossProperty, 4, 1000, 5.5, 2000, 7, 3000, 8.5],
+          4
+        );
+        outlineWidthExpression = whenLossKnown(
+          'Total_Loss',
+          ['step', lossProperty, 6, 1000, 7.5, 2000, 9, 3000, 10.5],
+          6
+        );
       }
 
       // Add outline layer for visibility
@@ -166,37 +202,30 @@ export default function DamagedRoadsLayer({
 
       // Add main line layer - render above regional polygons, below symbols
       if (!map.getLayer(layerId)) {
-        // Find the first symbol layer to insert before (roads should be above fills, below labels)
-        const layers = map.getStyle()?.layers || [];
-        const firstSymbolId = layers.find(layer => layer.type === 'symbol')?.id;
-
-        map.addLayer(
-          {
-            id: layerId,
-            type: 'line',
-            source: sourceId,
-            paint: {
-              // Dynamic width based on thresholds - scales with damage severity
-              'line-width': widthExpression,
-              // Color by damage severity - uses theme colors or custom thresholds
-              'line-color': colorExpression,
-              // Zoom-based opacity: subtle at mid-zoom, clearer when zoomed in
-              // Prevents overwhelming regional fills while maintaining detail at high zoom
-              'line-opacity': [
-                'interpolate',
-                ['linear'],
-                ['zoom'],
-                7,
-                0.65, // More subtle at mid-zoom
-                10,
-                0.85, // Gradually increase
-                14,
-                0.95, // Nearly full opacity when zoomed in
-              ],
-            },
+        map.addLayer({
+          id: layerId,
+          type: 'line',
+          source: sourceId,
+          paint: {
+            // Dynamic width based on thresholds - scales with damage severity
+            'line-width': widthExpression,
+            // Color by damage severity - uses theme colors or custom thresholds
+            'line-color': colorExpression,
+            // Zoom-based opacity: subtle at mid-zoom, clearer when zoomed in
+            // Prevents overwhelming regional fills while maintaining detail at high zoom
+            'line-opacity': [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              7,
+              0.65, // More subtle at mid-zoom
+              10,
+              0.85, // Gradually increase
+              14,
+              0.95, // Nearly full opacity when zoomed in
+            ],
           },
-          firstSymbolId
-        ); // Insert before symbol layers for proper z-order
+        }); // On top: under the first symbol layer put it beneath the area shading
       }
 
       // Add event listeners using handlers defined in outer scope
@@ -213,15 +242,11 @@ export default function DamagedRoadsLayer({
       });
     };
 
-    // Check if style is loaded before adding layers
-    if (map.isStyleLoaded()) {
-      addLayers();
-    } else {
-      map.once('load', addLayers);
-    }
+    const stopWaiting = whenStyleReady(map, addLayers);
 
     return () => {
       // Cleanup on unmount - remove event listeners, layers, and sources
+      stopWaiting();
       if (!map || !map.getStyle()) return;
 
       try {
@@ -245,7 +270,7 @@ export default function DamagedRoadsLayer({
         // Layers/sources might not exist
       }
     };
-  }, [map, styleChangeCounter, visible, thresholds]); // Re-run if thresholds/visibility/style change (data handled in Effect 2)
+  }, [map, styleChangeCounter, visible, thresholds, currencyPopup]); // Re-run if thresholds/visibility/style change (data handled in Effect 2)
 
   // Effect 2: Update data in existing source when data changes
   useEffect(() => {
@@ -254,30 +279,25 @@ export default function DamagedRoadsLayer({
     const applyData = () => {
       const source = map.getSource(sourceId) as maplibregl.GeoJSONSource | undefined;
       if (source && typeof source.setData === 'function') {
-        source.setData(data as GeoJSON.FeatureCollection);
+        // The model's road features name their loss `Loss`; the paint and popup read `Total_Loss`
+        source.setData(withRoadTotalLoss(data as GeoJSON.FeatureCollection));
       }
     };
 
-    if (map.isStyleLoaded()) {
-      applyData();
-    } else {
-      // Handle race where data arrives before style/source is ready.
-      map.once('load', applyData);
-    }
+    return whenStyleReady(map, applyData);
   }, [map, data]); // Only depend on map and data
 
   // Effect 3: Handle visibility changes
   useEffect(() => {
     if (!map) return;
 
-    // Wait for style to be loaded before accessing layers
-    if (!map.isStyleLoaded()) return;
-
-    const visibility = visible ? 'visible' : 'none';
-    [layerId, layerIdOutline].forEach(id => {
-      if (map.getLayer(id)) {
-        map.setLayoutProperty(id, 'visibility', visibility);
-      }
+    return whenStyleReady(map, () => {
+      const visibility = visible ? 'visible' : 'none';
+      [layerId, layerIdOutline].forEach(id => {
+        if (map.getLayer(id)) {
+          map.setLayoutProperty(id, 'visibility', visibility);
+        }
+      });
     });
   }, [map, visible]); // Only depend on map and visible
 

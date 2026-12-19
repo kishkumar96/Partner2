@@ -121,6 +121,26 @@ describe('middleware auth parity', () => {
     expect(response.location).toContain('/vanuatu/login');
   });
 
+  it('sends a two-letter country link to the country page, keeping the query (TC14)', async () => {
+    for (const [short, slug] of [
+      ['vu', 'vanuatu'],
+      ['CK', 'cook-islands'],
+      ['ws', 'samoa'],
+      ['to', 'tonga'],
+    ]) {
+      const response = (await middleware(
+        makeRequest(`http://localhost:3002/${short}?events=latest`)
+      )) as unknown as MockMiddlewareResponse;
+      expect(response.type).toBe('redirect');
+      expect(response.location).toBe(`http://localhost:3002/${slug}?events=latest`);
+    }
+    // Not a country code: left alone
+    const other = (await middleware(
+      makeRequest('http://localhost:3002/xx')
+    )) as unknown as MockMiddlewareResponse;
+    expect(other.type).toBe('next');
+  });
+
   it('allows protected route when probe check succeeds', async () => {
     global.fetch = jest.fn(async () => ({ ok: true })) as any;
 

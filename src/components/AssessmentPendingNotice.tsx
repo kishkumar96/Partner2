@@ -26,7 +26,9 @@ export default function AssessmentPendingNotice({
             <button
               type="button"
               onClick={onShowForecast}
-              className="underline text-sky-300 hover:text-sky-200"
+              // Inline like a link in the sentence: the global 44 px button height left a blank
+              // band under the text (inline links are exempt from the target-size minimum)
+              className="inline !min-h-0 p-0 underline text-sky-300 hover:text-sky-200"
             >
               See the {forecastStorm} forecast
             </button>

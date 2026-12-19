@@ -5,6 +5,9 @@ The Cook Islands flood hazard rasters (SLR × return period / event) live in one
 says where it is. The middleware's `hazard_tiles` endpoint, which draws PNG tiles from the same
 store, still works and is the fallback for rows that have tile addresses.
 
+Vanuatu, Samoa and Tonga's flood scenarios use per-country stores of another layout, drawn as tiles
+in the browser: see [`FLOOD_DEPTH_ZARR.md`](FLOOD_DEPTH_ZARR.md).
+
 ```
 Wasabi  s3://spc-zarr-file/hazard_catalog.zarr  (Zarr v2, publicly readable)
    ▲                         ▲

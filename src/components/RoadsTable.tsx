@@ -15,8 +15,13 @@
 import { useCallback, useMemo } from 'react';
 import { Construction, Search, ChevronDown, ChevronUp, MapPin, X } from 'lucide-react';
 import type { RoadAsset } from '@/types/assetTables';
-import { useAssetTableData, transformRoadData } from '@/hooks/useAssetTableData';
+import {
+  useAssetTableData,
+  transformRoadData,
+  ROAD_FIELD_NOT_RECORDED,
+} from '@/hooks/useAssetTableData';
 import { formatCurrency, formatNumber } from '@/utils/formatters';
+import { useDisplayCurrency } from '@/utils/displayCurrency';
 
 interface RoadsTableProps {
   data: GeoJSON.FeatureCollection | null;
@@ -65,6 +70,7 @@ function SortIndicator({
 }
 
 export default function RoadsTable({ data, onZoom, maxHeight = '600px' }: RoadsTableProps) {
+  const displayCurrency = useDisplayCurrency();
   // Transform and classify roads using the default thresholds
   const baseRoads = useMemo(() => transformRoadData(data), [data]);
   const roads = useMemo(
@@ -89,6 +95,12 @@ export default function RoadsTable({ data, onZoom, maxHeight = '600px' }: RoadsT
     handlePageSizeChange,
     resetFilters,
   } = useAssetTableData<RoadAsset>(roads);
+
+  // PDIE road files have no region field: a column and filter of "Not recorded" only mislead
+  const hasRegions = useMemo(
+    () => roads.some(road => road.region !== ROAD_FIELD_NOT_RECORDED),
+    [roads]
+  );
 
   // Handle row click to zoom
   const handleRowClick = useCallback(
@@ -131,7 +143,9 @@ export default function RoadsTable({ data, onZoom, maxHeight = '600px' }: RoadsT
               id="roads-search"
               name="roadsSearch"
               type="text"
-              placeholder="Search by ID, region, type..."
+              placeholder={
+                hasRegions ? 'Search by name, region, type...' : 'Search by name, type...'
+              }
               value={filter.searchTerm}
               onChange={e => handleFilterChange({ searchTerm: e.target.value })}
               className="w-full pl-9 pr-3 py-2 bg-slate-700/50 border border-slate-600 rounded-lg text-sm text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -139,7 +153,7 @@ export default function RoadsTable({ data, onZoom, maxHeight = '600px' }: RoadsT
           </div>
 
           {/* Region filter */}
-          {uniqueRegions.length > 1 && (
+          {hasRegions && uniqueRegions.length > 1 && (
             <select
               id="roads-region-filter"
               name="roadsRegionFilter"
@@ -192,7 +206,7 @@ export default function RoadsTable({ data, onZoom, maxHeight = '600px' }: RoadsT
                 className="text-left p-3 text-white/80 font-medium cursor-pointer hover:bg-white/5 transition-colors"
               >
                 <div className="flex items-center gap-1">
-                  Damage (USD)
+                  Damage ({displayCurrency.code})
                   <SortIndicator columnKey="loss" sortConfig={sortConfig} />
                 </div>
               </th>
@@ -214,15 +228,17 @@ export default function RoadsTable({ data, onZoom, maxHeight = '600px' }: RoadsT
                   <SortIndicator columnKey="surface" sortConfig={sortConfig} />
                 </div>
               </th>
-              <th
-                onClick={() => handleSort('region')}
-                className="text-left p-3 text-white/80 font-medium cursor-pointer hover:bg-white/5 transition-colors"
-              >
-                <div className="flex items-center gap-1">
-                  Region
-                  <SortIndicator columnKey="region" sortConfig={sortConfig} />
-                </div>
-              </th>
+              {hasRegions && (
+                <th
+                  onClick={() => handleSort('region')}
+                  className="text-left p-3 text-white/80 font-medium cursor-pointer hover:bg-white/5 transition-colors"
+                >
+                  <div className="flex items-center gap-1">
+                    Region
+                    <SortIndicator columnKey="region" sortConfig={sortConfig} />
+                  </div>
+                </th>
+              )}
               <th className="text-center p-3 text-white/80 font-medium">Actions</th>
             </tr>
           </thead>
@@ -235,11 +251,15 @@ export default function RoadsTable({ data, onZoom, maxHeight = '600px' }: RoadsT
                   idx % 2 === 0 ? 'bg-white/0' : 'bg-white/[0.02]'
                 }`}
               >
-                <td className="p-3 text-white/90">{road.name || `Road ${road.id}`}</td>
-                <td className="p-3 text-white font-mono">{formatCurrency(road.loss)}</td>
+                <td className="p-3 text-white/90">
+                  {road.name || <span className="text-white/60">Unnamed segment</span>}
+                </td>
+                <td className="p-3 text-white font-mono">
+                  {formatCurrency(road.loss, displayCurrency)}
+                </td>
                 <td className="p-3 text-white/80">{road.roadType}</td>
                 <td className="p-3 text-white/80">{road.surface}</td>
-                <td className="p-3 text-white/80">{road.region}</td>
+                {hasRegions && <td className="p-3 text-white/80">{road.region}</td>}
                 <td className="p-3 text-center">
                   <button
                     onClick={e => {

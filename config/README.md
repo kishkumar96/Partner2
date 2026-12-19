@@ -7,7 +7,7 @@ record, a credential or a URL to an upstream service.
 
 ```
 config/release.json            version, default country, and the countries to include, in order
-config/countries/<slug>.json   one file per country: names, map view, Partner API aliases, terminology
+config/countries/<slug>.json   one file per country: names, map view, Partner API aliases, terminology (see docs/COUNTRY_TERMS.md)
 config/events/<slug>.json      a country's approved fallback events
 config/layers/<slug>.json      a country's static map layers (THREDDS datasets) and their dataset path
 config/*.schema.json           JSON Schemas for those files (editor IntelliSense; generated)

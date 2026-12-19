@@ -14,6 +14,11 @@ jest.mock('@deck.gl/mapbox', () => ({
   MapboxOverlay: class MockMapboxOverlay {
     constructor(_props?: unknown) {}
     setProps = jest.fn();
+    // Like the real interleaved overlay: hands the map a fresh <div> it never removes itself
+    onAdd() {
+      return document.createElement('div');
+    }
+    onRemove() {}
   },
 }));
 
@@ -223,6 +228,39 @@ describe('CycloneAnimationLayer', () => {
     expect(container).toBeInTheDocument();
   });
 
+  it('detaches its deck.gl overlay from the map on unmount', () => {
+    (mockMap.addControl as jest.Mock).mockClear();
+    (mockMap.removeControl as jest.Mock).mockClear();
+    const { unmount } = render(
+      <CycloneAnimationLayer map={mockMap} forecastTrack={sampleForecast} />
+    );
+    const added = (mockMap.addControl as jest.Mock).mock.calls.map(call => call[0]);
+    expect(added.length).toBeGreaterThan(0);
+    // a map being torn down has no style left, which the older cleanup treats as "nothing to do"
+    (mockMap.getStyle as jest.Mock).mockReturnValueOnce(undefined);
+    unmount();
+    const removed = (mockMap.removeControl as jest.Mock).mock.calls.map(call => call[0]);
+    for (const overlay of added) expect(removed).toContain(overlay);
+  });
+
+  it('leaves no empty control element behind in the map corner after unmount', () => {
+    (mockMap.addControl as jest.Mock).mockClear();
+    const corner = document.createElement('div');
+    // what MapLibre does: call onAdd, put the returned element in the corner
+    (mockMap.addControl as jest.Mock).mockImplementation(
+      (control: { onAdd: (m: unknown) => HTMLElement }) => {
+        corner.appendChild(control.onAdd(mockMap));
+      }
+    );
+    const { unmount } = render(
+      <CycloneAnimationLayer map={mockMap} forecastTrack={sampleForecast} />
+    );
+    expect(corner.children.length).toBeGreaterThan(0);
+    unmount();
+    expect(corner.children.length).toBe(0);
+    (mockMap.addControl as jest.Mock).mockReset();
+  });
+
   it('calls onClose when close button is clicked', () => {
     const onClose = jest.fn();
     render(
@@ -284,5 +322,45 @@ describe('CycloneAnimationLayer', () => {
     const [start, end] = lineFeature.geometry.coordinates;
     expect(Math.abs(end[0] - start[0])).toBeLessThanOrEqual(180);
     expect(end[0]).toBe(181);
+  });
+
+  it('keeps unknown track points neutral and labels categories without guessing forecast status', () => {
+    render(
+      <CycloneAnimationLayer
+        map={mockMap}
+        forecastTrack={[
+          { ...sampleForecast[0], category: null },
+          { ...sampleForecast[1], phase: 'forecast' },
+        ]}
+      />
+    );
+    const source = (mockMap.addSource as jest.Mock).mock.calls.find(
+      call => call[0] === 'cyclone-forecast-track'
+    )![1];
+    const points = source.data.features.filter(
+      (feature: GeoJSON.Feature) => feature.geometry.type === 'Point'
+    );
+    expect(points[0].properties).toMatchObject({
+      category: null,
+      categoryColor: '#94a3b8',
+      categoryText: '?',
+      phase: 'unspecified',
+      index: 0,
+    });
+    expect(points[1].properties).toMatchObject({
+      category: 3,
+      categoryText: '3',
+      phase: 'forecast',
+      index: 1,
+    });
+    const forecastLine = (mockMap.addLayer as jest.Mock).mock.calls.find(
+      call => call[0].id === 'cyclone-category-forecast-line'
+    )![0];
+    expect(forecastLine.filter).toEqual(['==', ['get', 'phase'], 'forecast']);
+    expect(forecastLine.paint['line-dasharray']).toEqual([2, 2]);
+    const clickBinding = (mockMap.on as jest.Mock).mock.calls.find(
+      call => call[0] === 'click' && call[1] === 'cyclone-category-hit'
+    );
+    expect(clickBinding).toBeDefined();
   });
 });

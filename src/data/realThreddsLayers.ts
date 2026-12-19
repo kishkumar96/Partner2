@@ -1,3 +1,4 @@
+import { isThreddsLayer, threddsEnabled } from '@/utils/threddsSwitch';
 import { BUILDING_DAMAGE_COLORS, ROAD_DAMAGE_COLORS } from '@/theme/colors';
 import { getLossSequentialColors, WIND_SEQUENTIAL_COLORS } from '@/utils/colorSystem';
 import { CountryCode } from '@/types/thredds';
@@ -38,22 +39,25 @@ export interface LegendSettings {
   roads: LegendThreshold[];
 }
 
+/** "$1M", "$100K"; a cent-sized floor is "$0" */
+const lossBound = (value: number): string =>
+  value >= 1e6 ? `$${value / 1e6}M` : value >= 1e3 ? `$${value / 1e3}K` : '$0';
+
+/** One loss class: "No loss" for the recorded zero, "> $0 - $1M" for the first positive class */
+function lossClassLabel(value: number, next: number | undefined): string {
+  if (value <= 0) return 'No loss (recorded $0)';
+  const from = value < 1 ? '> $0' : lossBound(value);
+  return next ? `${from} - ${lossBound(next)}` : `> ${from}`;
+}
+
 export const createDefaultLegendSettings = (countryCode?: CountryCode | null): LegendSettings => {
   const lossColors = getLossSequentialColors(countryCode);
 
   return {
     loss: lossColors.map((item: { threshold: number; color: string }, index: number) => {
       const nextValue = lossColors[index + 1]?.threshold;
-      return {
-        value: item.threshold,
-        label: nextValue
-          ? `$${item.threshold / 1e6}M - $${nextValue / 1e6}M`
-          : `> $${item.threshold / 1e6}M`,
-        rangeLabel: nextValue
-          ? `$${item.threshold / 1e6}M - $${nextValue / 1e6}M`
-          : `> $${item.threshold / 1e6}M`,
-        color: item.color,
-      };
+      const label = lossClassLabel(item.threshold, nextValue);
+      return { value: item.threshold, label, rangeLabel: label, color: item.color };
     }),
     wind: WIND_SEQUENTIAL_COLORS.map(
       (item: { threshold: number; color: string }, index: number) => {
@@ -154,6 +158,12 @@ export interface RealWMSLayer {
    * With it the map can read the depth raster straight from the store (through the API's
    * `hazard_zarr` endpoint) and draw one picture, instead of asking the server for tiles. */
   zarrScenario?: HazardScenarioRef;
+  /**
+   * For a layer from a flood-depth store: the THREDDS paths (relative to the server's data root, such as
+   * `POP/Partner2/SLR/TO/Coastal/eua/`) of the areas it draws. Only the catalogue rows under these paths
+   * give way to it, so a store that holds some of a country's islands leaves the rest on THREDDS.
+   */
+  replacesSources?: string[];
   /** Scenario dimensions for multi-scenario hazard catalogs (currently only
    * Cook Islands' Zarr-backed xyz layers). One catalog can contain thousands
    * of (product x SLR x return-period/event) combinations, so a UI selector
@@ -517,6 +527,24 @@ export function getLayersForCountry(
   selectedEventIds: string[] = [],
   hazardScenarioSelection?: HazardScenarioSelection | null,
   layerMode: HazardLayerMode = 'all'
+): RealWMSLayer[] {
+  const layers = layersForCountry(
+    countryCode,
+    dynamicLayers,
+    selectedEventIds,
+    hazardScenarioSelection,
+    layerMode
+  );
+  // With THREDDS switched off (TC16) only tile and Zarr layers are listed, so nothing asks it for a map
+  return threddsEnabled() ? layers : layers.filter(layer => !isThreddsLayer(layer));
+}
+
+function layersForCountry(
+  countryCode: CountryCode,
+  dynamicLayers: RealWMSLayer[],
+  selectedEventIds: string[],
+  hazardScenarioSelection: HazardScenarioSelection | null | undefined,
+  layerMode: HazardLayerMode
 ): RealWMSLayer[] {
   const countryPartnerLayers = dynamicLayers.filter(layer => layer.countryCode === countryCode);
   if (layerMode === 'planning') {

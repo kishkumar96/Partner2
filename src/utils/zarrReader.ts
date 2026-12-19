@@ -1,4 +1,5 @@
 import { decompress } from 'fzstd';
+import { isAccountedStore, isDeclaredEmptyChunk } from './hazardEmptyChunks';
 
 /**
  * A small reader for the hazard catalogue's Zarr store, over HTTP.
@@ -27,7 +28,7 @@ export interface ZarrArrayMeta {
   zarr_format: number;
 }
 
-type NumericArray =
+export type NumericArray =
   | Float32Array
   | Float64Array
   | Int32Array
@@ -83,6 +84,9 @@ function decodeUtf32(bytes: Uint8Array, width: number): string {
 }
 
 export class ZarrHttpStore {
+  /** Waits before each retry of a throttled or failed chunk read; tests set this to [] */
+  static retryDelaysMs: number[] = [250, 750];
+
   private consolidated: Promise<Record<string, unknown>> | null = null;
 
   constructor(
@@ -135,31 +139,94 @@ export class ZarrHttpStore {
     return ((await this.metadata())[key] as Record<string, unknown> | undefined) ?? {};
   }
 
-  /** One chunk file, or null when it was never written (the array's fill value applies). */
+  /**
+   * One chunk file, or null when it was never written (the array's fill value applies).
+   *
+   * Throws when the chunk should be there and cannot be had: the fill value is NaN, which is drawn
+   * as dry ground, so a failure must never be read as an empty chunk.
+   */
   private async chunkBytes(
     path: string,
     index: number[],
     meta: ZarrArrayMeta
   ): Promise<Uint8Array | null> {
     const separator = meta.dimension_separator ?? '.';
-    const response = await this.fetchImpl(this.url(`${path}/${index.join(separator)}`), {
-      signal: this.signal,
-    });
-    if (response.status === 404) return null;
-    if (!response.ok)
+    const key = index.join(separator);
+    const chunkUrl = this.url(`${path}/${key}`);
+    const empty = isDeclaredEmptyChunk(this.baseUrl, path, index, meta);
+    let response: Response;
+    try {
+      // a declared-empty chunk is still asked for, so that data published later is drawn
+      response = await this.fetchChunk(chunkUrl, empty);
+    } catch (error) {
+      if (this.signal?.aborted || (error as Error)?.name === 'AbortError') throw error;
+      // how this store's missing objects look to a browser: see hazardEmptyChunks
+      if (empty) return null;
       throw new ZarrError(
-        `could not read '${path}' chunk ${index.join(separator)} (HTTP ${response.status})`
+        `could not read '${path}' chunk ${key} (network or access failure: ${(error as Error)?.message})`
       );
+    }
+    if (response.status === 404) {
+      if (!empty && path.endsWith('/depth') && isAccountedStore(this.baseUrl)) {
+        throw new ZarrError(`incomplete hazard data: '${path}' chunk ${key} is missing`);
+      }
+      return null;
+    }
+    if (!response.ok)
+      throw new ZarrError(`could not read '${path}' chunk ${key} (HTTP ${response.status})`);
     const raw = new Uint8Array(await response.arrayBuffer());
     const bytes = meta.compressor ? decompress(raw) : raw;
     const expected = product(meta.chunks) * itemSizeOf(meta.dtype);
     if (bytes.length !== expected) {
       throw new ZarrError(
-        `'${path}' chunk ${index.join(separator)} holds ${bytes.length} bytes, expected ${expected}`
+        `'${path}' chunk ${key} holds ${bytes.length} bytes, expected ${expected}`
       );
     }
     // a typed array needs aligned bytes
     return bytes.byteOffset % 8 === 0 ? bytes : bytes.slice();
+  }
+
+  /**
+   * Asks again after a throttled answer or a dropped connection; object stores shed load with
+   * 429/503 and succeed moments later. A chunk expected to be absent is not retried when the
+   * request itself fails.
+   */
+  private async fetchChunk(url: string, expectedAbsent: boolean): Promise<Response> {
+    const delays = ZarrHttpStore.retryDelaysMs;
+    for (let attempt = 0; ; attempt += 1) {
+      const last = attempt >= delays.length;
+      try {
+        const response = await this.fetchImpl(url, { signal: this.signal });
+        if (last || (response.status !== 429 && response.status !== 503)) return response;
+      } catch (error) {
+        const aborted = this.signal?.aborted || (error as Error)?.name === 'AbortError';
+        if (last || aborted || expectedAbsent) throw error;
+      }
+      await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+    }
+  }
+
+  /**
+   * One chunk of a numeric array, as the chunk's full block in C order, or null when it was never
+   * written (the array's fill value applies). A failed read throws; it is never taken for an empty chunk.
+   */
+  async chunk(path: string, index: number[]): Promise<NumericArray | null> {
+    const meta = await this.arrayMeta(path);
+    const dtype = NUMERIC_DTYPES[meta.dtype];
+    if (!dtype) throw new ZarrError(`'${path}' is not numeric`);
+    if (
+      index.length !== meta.shape.length ||
+      index.some(
+        (at, axis) =>
+          !Number.isInteger(at) || at < 0 || at >= Math.ceil(meta.shape[axis] / meta.chunks[axis])
+      )
+    ) {
+      throw new ZarrError(`'${path}' has no chunk ${index.join('.')}`);
+    }
+    const bytes = await this.chunkBytes(path, index, meta);
+    if (!bytes) return null;
+    const own = bytes.byteOffset === 0 ? bytes : bytes.slice();
+    return dtype.create(own.buffer as ArrayBuffer, product(meta.chunks));
   }
 
   /** A whole 1-D array (a coordinate): numbers, or strings for '<U' arrays. */

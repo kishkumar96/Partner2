@@ -35,7 +35,7 @@ describe('formatCount', () => {
   it('rounds and groups ordinary counts; a true zero is 0', () => {
     expect(formatCount(1608.4)).toBe('1,608');
     expect(formatCount(0)).toBe('0');
-    expect(formatCount(null)).toBe('0');
+    expect(formatCount(null)).toBe('—'); // unavailable is a dash, never 0 (TD-021C)
   });
 });
 

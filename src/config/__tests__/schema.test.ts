@@ -19,6 +19,15 @@ const country = (over: Record<string, unknown> = {}) => ({
     broaderAreaPlural: 'Provinces',
     nationalLabel: 'National',
   },
+  timeZone: 'Pacific/Fiji',
+  currency: {
+    code: 'FJD',
+    name: 'Fijian dollar',
+    symbol: 'FJ$',
+    perUsd: 2.25,
+    rateDate: '2026-12-01',
+    rateSource: 'Reserve Bank of Fiji',
+  },
   ...over,
 });
 const release = (over: Record<string, unknown> = {}) => ({

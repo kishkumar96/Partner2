@@ -1,43 +1,106 @@
 import { getHazardColor as getThemeHazardColor } from '@/theme/colors';
+import {
+  activeCurrency,
+  moneyPrefix,
+  toDisplayAmount,
+  type DisplayCurrency,
+} from '@/utils/displayCurrency';
 
-export function formatCurrency(value: number | undefined | null): string {
-  if (value == null || isNaN(value)) {
-    return '$0';
+interface Magnitude {
+  at: number;
+  suffix: string;
+}
+
+/**
+ * A compact number ("12.35K", "1.25M"), promoted to the next magnitude when ROUNDING carries it across the
+ * boundary: 999,999 is "1M", not "1,000K", and 999,999,999 is "1B" (TD-019). The unit is chosen from the value as
+ * it will be shown (two decimals), not from the raw value. `tiers` run from the largest unit to the smallest;
+ * null when the value is below the smallest. The caller's value is never changed: this is for display only, and a
+ * detailed table or an export uses the full-precision number.
+ */
+function compactMagnitude(value: number, tiers: Magnitude[]): string | null {
+  let index = tiers.findIndex(tier => value >= tier.at);
+  if (index === -1) return null;
+  for (;;) {
+    const rounded = Number((value / tiers[index].at).toFixed(2));
+    if (rounded >= 1000 && index > 0) {
+      index -= 1; // 1,000.00 of a unit is 1 of the next one up
+      continue;
+    }
+    return `${rounded.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}${tiers[index].suffix}`;
   }
-  if (value >= 1000000000) {
-    return `$${(value / 1000000000).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}B`;
+}
+
+const CURRENCY_TIERS: Magnitude[] = [
+  { at: 1e9, suffix: 'B' },
+  { at: 1e6, suffix: 'M' },
+  { at: 1e3, suffix: 'K' },
+];
+const NUMBER_TIERS: Magnitude[] = [
+  { at: 1e6, suffix: 'M' },
+  { at: 1e3, suffix: 'K' },
+];
+
+/** A US-dollar amount, shown in the active display currency (the country's own by default, TC08) */
+export function formatCurrency(
+  value: number | undefined | null,
+  currency: DisplayCurrency = activeCurrency()
+): string {
+  // An unavailable amount is a dash, never "$0" (TD-021A); a known 0 still reads "$0"
+  if (value == null || !Number.isFinite(value)) {
+    return '—';
   }
-  if (value >= 1000000) {
-    return `$${(value / 1000000).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}M`;
-  }
-  if (value >= 1000) {
-    return `$${(value / 1000).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}K`;
-  }
+  const prefix = moneyPrefix(currency, '$');
+  const amount = toDisplayAmount(value, currency);
+  const compact = compactMagnitude(amount, CURRENCY_TIERS);
+  if (compact !== null) return `${prefix}${compact}`;
   // For whole numbers, don't show decimal places
   // For decimals, show up to 2 decimal places
-  const isWholeNumber = Number.isInteger(value);
-  return `$${value.toLocaleString('en-US', {
+  const isWholeNumber = Number.isInteger(amount);
+  return `${prefix}${amount.toLocaleString('en-US', {
     minimumFractionDigits: isWholeNumber ? 0 : 0,
-    maximumFractionDigits: isWholeNumber ? 0 : 2,
+    maximumFractionDigits: isWholeNumber
+      ? 0
+      : new Intl.NumberFormat('en', {
+          style: 'currency',
+          currency: currency.code,
+        }).resolvedOptions().maximumFractionDigits,
   })}`;
 }
 
+/**
+ * A measure that may be unavailable: a dash, never a 0. A known 0 reads "0"; a missing, invalid or not-applicable
+ * value reads "—" (TD-016). Use this wherever the value comes from exposure data.
+ */
+export function formatMeasure(value: number | undefined | null): string {
+  return value == null || !Number.isFinite(value) ? '—' : formatNumber(value);
+}
+
 export function formatNumber(value: number | undefined | null): string {
-  if (value == null || isNaN(value)) {
-    return '0';
+  // An unavailable figure is a dash, never a 0 (TD-021A); a known 0 still reads "0"
+  if (value == null || !Number.isFinite(value)) {
+    return '—';
   }
-  if (value >= 1000000) {
-    return `${(value / 1000000).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}M`;
-  }
-  if (value >= 1000) {
-    return `${(value / 1000).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}K`;
-  }
+  const compact = compactMagnitude(value, NUMBER_TIERS);
+  if (compact !== null) return compact;
   // For whole numbers, don't show decimal places
   // For decimals, show up to 2 decimal places
   const isWholeNumber = Number.isInteger(value);
   return value.toLocaleString('en-US', {
     minimumFractionDigits: isWholeNumber ? 0 : 0,
     maximumFractionDigits: isWholeNumber ? 0 : 2,
+  });
+}
+
+/**
+ * A road length in km, the same way at every size: whole km with separators ("1,340", "580"), one decimal
+ * under 10 km ("4.2") so a short length is not rounded away. formatNumber's "1.34K" beside "580.26" in one
+ * column read as two different units.
+ */
+export function formatKm(value: number | undefined | null): string {
+  if (value == null || !Number.isFinite(value)) return '—';
+  return value.toLocaleString('en-US', {
+    maximumFractionDigits: Math.abs(value) < 10 ? 1 : 0,
   });
 }
 
@@ -62,7 +125,7 @@ export function formatPercent(value: number | undefined | null, digits = 1): str
  * fraction under one still reads "<1" rather than "0".
  */
 export function formatCount(value: number | undefined | null): string {
-  if (value == null || !Number.isFinite(value)) return '0';
+  if (value == null || !Number.isFinite(value)) return '—'; // unavailable is a dash, never 0 (TD-021C)
   const rounded = Math.round(value);
   if (value > 0 && rounded === 0) return '<1';
   return rounded.toLocaleString('en-US');
@@ -73,7 +136,7 @@ export function formatCount(value: number | undefined | null): string {
  * length keeps its size, whole numbers above; "<0.1" for a trace.
  */
 export function formatQuantity(value: number | undefined | null): string {
-  if (value == null || !Number.isFinite(value)) return '0';
+  if (value == null || !Number.isFinite(value)) return '—'; // unavailable is a dash, never 0 (TD-021C)
   const abs = Math.abs(value);
   if (abs >= 10) return Math.round(value).toLocaleString('en-US');
   const rounded = Math.round(value * 10) / 10;
@@ -81,12 +144,23 @@ export function formatQuantity(value: number | undefined | null): string {
   return rounded.toLocaleString('en-US', { maximumFractionDigits: 1 });
 }
 
-/** Millions of dollars to one decimal, with "<$0.1M" for a real but tiny amount. */
-export function formatMillionsUsd(valueInMillions: number | undefined | null): string {
-  if (valueInMillions == null || !Number.isFinite(valueInMillions) || valueInMillions <= 0) {
-    return '$0M';
+/**
+ * Millions of US dollars, shown in the active display currency to one decimal, with "<$0.1M" for a real but
+ * tiny amount. A local currency worth far less than the dollar reaches billions, shown as "VT 1.17B".
+ */
+export function formatMillionsUsd(
+  valueInMillions: number | undefined | null,
+  currency: DisplayCurrency = activeCurrency()
+): string {
+  if (valueInMillions == null || !Number.isFinite(valueInMillions)) return '—'; // unavailable (TD-021C)
+  const prefix = moneyPrefix(currency, '$');
+  if (valueInMillions <= 0) {
+    return `${prefix}0M`;
   }
-  return valueInMillions < 0.05 ? '<$0.1M' : `$${valueInMillions.toFixed(1)}M`;
+  const millions = toDisplayAmount(valueInMillions, currency);
+  if (millions < 0.05) return `<${prefix}0.1M`;
+  if (!currency.isUsd && millions >= 1000) return `${prefix}${(millions / 1000).toFixed(2)}B`;
+  return `${prefix}${millions.toFixed(1)}M`;
 }
 
 /**

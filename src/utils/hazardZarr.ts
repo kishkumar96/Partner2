@@ -26,6 +26,11 @@ export interface HazardScenarioRef {
   slr: number;
   /** A return period in years, or an event label */
   selector: string;
+  /**
+   * Which kind of store: unset for the Cook Islands catalogue (one picture per scenario),
+   * `flood-depth-v1` for the per-country flood stores drawn as tiles (floodDepthStore.ts).
+   */
+  format?: 'flood-depth-v1';
 }
 
 const TILE_URL =
@@ -70,18 +75,36 @@ export interface HazardScenarioImage {
 
 /** Depths from 0 to this many metres are graded; anything deeper shares the darkest colour. */
 export const DEPTH_RAMP_MAX_M = 5;
-/** Opacity of every cell with a value, out of 255 (the server's tiles used the same). */
-export const DEPTH_ALPHA = 190;
+/** Opacity of every cell with a value, out of 255. */
+export const DEPTH_ALPHA = 240;
 
 /**
- * The colour of one depth, exactly as the server's tiles drew it: pale blue at 0 m, darker blue
- * towards 5 m. Arithmetic is kept to 32-bit floats so each channel lands on the same integer as the
- * server's. The picture and the legend both use this, so they cannot disagree.
+ * One colour per metre from 0 to 5, each darker than the one before: cyan-blue, through blue, to
+ * purple. Saturated enough to show on both the light and the dark basemap. The server's fallback
+ * tiles still use their own paler blues.
+ */
+const DEPTH_RAMP: ReadonlyArray<readonly [number, number, number]> = [
+  [43, 179, 217],
+  [31, 141, 212],
+  [30, 103, 201],
+  [45, 66, 183],
+  [66, 40, 156],
+  [74, 20, 134],
+];
+
+/**
+ * The colour of one depth. The picture and the legend both use this, so they cannot disagree.
  */
 export function depthRgb(depth: number): [number, number, number] {
-  const clipped = Math.fround(Math.min(Math.max(depth, 0), DEPTH_RAMP_MAX_M));
-  const shallow = Math.fround(1 - Math.fround(clipped / DEPTH_RAMP_MAX_M));
-  return [Math.trunc(Math.fround(120 * shallow)), Math.trunc(Math.fround(200 * shallow)), 255];
+  const clipped = Math.min(Math.max(depth, 0), DEPTH_RAMP_MAX_M);
+  const below = Math.min(Math.floor(clipped), DEPTH_RAMP_MAX_M - 1);
+  const part = clipped - below;
+  const [from, to] = [DEPTH_RAMP[below], DEPTH_RAMP[below + 1]];
+  return [0, 1, 2].map(i => Math.round(from[i] + (to[i] - from[i]) * part)) as [
+    number,
+    number,
+    number,
+  ];
 }
 
 /** Depths to RGBA pixels; cells with no value are transparent. `flipRows` turns a south-up grid north-up. */
@@ -106,6 +129,24 @@ export function depthToRgba(
     }
   }
   return rgba;
+}
+
+/**
+ * From a grid's own coordinates to longitude and latitude, and back: degrees already for EPSG:4326
+ * (the Vanuatu, Samoa and Tonga flood grids), a UTM zone's metres otherwise (the Cook Islands store).
+ */
+export function crsToLonLat(epsg: number): (x: number, y: number) => [number, number] {
+  if (epsg === 4326) return (x, y) => [x, y];
+  const zone = utmZoneFromEpsg(epsg);
+  return (x, y) => utmToLonLat(x, y, zone);
+}
+
+export function lonLatToCrs(
+  epsg: number
+): (longitude: number, latitude: number) => [number, number] {
+  if (epsg === 4326) return (longitude, latitude) => [longitude, latitude];
+  const zone = utmZoneFromEpsg(epsg);
+  return (longitude, latitude) => lonLatToUtm(longitude, latitude, zone);
 }
 
 export interface Georeference {
@@ -134,9 +175,9 @@ export function imageCorners(
 ): { corners: ImageCorners; flipRows: boolean } {
   const [a, b, , tx, d, e, , ty] = georeference.model_transformation;
   if (a <= 0) throw new ZarrError('columns that run west is not supported');
-  const zone = utmZoneFromEpsg(georeference.epsg);
+  const toLonLat = crsToLonLat(georeference.epsg);
   const at = (col: number, row: number): [number, number] =>
-    utmToLonLat(a * col + b * row + tx, d * col + e * row + ty, zone);
+    toLonLat(a * col + b * row + tx, d * col + e * row + ty);
   const flipRows = e > 0; // row 0 is the southern edge
   const top = flipRows ? height - 0.5 : -0.5;
   const bottom = flipRows ? -0.5 : height - 0.5;
@@ -191,7 +232,7 @@ export function probeDepth(
 ): DepthReading {
   const { georeference, width, height, depth } = scenario;
   const [a, b, , tx, d, e, , ty] = georeference.model_transformation;
-  const [x, y] = lonLatToUtm(longitude, latitude, utmZoneFromEpsg(georeference.epsg));
+  const [x, y] = lonLatToCrs(georeference.epsg)(longitude, latitude);
   const determinant = a * e - b * d;
   const col = Math.round(((x - tx) * e - b * (y - ty)) / determinant);
   const row = Math.round((a * (y - ty) - d * (x - tx)) / determinant);

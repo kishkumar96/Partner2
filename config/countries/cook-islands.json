@@ -17,10 +17,20 @@
     ]
   },
   "terminology": {
-    "focusAreaSingular": "Region",
-    "focusAreaPlural": "Regions",
-    "broaderAreaSingular": "Region",
-    "broaderAreaPlural": "Regions",
-    "nationalLabel": "National"
+    "focusAreaSingular": "Island",
+    "focusAreaPlural": "Islands",
+    "broaderAreaSingular": "Island",
+    "broaderAreaPlural": "Islands",
+    "nationalLabel": "National",
+    "status": "proposed"
+  },
+  "timeZone": "Pacific/Rarotonga",
+  "currency": {
+    "code": "NZD",
+    "name": "New Zealand dollar",
+    "symbol": "NZ$",
+    "perUsd": 1.8699,
+    "rateDate": "2026-12-17",
+    "rateSource": "Frankfurter reference rate (combined providers; configured fallback)"
   }
 }

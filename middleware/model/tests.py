@@ -7,7 +7,8 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import CommandError, call_command
 from django.utils import timezone
 from rest_framework import status
-from django.test import SimpleTestCase
+from django.core import mail
+from django.test import SimpleTestCase, override_settings
 from rest_framework.test import APITestCase
 
 from country.models import Country
@@ -234,6 +235,41 @@ class PublishTests(QueueTestCase):
         run.refresh_from_db()
         self.assertEqual((run.status, run.model_run_completed, run.error), (ModelRun.FAILED, False, "boom"))
         self.assertFalse(Event.objects.exists())
+
+
+    @override_settings(RUNNER_ALERT_EMAILS="ops@example.org, lead@example.org")
+    def test_failed_run_emails_the_team_at_once(self):
+        # TC01: a failed run is told to the team when it fails
+        (run,) = queue_runs_for_track(self.track(utc(11), track_type=self.best))
+        claim_next_run("onprem-1")
+        with self.captureOnCommitCallbacks(execute=True):
+            finish_run(run, ModelRun.FAILED, error="QuickSurge exited 1")
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["ops@example.org", "lead@example.org"])
+        self.assertIn("QuickSurge exited 1", mail.outbox[0].body)
+        self.assertIn("Nothing was published", mail.outbox[0].body)
+
+    @override_settings(RUNNER_ALERT_EMAILS="")
+    def test_failed_run_with_nobody_to_tell_sends_nothing(self):
+        (run,) = queue_runs_for_track(self.track(utc(11)))
+        claim_next_run("riskscape.nz")
+        with self.captureOnCommitCallbacks(execute=True):
+            finish_run(run, ModelRun.FAILED, error="boom")
+        self.assertEqual(len(mail.outbox), 0)
+
+    @override_settings(RUNNER_ALERT_EMAILS="ops@example.org")
+    def test_a_completed_run_sends_no_alert(self):
+        (run,) = queue_runs_for_track(self.track(utc(11)))
+        claim_next_run("riskscape.nz")
+        with self.captureOnCommitCallbacks(execute=True):
+            finish_run(run, ModelRun.COMPLETE)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_a_best_track_queues_the_post_disaster_chain(self):
+        # TC01: no manual step between a best track arriving and the assessment being run
+        (run,) = queue_runs_for_track(self.track(utc(11), track_type=self.best))
+        self.assertEqual([m.name for m in run.models.all()], ["TC-Impact-Detailed"])
+        self.assertEqual(claim_next_run("onprem-1").pk, run.pk)
 
 
 class QueueApiTests(QueueTestCase):
@@ -1407,3 +1443,27 @@ class PlatformBackendTests(SimpleTestCase):
 
         self.assertEqual(url, ScriptedRiskScape.RUN)
         self.assertEqual(downloaded, ["regional-summary.csv"])
+
+
+class WindRadiiCheckTests(SimpleTestCase):
+    """import_ref_run warns when an event's track cannot show the wind reach by quadrant."""
+
+    def setUp(self):
+        from model.management.commands.import_ref_run import has_wind_radii
+
+        self.has_wind_radii = has_wind_radii
+
+    def points(self, **properties):
+        return {"features": [{"properties": {"Latitude": -15, "Longitude": 168, **properties}}]}
+
+    def test_a_track_line_with_only_a_position_has_none(self):
+        self.assertFalse(self.has_wind_radii(self.points()))
+        self.assertFalse(self.has_wind_radii(None))
+
+    def test_blank_or_zero_radii_do_not_count(self):
+        self.assertFalse(self.has_wind_radii(self.points(NEGaleRadius=None, SEGaleRadius="", GaleRadius=0)))
+
+    def test_any_quadrant_or_all_round_radius_counts(self):
+        self.assertTrue(self.has_wind_radii(self.points(NEGaleRadius=120)))
+        self.assertTrue(self.has_wind_radii(self.points(NWHurricaneRadius=25)))
+        self.assertTrue(self.has_wind_radii(self.points(StormRadius=40)))

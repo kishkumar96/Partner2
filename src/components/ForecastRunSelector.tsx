@@ -1,5 +1,9 @@
 'use client';
 
+import { NO_ACTIVE_CYCLONE, newestBadgeLabel } from '@/utils/advisoryWording';
+import { useNow } from '@/utils/useNow';
+import { formatDisplayDateTime } from '@/utils/displayTime';
+import { advisoryAge } from '@/utils/forecastBriefing';
 import { useState } from 'react';
 import {
   NO_STORM_FILTER,
@@ -10,6 +14,8 @@ import {
   type StormStatusFilter,
 } from '@/utils/forecastRunFilters';
 import {
+  advisoryOrderingNotes,
+  distinctAgencies,
   groupForecastRuns,
   newestUsableRun,
   type ForecastRun,
@@ -21,10 +27,12 @@ const VISIBLE_ADVISORIES = 6;
 /** A list only a little longer than this is shown whole: a button to reveal one or two rows is worse than the rows */
 const COLLAPSE_AFTER = VISIBLE_ADVISORIES + 2;
 
-function formatIssued(iso: string): string {
+function formatIssued(iso: string | null): string {
+  // No issue time is said so: it is never replaced by the event's date or the current time (TD-013)
+  if (iso === null) return 'Issue time unavailable';
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso || 'Unknown time';
-  return `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+  if (Number.isNaN(date.getTime())) return 'Issue time unavailable';
+  return formatDisplayDateTime(date);
 }
 
 function StormChip({
@@ -186,11 +194,13 @@ export default function ForecastRunSelector({
   /** Clock for "active storm", injectable for tests */
   now?: number;
 }) {
+  const clock = useNow();
+  const clockNow = now ?? clock; // a test can still pass its own clock
   const [showAll, setShowAll] = useState(false);
   const [filter, setFilter] = useState<StormFilter>(NO_STORM_FILTER);
   if (runs.length < 2) return null;
 
-  const allGroups = groupForecastRuns(runs, now);
+  const allGroups = groupForecastRuns(runs, clockNow);
   const selectedAll =
     allGroups.find(group => group.runs.some(run => run.id === activeRunId)) ?? allGroups[0];
   // What is on screen stays listed, so a filter can never swap the forecast being looked at
@@ -200,7 +210,10 @@ export default function ForecastRunSelector({
   });
   const selected = groups.find(group => group.storm === selectedAll.storm) ?? selectedAll;
   const active = groups.filter(group => group.active);
-  const past = groups.filter(group => !group.active);
+  // With no storm active, the most recent one is still shown on its own, not filed under "Earlier"
+  // (TC Xavier, the latest storm, was listed among the earlier ones days after its last advisory)
+  const latestPast = active.length === 0 ? groups.filter(group => !group.active).slice(0, 1) : [];
+  const past = groups.filter(group => !group.active && !latestPast.includes(group));
   const showSearch = allGroups.length >= STORM_FILTER_MIN_STORMS;
   const showResultsToggle = runs.some(run => run.status && run.status !== 'complete');
   const choose = (group: StormGroup) => {
@@ -208,6 +221,9 @@ export default function ForecastRunSelector({
     onSelect(newestUsableRun(group).id);
   };
 
+  // Two agencies issuing tracks for one storm: each advisory says whose track it ran on (TC03)
+  const bySource = distinctAgencies(selected.runs).length > 1;
+  const singleAgency = !bySource ? selected.runs.find(run => run.agency)?.agency : undefined;
   const collapsed = selected.runs.length > COLLAPSE_AFTER && !showAll;
   const visible = collapsed
     ? [
@@ -218,6 +234,8 @@ export default function ForecastRunSelector({
     : selected.runs;
 
   const plain = variant === 'plain';
+  // How well this storm's advisories could be ordered: missing issue times, or several at the latest time
+  const notes = advisoryOrderingNotes(selected.runs);
   return (
     <div
       className={
@@ -229,7 +247,13 @@ export default function ForecastRunSelector({
         id="forecast-run-label"
         className={plain ? 'sr-only' : 'text-xs font-semibold text-slate-100'}
       >
-        Track issue time
+        Advisory issue time
+        {singleAgency && (
+          <span className="font-normal text-slate-400" data-testid="track-agency">
+            {' '}
+            · track by {singleAgency}
+          </span>
+        )}
       </p>
 
       {(showSearch || showResultsToggle) && (
@@ -253,8 +277,13 @@ export default function ForecastRunSelector({
               {active.length} active storms: {active.map(group => group.storm).join(', ')}
             </p>
           )}
+          {latestPast.length > 0 && (
+            <p className="text-[11px] text-slate-300" data-testid="no-active-cyclone">
+              {NO_ACTIVE_CYCLONE}. Most recent storm:
+            </p>
+          )}
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Storm">
-            {active.map(group => (
+            {[...active, ...latestPast].map(group => (
               <StormChip
                 key={group.storm}
                 group={group}
@@ -264,8 +293,11 @@ export default function ForecastRunSelector({
             ))}
           </div>
           {past.length > 0 && (
-            <details open={!selected.active} className="text-[11px] text-slate-400">
-              <summary className="cursor-pointer">Past storms ({past.length})</summary>
+            <details
+              open={!selected.active && !latestPast.includes(selected)}
+              className="text-[11px] text-slate-400"
+            >
+              <summary className="cursor-pointer">Earlier cyclone events ({past.length})</summary>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {past.map(group => (
                   <StormChip
@@ -281,6 +313,18 @@ export default function ForecastRunSelector({
         </div>
       )}
 
+      {notes.length > 0 && (
+        <div
+          role="note"
+          className="space-y-1 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-[11px] leading-snug text-amber-100"
+          data-testid="advisory-order-notes"
+        >
+          {notes.map(note => (
+            <p key={note}>{note}</p>
+          ))}
+        </div>
+      )}
+
       <ul aria-labelledby="forecast-run-label" className="space-y-1">
         {visible.map(run => {
           const isActive = run.id === activeRunId;
@@ -290,6 +334,7 @@ export default function ForecastRunSelector({
                 type="button"
                 aria-pressed={isActive}
                 onClick={() => onSelect(run.id)}
+                title={run.cycloneName ? `Run ${run.cycloneName}` : undefined}
                 className={`w-full rounded-md border px-2 py-1.5 text-left text-[11px] transition-colors ${
                   isActive
                     ? 'border-sky-400/60 bg-sky-500/20 text-sky-50'
@@ -297,11 +342,33 @@ export default function ForecastRunSelector({
                 }`}
               >
                 <span className="font-medium">{formatIssued(run.issuedAt)}</span>
-                {run.isLatest && <span className="ml-2 text-sky-300">Latest</span>}
+                {run.agency && bySource && (
+                  // Which agency's track this advisory ran on (TC03): per run when the storm has several
+                  <span className="text-[11px] text-slate-400" data-testid="run-agency">
+                    {run.agency}
+                  </span>
+                )}
+                {run.isLatest && (
+                  <span className="ml-2 text-sky-300">
+                    {newestBadgeLabel(advisoryAge(run.issuedAt, clockNow)?.hours)}
+                    {run.sharesLatestIssueTime ? ' · shares this issue time' : ''}
+                  </span>
+                )}
+                {run.issuedAt === null && (
+                  <span className="ml-2 text-amber-300" data-testid="advisory-time-unavailable">
+                    cannot be ordered
+                  </span>
+                )}
                 {run.status && run.status !== 'complete' && (
                   <span className="ml-2 text-amber-300">{run.status}</span>
                 )}
-                {run.cycloneName && <span className="block text-slate-400">{run.cycloneName}</span>}
+                {/* The run id (e.g. 2026111818_Xavier) is for traceability, so it shows on the selected
+                    advisory and is a hover/assistive-tech title on the rest, not in every row */}
+                {run.cycloneName && isActive && (
+                  <span className="block text-slate-400" data-testid="advisory-run-id">
+                    Run {run.cycloneName}
+                  </span>
+                )}
               </button>
             </li>
           );

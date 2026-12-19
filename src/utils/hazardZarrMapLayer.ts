@@ -7,6 +7,18 @@ import {
   type HazardScenarioRef,
   type ImageCorners,
 } from './hazardZarr';
+import {
+  FLOOD_DEPTH_FORMAT,
+  FLOOD_TILE_MAX_ZOOM,
+  FLOOD_TILE_SIZE,
+  floodCatalogOf,
+  floodDepthAt,
+  floodHotspots,
+  floodScenarioOf,
+  floodTileUrl,
+  scenarioBounds,
+} from './floodDepthStore';
+import { floodAreas, type FloodArea } from './floodAreas';
 
 /**
  * Puts one hazard scenario on a MapLibre map as a single picture read from the Zarr store.
@@ -67,6 +79,9 @@ async function loadAndEncode(scenario: HazardScenarioRef): Promise<EncodedScenar
   return { dataUrl: encodePng(image), corners: image.corners };
 }
 
+/** The picture's opacity on the map; the legends paint their scale with it too */
+export const DEPTH_LAYER_OPACITY = 0.95;
+
 const CACHE_SIZE = 8;
 const finished = new Map<string, Promise<EncodedScenario>>();
 
@@ -111,16 +126,14 @@ function rememberRaster(scenario: HazardScenarioRef, image: ScenarioRaster) {
 }
 
 /**
- * How deep the water is at a point in a scenario. Uses the raster the picture was made from when it
- * is still held, and reads the scenario again when it is not.
+ * The raw depths of a scenario: the raster the picture was made from when it is still held, and read
+ * again when it is not.
  */
-export async function readScenarioDepth(
+export function readScenarioRaster(
   scenario: HazardScenarioRef,
-  longitude: number,
-  latitude: number,
   loadRaster: (scenario: HazardScenarioRef) => Promise<ScenarioRaster> = s =>
     loadHazardScenario(storeFor(s.storeUrl), s)
-): Promise<DepthReading> {
+): Promise<ScenarioRaster> {
   const key = keyOf(scenario);
   let raster = rasters.get(key);
   if (raster) {
@@ -130,7 +143,37 @@ export async function readScenarioDepth(
     keepRaster(key, raster);
     raster.catch(() => rasters.delete(key));
   }
-  return probeDepth(await raster, longitude, latitude);
+  return raster;
+}
+
+/** How deep the water is at a point in a scenario. */
+export async function readScenarioDepth(
+  scenario: HazardScenarioRef,
+  longitude: number,
+  latitude: number,
+  loadRaster?: (scenario: HazardScenarioRef) => Promise<ScenarioRaster>
+): Promise<DepthReading> {
+  if (scenario.format === FLOOD_DEPTH_FORMAT) {
+    // a tiled store is never held whole: read the one cell, at full resolution
+    const store = storeFor(scenario.storeUrl);
+    return floodDepthAt(
+      store,
+      await floodCatalogOf(store),
+      floodScenarioOf(scenario),
+      longitude,
+      latitude
+    );
+  }
+  return probeDepth(await readScenarioRaster(scenario, loadRaster), longitude, latitude);
+}
+
+/** Where the flooding of a scenario is, most first, for stepping the map through it. */
+export async function scenarioFloodAreas(scenario: HazardScenarioRef): Promise<FloodArea[]> {
+  if (scenario.format === FLOOD_DEPTH_FORMAT) {
+    const store = storeFor(scenario.storeUrl);
+    return floodHotspots(store, await floodCatalogOf(store), floodScenarioOf(scenario));
+  }
+  return floodAreas(await readScenarioRaster(scenario));
 }
 
 /** Forget what was read (for tests, and after the store in the bucket is replaced). */
@@ -148,6 +191,20 @@ export function hazardZarrLayersOn(
   return [...(placed.get(map) ?? [])].map(([layerId, scenario]) => ({ layerId, scenario }));
 }
 
+/**
+ * Whether the map is showing depths drawn here, in the ramp's colours. False for the server's fallback
+ * tiles, which have other colours and must not be given this legend.
+ */
+export function showsScenarioDepths(map: {
+  getLayer(id: string): unknown;
+  getLayoutProperty(layerId: string, name: string): unknown;
+}): boolean {
+  return hazardZarrLayersOn(map).some(
+    ({ layerId }) =>
+      Boolean(map.getLayer(layerId)) && map.getLayoutProperty(layerId, 'visibility') !== 'none'
+  );
+}
+
 /** One load at a time per layer on a map, however many times the map's layers are reconciled. */
 const inFlight = new WeakMap<object, Set<string>>();
 
@@ -162,7 +219,7 @@ export async function addHazardZarrLayer(
     beforeId,
     isWanted,
     onFallback,
-    opacity = 0.85,
+    opacity = DEPTH_LAYER_OPACITY,
     load = loadAndEncode,
   } = options;
   if (map.getSource(sourceId) || map.getLayer(layerId)) return 'skipped';
@@ -173,6 +230,9 @@ export async function addHazardZarrLayer(
   pending.add(layerId);
 
   try {
+    if (scenario.format === FLOOD_DEPTH_FORMAT) {
+      return await addFloodTileLayer(map, { ...options, opacity });
+    }
     let encoded: EncodedScenario;
     try {
       encoded = await cached(scenario, load);
@@ -210,11 +270,66 @@ export async function addHazardZarrLayer(
       console.warn(`Hazard layer ${layerId}: the map could not take the picture.`, error);
       return 'skipped';
     }
-    let known = placed.get(map);
-    if (!known) placed.set(map, (known = new Map()));
-    known.set(layerId, scenario);
+    remember(map, layerId, scenario);
     return 'added';
   } finally {
     pending.delete(layerId);
   }
+}
+
+function remember(map: object, layerId: string, scenario: HazardScenarioRef) {
+  let known = placed.get(map);
+  if (!known) placed.set(map, (known = new Map()));
+  known.set(layerId, scenario);
+}
+
+/**
+ * A scenario of a flood-depth store, as tiles the browser draws (floodTileProtocol.ts). The store's
+ * listing is read first, so an unreachable store hands over to `onFallback` like a picture would.
+ */
+async function addFloodTileLayer(
+  map: HazardLayerMap,
+  options: HazardLayerOptions & { opacity: number }
+): Promise<'added' | 'fallback' | 'skipped'> {
+  const { sourceId, layerId, scenario, beforeId, isWanted, onFallback, opacity } = options;
+  let bounds: [number, number, number, number] | null;
+  try {
+    bounds = scenarioBounds(
+      await floodCatalogOf(storeFor(scenario.storeUrl)),
+      floodScenarioOf(scenario)
+    );
+    if (!bounds) throw new Error('the store does not hold this scenario in full');
+  } catch (error) {
+    console.warn(`Hazard layer ${layerId}: could not read the flood store.`, error);
+    onFallback();
+    return 'fallback';
+  }
+  if (map.getSource(sourceId) || map.getLayer(layerId)) return 'skipped';
+  try {
+    map.addSource(sourceId, {
+      type: 'raster',
+      tiles: [floodTileUrl(scenario)],
+      tileSize: FLOOD_TILE_SIZE,
+      maxzoom: FLOOD_TILE_MAX_ZOOM,
+      bounds,
+    });
+    const layer = {
+      id: layerId,
+      type: 'raster',
+      source: sourceId,
+      layout: { visibility: isWanted() ? 'visible' : 'none' },
+      paint: {
+        'raster-opacity': opacity,
+        'raster-resampling': 'nearest',
+        'raster-fade-duration': 0,
+      },
+    };
+    if (beforeId && map.getLayer(beforeId)) map.addLayer(layer, beforeId);
+    else map.addLayer(layer);
+  } catch (error) {
+    console.warn(`Hazard layer ${layerId}: the map could not take the tiles.`, error);
+    return 'skipped';
+  }
+  remember(map, layerId, scenario);
+  return 'added';
 }

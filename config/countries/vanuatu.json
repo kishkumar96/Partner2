@@ -18,10 +18,46 @@
     ]
   },
   "terminology": {
-    "focusAreaSingular": "District",
-    "focusAreaPlural": "Districts",
+    "focusAreaSingular": "Area council",
+    "focusAreaPlural": "Area councils",
     "broaderAreaSingular": "Province",
     "broaderAreaPlural": "Provinces",
-    "nationalLabel": "National"
-  }
+    "nationalLabel": "National",
+    "status": "proposed"
+  },
+  "timeZone": "Pacific/Efate",
+  "currency": {
+    "code": "VUV",
+    "name": "Vanuatu vatu",
+    "symbol": "VT",
+    "perUsd": 122.37,
+    "rateDate": "2026-12-16",
+    "rateSource": "Frankfurter reference rate (combined providers; configured fallback)"
+  },
+  "priceIndex": {
+    "name": "Consumer price index (2010 = 100)",
+    "source": "World Bank, World Development Indicators FP.CPI.TOTL",
+    "retrieved": "2026-12-18",
+    "values": {
+      "2010": 100,
+      "2011": 100.87,
+      "2012": 102.23,
+      "2013": 103.72,
+      "2014": 104.55,
+      "2015": 107.15,
+      "2016": 108.05,
+      "2017": 111.38,
+      "2018": 113.98,
+      "2019": 117.13,
+      "2020": 123.37,
+      "2021": 126.26,
+      "2022": 134.7,
+      "2023": 149.76,
+      "2024": 151.47,
+      "2025": 152.47
+    }
+  },
+  "languages": [
+    "fr"
+  ]
 }

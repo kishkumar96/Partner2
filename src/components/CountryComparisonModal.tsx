@@ -8,6 +8,7 @@
  * that country's own dashboard shows.
  */
 
+import { knownNumber, scenarioTotalsOf } from '@/utils/lossFigures';
 import { useEffect, useRef, useState } from 'react';
 import { X, TriangleAlert, Scale } from 'lucide-react';
 import CountryFlag from '@/components/CountryFlag';
@@ -22,8 +23,9 @@ const ALL_COUNTRIES: CountryCode[] = listCountryCodes();
 interface CountryComparisonRow {
   countryCode: CountryCode;
   status: 'loading' | 'ready' | 'error';
-  totalEconomicDamage: number;
-  totalAffectedPopulation: number;
+  /** null when the country's data has no figure (never 0 for unavailable) */
+  totalEconomicDamage: number | null;
+  totalAffectedPopulation: number | null;
   topSector: string | null;
   topRegion: string | null;
   regionCount: number;
@@ -35,8 +37,8 @@ function emptyRow(countryCode: CountryCode): CountryComparisonRow {
   return {
     countryCode,
     status: 'loading',
-    totalEconomicDamage: 0,
-    totalAffectedPopulation: 0,
+    totalEconomicDamage: null,
+    totalAffectedPopulation: null,
     topSector: null,
     topRegion: null,
     regionCount: 0,
@@ -59,8 +61,8 @@ async function loadComparisonRow(countryCode: CountryCode): Promise<CountryCompa
   // than result.events[0]'s totals, which run through a separate
   // region-geometry-enrichment path that doesn't always agree with it.
   const nationalRow = result.nationalSummary?.[0] as Record<string, unknown> | undefined;
-  const totalEconomicDamage = Number(nationalRow?.Total_Loss) || 0;
-  const totalAffectedPopulation = Number(nationalRow?.Population_Exposed_To_Any_Hazard) || 0;
+  const totalEconomicDamage = knownNumber(nationalRow?.Total_Loss);
+  const totalAffectedPopulation = knownNumber(nationalRow?.Population_Exposed_To_Any_Hazard);
 
   const regionalImpacts = (result.regionalImpactsData ?? []) as Array<{
     regionName: string;
@@ -92,8 +94,11 @@ async function loadComparisonRow(countryCode: CountryCode): Promise<CountryCompa
       const scenarioSummary = await fetchHazardScenarioRiskSummary(countryCode, defaultScenario);
       if (scenarioSummary) {
         hasScenarioLinkedTotals = true;
-        scenarioEconomicDamage = Number(scenarioSummary.total_loss) || 0;
-        scenarioAffectedPopulation = Number(scenarioSummary.exposed_population) || 0;
+        // Known zeros are results of zero; null, blank or absent values are unavailable, and are not
+        // replaced by the static national figure under a "scenario-linked" label (TD-021E)
+        const totals = scenarioTotalsOf(scenarioSummary);
+        scenarioEconomicDamage = totals?.totalLoss ?? null;
+        scenarioAffectedPopulation = totals?.affectedPopulation ?? null;
       }
     }
   }
@@ -101,8 +106,10 @@ async function loadComparisonRow(countryCode: CountryCode): Promise<CountryCompa
   return {
     countryCode,
     status: 'ready',
-    totalEconomicDamage: scenarioEconomicDamage ?? totalEconomicDamage,
-    totalAffectedPopulation: scenarioAffectedPopulation ?? totalAffectedPopulation,
+    totalEconomicDamage: hasScenarioLinkedTotals ? scenarioEconomicDamage : totalEconomicDamage,
+    totalAffectedPopulation: hasScenarioLinkedTotals
+      ? scenarioAffectedPopulation
+      : totalAffectedPopulation,
     topSector: topSectorRow?.Sector ?? null,
     topRegion: topRegionRow?.regionName ?? null,
     regionCount: regionalImpacts.length,
@@ -203,7 +210,7 @@ export default function CountryComparisonModal({
   if (!open) return null;
 
   const rowList = ALL_COUNTRIES.map(code => rows[code]);
-  const maxDamage = Math.max(1, ...rowList.map(r => r.totalEconomicDamage));
+  const maxDamage = Math.max(1, ...rowList.map(r => r.totalEconomicDamage ?? 0));
 
   return (
     <div
@@ -252,11 +259,11 @@ export default function CountryComparisonModal({
                   </span>
                 </div>
                 <div className="flex-1 h-6 rounded-md bg-slate-800/60 overflow-hidden">
-                  {row.status === 'ready' && (
+                  {row.status === 'ready' && row.totalEconomicDamage !== null && (
                     <div
                       className="h-full rounded-md bg-gradient-to-r from-red-500/70 to-red-400/70 transition-all duration-500"
                       style={{
-                        width: `${Math.max(3, (row.totalEconomicDamage / maxDamage) * 100)}%`,
+                        width: `${Math.max(3, ((row.totalEconomicDamage ?? 0) / maxDamage) * 100)}%`,
                       }}
                     />
                   )}
