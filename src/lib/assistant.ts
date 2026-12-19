@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import {
   AssistantAnswerSchema,
   renderAnswer,
@@ -6,6 +5,14 @@ import {
   type CheckedAnswer,
 } from '@/utils/assistantContext';
 import { createThreddsGate, ThreddsBusyError } from '@/utils/threddsGate';
+import {
+  ANSWER_FORMAT,
+  buildAssistantMessages,
+  estimateTokens,
+  type ChatMessage,
+} from '@/utils/assistantPrompt';
+
+export { ASSISTANT_INSTRUCTIONS } from '@/utils/assistantPrompt';
 
 /**
  * The AI helper's model call (TC13), on a self-hosted Ollama server with an open model: one request per
@@ -59,29 +66,6 @@ export class AssistantTooMuchData extends Error {}
 /** Ollama answered, but not in the required form */
 export class AssistantBadAnswer extends Error {}
 
-/** Frozen: nothing here may vary per request */
-export const ASSISTANT_INSTRUCTIONS = `You are the helper inside the Pacific Disaster Impact & Exposure dashboard, used by national disaster and meteorological staff in Pacific countries. You explain the figures the person is looking at, in plain language.
-
-Answer only from the dashboard data in the next message. It is the person's current view: a cyclone forecast's exposure (people and buildings under forecast winds, not damage), a post-disaster assessment (modelled damage and loss, not a field survey), or past events.
-
-How to write figures:
-- Never type a number yourself. Write every figure as a placeholder [[1]], [[2]], ... and list it in "figures" with the same id. The dashboard fills in the value from the data.
-- kind "value": one figure. Give its table ("totals", "areas" or "sectors"), the row name exactly as given (null for totals) and the field name exactly as given.
-- kind "share": a percentage. Give the part as table/row/field and the whole in "of" (usually the same field in the totals).
-- kind "sum": a figure added up over several rows. Give the table, the field and the row names in "rows".
-- Put a figure of an area in a sentence that names that area.
-- For fields you do not use, give null ("of" and "rows").
-
-Rules:
-- If the data cannot answer the question, say so in one or two sentences, set "unanswerable" to true, and say what the dashboard does show that might help. Never guess, never use outside knowledge for figures, never forecast what will happen.
-- Keep the dashboard's caveats: exposure is not damage; modelled damage is an estimate; an old advisory is old; "No active cyclone" means no advisory newer than the limit has been received.
-- Money is in the currency and prices named in the field names.
-- Do not tell people whether to evacuate or how to respond; you may point to the issuing agency.
-- Two to six sentences, or a short list. Use place names as given. Answer in the language of the question if you can; otherwise in English.`;
-
-/** The JSON schema Ollama constrains the reply to */
-const ANSWER_FORMAT = z.toJSONSchema(AssistantAnswerSchema);
-
 let gate: ReturnType<typeof createThreddsGate> | null = null;
 let gateKey = '';
 function questionGate(maxConcurrent: number, maxQueue: number) {
@@ -93,11 +77,6 @@ function questionGate(maxConcurrent: number, maxQueue: number) {
   }
   return gate;
 }
-
-/** Characters per token, low on purpose so the estimate errs towards "too much" */
-const CHARS_PER_TOKEN = 3;
-
-type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string };
 
 async function chat(
   config: ReturnType<typeof assistantConfig>,
@@ -152,21 +131,9 @@ export async function askAssistant(
   const config = assistantConfig();
   if (!config.model) throw new AssistantMisconfigured('ASSISTANT_MODEL is not set');
 
-  const data = `Dashboard data (the person's current view):\n${JSON.stringify(request.context)}`;
-  const history = request.history.map(turn => ({ role: turn.role, content: turn.text }));
-  const messages: ChatMessage[] = [
-    // Ollama's guide advises giving the schema in the prompt as well as in `format`
-    {
-      role: 'system',
-      content: `${ASSISTANT_INSTRUCTIONS}\n\nReply with JSON matching this schema:\n${JSON.stringify(ANSWER_FORMAT)}`,
-    },
-    { role: 'system', content: data },
-    ...history,
-    { role: 'user', content: request.question },
-  ];
+  const messages = buildAssistantMessages(request);
   // Ollama drops what does not fit without saying so; refuse instead of answering from part of the data
-  const inputChars = messages.reduce((n, m) => n + m.content.length, 0);
-  if (inputChars / CHARS_PER_TOKEN > config.numCtx - config.numPredict) {
+  if (estimateTokens(messages) > config.numCtx - config.numPredict) {
     throw new AssistantTooMuchData('the view does not fit in ASSISTANT_NUM_CTX');
   }
 

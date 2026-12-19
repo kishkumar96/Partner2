@@ -107,3 +107,43 @@ open models: English first.
 - No real model has answered yet: the code is tested with Ollama mocked.
 - The hardware (server, GPU or not) and the model are not chosen.
 - Roles (TC05) are not built; see the permissions note above.
+
+## Running the model on the user's own GPU: the device test
+
+Whether the helper can run in the browser, on a laptop's own GPU (WebGPU, via WebLLM), instead of on the SPC
+Ollama server, depends on the staff's actual laptops. The device test measures that.
+
+**How to run it:** open a country page with `?assistantLab=1` (for example `/partner2/vanuatu?assistantLab=1`)
+in Chrome or Edge, over HTTPS. Leave the map and hazard layers as staff normally have them. In the panel at
+the bottom left, choose a model and press "Run the 10 questions", then "Download results" and send the file.
+
+| Model        | GPU memory | Download (first run only, then cached by the browser) |
+| ------------ | ---------- | ----------------------------------------------------- |
+| Qwen2.5 0.5B | ~1 GB      | ~0.3 GB                                               |
+| Qwen2.5 1.5B | ~1.6 GB    | ~1 GB                                                 |
+| Llama 3.2 3B | ~2.3 GB    | ~1.8 GB                                               |
+| Qwen2.5 3B   | ~2.5 GB    | ~2 GB                                                 |
+
+Download sizes are rough; GPU memory is WebLLM's own figure. GPUs without 16-bit shaders get the `f32` build,
+which needs a little more memory.
+
+**What it records** (no personal data): the GPU's vendor and family, whether it has 16-bit shaders, its
+largest buffer, the browser; how long the model took to load and whether it was already cached; for each of
+the 10 questions the time to answer, the time to the first word, words per second, whether the reply was in the
+required form and whether the figure check flagged it, the map's frame rate before and while answering, and
+the start of any reply that was not in the right form.
+
+**How it works:** the same instructions, answer schema and figure check as the server
+(`src/utils/assistantPrompt.ts`, `renderAnswer`), so a device answer is judged exactly like a server one. The
+model runs in a Web Worker (`src/workers/assistantLlm.worker.ts`); WebLLM is loaded only when the panel is
+open, so the dashboard's own pages do not carry its 6 MB.
+
+**For a real "run on this device" mode later:** serve the model files from SPC's own server rather than
+Hugging Face (WebLLM's default for this test), add any content security policy the production proxy sets for
+those addresses, check each model's licence, and keep the SPC server as the fallback for devices that fail.
+
+**Found so far (December 2026, this server, no real GPU):** with a software GPU (SwiftShader) the smallest model
+loads in about 20 s once cached (60 s the first time), but after about 18 minutes on the first question the
+browser lost the GPU and no answer came back: a laptop without a usable GPU cannot run the helper itself. The
+panel now stops and says so when the GPU is lost. Real GPUs are not measured yet; that is the point of
+running it on staff laptops.
