@@ -164,6 +164,7 @@ import { CODE_TO_SLUG } from '@/utils/countrySlug';
 import { normalizeHazardIds } from '@/utils/hazardIds';
 import {
   getHazardLossScope,
+  HAZARD_LOSS_SCOPE_LABEL,
   scopeEconomicRecords,
   scopeRiskFeatures,
   scopeRiskRows,
@@ -3591,10 +3592,11 @@ export default function DashboardView({
       isForecastView && forecastExposure
         ? forecastContextFigures(forecastExposure, displayCurrency)
         : assessmentContextFigures(
+            // The same hazard-scoped figures the summary and tables show (wind or flooding alone, or all)
             {
-              national: nationalSummary?.[0] ?? null,
-              regions: regionalSummary ?? [],
-              sectors: impactBySector ?? [],
+              national: scopedRisk.nationalSummary?.[0] ?? null,
+              regions: scopedRisk.regionalSummary ?? [],
+              sectors: scopedRisk.impactBySector ?? [],
             },
             displayCurrency
           );
@@ -3613,7 +3615,13 @@ export default function DashboardView({
             'Winds only: storm surge, waves and rain are not part of this forecast.',
             `Track issued by: ${activeEventRecord?.trackAgency ?? 'not recorded'}.`,
           ]
-        : [...ASSESSMENT_LIMITATIONS],
+        : [
+            ...ASSESSMENT_LIMITATIONS,
+            `Losses shown are for: ${HAZARD_LOSS_SCOPE_LABEL[hazardLossScope]}.`,
+            ...(scopedRisk.complete
+              ? []
+              : ['Some figures have no split by hazard, so they still cover all hazards.']),
+          ],
     };
   };
 
@@ -3628,7 +3636,7 @@ export default function DashboardView({
           open={showAssistant}
           onClose={() => setShowAssistant(false)}
           getContext={assistantContext}
-          viewKey={`${selectedCountry}:${analysisMode}:${activeEventRecord?.id ?? ''}`}
+          viewKey={`${selectedCountry}:${analysisMode}:${activeEventRecord?.id ?? ''}:${hazardLossScope}`}
         />
       )}
       {/* Header */}

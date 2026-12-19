@@ -2,9 +2,11 @@
  * What the AI helper (TC13) may answer from, and the check on what it says.
  *
  * The browser sends the figures the person is looking at: the view, its event and advisory, the totals and
- * one row per area, money already in the currency and prices shown. The helper answers only from these, so
- * it can only say what this person can already see (their login decides that), and every figure it uses is
- * named in its reply and checked here against the data before the answer is shown.
+ * one row per area, money already in the currency and prices shown. The helper answers only from these, and
+ * writes no numbers itself: every figure in its answer is filled in here from these figures.
+ *
+ * These figures come from the browser: they show the answer matches what was sent, not that the person may
+ * see it. Who may ask about what is decided by the server (the route's sign-in checks, and TC05's roles).
  */
 import { z } from 'zod';
 
@@ -45,153 +47,215 @@ export const AssistantRequestSchema = z.object({
 });
 export type AssistantRequest = z.infer<typeof AssistantRequestSchema>;
 
-/** What the model must return: the answer, and every figure it used with where it came from */
-export const AssistantAnswerSchema = z.object({
-  answer: z.string(),
-  figures: z.array(
-    z.object({
-      /** The area or sector name as given, or null for the totals */
-      row: z.string().nullable(),
-      /** Which list the row is in */
+/** One figure the answer uses, by where it is in the data; the server reads or computes the value */
+const FigureRefSchema = z.object({
+  /** Referred to in the answer as [[id]] */
+  id: z.number().int().min(1).max(50),
+  /**
+   * value: one figure as given; share: `row`'s figure as a percentage of `of` (e.g. an area of the total);
+   * sum: the figure added up over `rows`
+   */
+  kind: z.enum(['value', 'share', 'sum']),
+  table: z.enum(['totals', 'areas', 'sectors']),
+  /** The area or sector name as given; null for the totals */
+  row: z.string().nullable(),
+  /** The figure's name exactly as given */
+  field: z.string(),
+  /** share only: the figure it is a share of (often the same field in the totals) */
+  of: z
+    .object({
       table: z.enum(['totals', 'areas', 'sectors']),
-      /** The figure's name exactly as given */
+      row: z.string().nullable(),
       field: z.string(),
-      /** The value exactly as given */
-      value: z.union([z.number(), z.string()]),
     })
-  ),
+    .nullable(),
+  /** sum only: the rows to add, all in `table` */
+  rows: z.array(z.string()).nullable(),
+});
+export type FigureRef = z.infer<typeof FigureRefSchema>;
+
+/**
+ * What the model must return. It writes no numbers itself: every figure in the answer is a placeholder,
+ * [[1]], [[2]], ..., that the server fills in from the data (see renderAnswer). So a figure can only be one
+ * that is in the data, and a share or a sum is worked out here, not by the model.
+ */
+export const AssistantAnswerSchema = z.object({
+  answer: z.string().max(4000),
+  figures: z.array(FigureRefSchema).max(50),
   /** True when the figures on screen cannot answer the question */
   unanswerable: z.boolean(),
 });
 export type AssistantAnswer = z.infer<typeof AssistantAnswerSchema>;
 
 export interface CheckedFigure {
-  table: 'totals' | 'areas' | 'sectors';
-  row: string | null;
-  field: string;
-  value: number | string;
-  /** Found in the data with this value */
-  verified: boolean;
+  id: number;
+  kind: FigureRef['kind'];
+  /** Where it came from, in words, e.g. "Shefa · People exposed" or "Shefa as a share of the total" */
+  source: string;
+  /** As shown in the answer; null when it could not be found */
+  shown: string | null;
 }
 
 export interface CheckedAnswer {
+  /** The answer with every placeholder replaced by its figure from the data */
   answer: string;
   figures: CheckedFigure[];
   unanswerable: boolean;
   /** Plain-language warnings to show with the answer; empty when everything checked out */
   warnings: string[];
+  /** Problems the model could fix if asked again (used for one retry); not shown */
+  problems: string[];
 }
 
-const sameNumber = (a: number, b: number) =>
-  a === b || Math.abs(a - b) <= Math.max(Math.abs(b) * 0.005, 0.5);
+const PLACEHOLDER = /\[\[(\d{1,2})\]\]/g;
 
-function lookup(
+const norm = (value: string | null | undefined) => (value ?? '').trim().toLowerCase();
+
+function rowsOf(context: AssistantContext, table: FigureRef['table']) {
+  return table === 'areas' ? context.areas : context.sectors;
+}
+
+function read(
   context: AssistantContext,
-  table: CheckedFigure['table'],
+  table: FigureRef['table'],
   row: string | null,
   field: string
 ): number | string | null | undefined {
   if (table === 'totals') return context.totals[field];
-  const rows = table === 'areas' ? context.areas : context.sectors;
-  const match = rows.find(r => r.name.trim().toLowerCase() === (row ?? '').trim().toLowerCase());
-  return match?.figures[field];
+  return rowsOf(context, table).find(r => norm(r.name) === norm(row))?.figures[field];
 }
 
-/** Every number in the context, for checking numbers written in the answer's text */
-function contextNumbers(context: AssistantContext): number[] {
-  const values: number[] = [context.areas.length, context.sectors.length];
-  const add = (record: Record<string, unknown>) => {
-    for (const value of Object.values(record)) if (typeof value === 'number') values.push(value);
-  };
-  add(context.totals);
-  context.areas.forEach(area => add(area.figures));
-  context.sectors.forEach(sector => add(sector.figures));
-  return values;
+/** "12,345", "1.31 million"; strings as given */
+export function formatFigure(value: number): string {
+  const abs = Math.abs(value);
+  if (abs >= 1e9)
+    return `${(value / 1e9).toLocaleString('en-US', { maximumFractionDigits: 2 })} billion`;
+  if (abs >= 1e6)
+    return `${(value / 1e6).toLocaleString('en-US', { maximumFractionDigits: 2 })} million`;
+  return value.toLocaleString('en-US', { maximumFractionDigits: abs < 10 ? 1 : 0 });
 }
 
-const SCALE: Record<string, number> = {
-  k: 1e3,
-  m: 1e6,
-  b: 1e9,
-  thousand: 1e3,
-  million: 1e6,
-  billion: 1e9,
-};
-
-/**
- * The numbers written in a text, as values: "12,345" -> 12345, "1.3M" / "1.3 million" -> 1.3e6, "42%" -> 42.
- * Years and times (e.g. 2023, 11:00) and small counts (1-12) are left out: they are dates or ordinary words.
- */
-export function numbersInText(
-  text: string
-): Array<{ raw: string; value: number; percent: boolean }> {
-  const out: Array<{ raw: string; value: number; percent: boolean }> = [];
-  const pattern = /(\d[\d,]*(?:\.\d+)?)\s?(%|k|m|b|thousand|million|billion)?(?![\d:])/gi;
-  for (const match of text.matchAll(pattern)) {
-    const before = text.slice(Math.max(0, match.index! - 1), match.index!);
-    if (before === ':' || /\d/.test(before)) continue; // a time like 11:00, or the middle of a number
-    const base = Number(match[1].replace(/,/g, ''));
-    if (!Number.isFinite(base)) continue;
-    const unit = (match[2] ?? '').toLowerCase();
-    if (!unit && /^(19|20)\d\d$/.test(match[1])) continue; // a year
-    if (!unit && base <= 12 && Number.isInteger(base)) continue; // "3 provinces", "5 Dec"
-    out.push({
-      raw: match[0].trim(),
-      value: unit === '%' ? base : base * (SCALE[unit] ?? 1),
-      percent: unit === '%',
-    });
+function resolve(
+  ref: FigureRef,
+  context: AssistantContext
+): { shown: string; source: string } | string {
+  const where = `${ref.row ? `${ref.row} · ` : ''}${ref.field}`;
+  if (ref.kind === 'value') {
+    const value = read(context, ref.table, ref.row, ref.field);
+    if (value === undefined || value === null) return `no figure "${where}" in the ${ref.table}`;
+    return { shown: typeof value === 'number' ? formatFigure(value) : value, source: where };
   }
-  return out;
+  if (ref.kind === 'share') {
+    if (!ref.of) return `share [[${ref.id}]] does not say what it is a share of`;
+    const part = read(context, ref.table, ref.row, ref.field);
+    const whole = read(context, ref.of.table, ref.of.row, ref.of.field);
+    if (typeof part !== 'number') return `no number "${where}" in the ${ref.table}`;
+    if (typeof whole !== 'number' || whole === 0)
+      return `no total to take a share of for [[${ref.id}]]`;
+    const percent = (part / whole) * 100;
+    return {
+      shown: `${percent.toLocaleString('en-US', { maximumFractionDigits: percent < 10 ? 1 : 0 })}%`,
+      source: `${where}, as a share of ${ref.of.row ? `${ref.of.row} · ` : ''}${ref.of.field}`,
+    };
+  }
+  // sum
+  const rows = ref.rows ?? [];
+  if (rows.length === 0 || ref.table === 'totals') return `sum [[${ref.id}]] names no rows to add`;
+  let total = 0;
+  for (const row of rows) {
+    const value = read(context, ref.table, row, ref.field);
+    if (typeof value !== 'number')
+      return `no number "${row} · ${ref.field}" to add for [[${ref.id}]]`;
+    total += value;
+  }
+  return { shown: formatFigure(total), source: `${ref.field}, added up over ${rows.join(', ')}` };
 }
 
-/** Whether a number written in prose (possibly rounded to two or three digits) matches a value */
-function matchesRounded(written: number, value: number): boolean {
-  if (sameNumber(written, value)) return true;
-  // "1.3M" for 1,312,000: written to the precision shown
-  return Math.abs(written - value) <= Math.abs(value) * 0.05 && written !== 0;
+/** The sentence around a position in a text */
+function sentenceAt(text: string, index: number): string {
+  const start = Math.max(text.lastIndexOf('.', index - 1), text.lastIndexOf('\n', index - 1)) + 1;
+  const rest = text.slice(index).search(/[.\n]/);
+  return text.slice(start, rest < 0 ? text.length : index + rest);
+}
+
+const numberTokens = (text: string) =>
+  [...text.matchAll(/\d[\d,.:]*%?/g)].map(match => match[0].replace(/[.,:]+$/, ''));
+
+/** Numbers written in a text outside placeholders, which the model was told not to write */
+function strayNumbers(text: string, context: AssistantContext): string[] {
+  // Numbers that are part of the given names and labels (an event "TC Lola 2023", a time "11:00") are fine,
+  // as whole numbers: a "9" is not allowed just because "2019" appears somewhere
+  const allowed = new Set(
+    numberTokens(
+      [context.eventName, context.advisory, context.status, context.currency, ...context.notes]
+        .concat(
+          context.areas.map(a => a.name),
+          context.sectors.map(s => s.name)
+        )
+        .concat(Object.keys(context.totals))
+        .join(' ')
+    )
+  );
+  return numberTokens(text.replace(PLACEHOLDER, ' ')).filter(number => !allowed.has(number));
 }
 
 /**
- * Checks a model answer against the context it was given. Figures the model names are looked up; numbers in
- * the text that match no figure in the data are reported. Nothing is silently changed: the person sees the
- * answer with the warnings.
+ * Fills the answer's placeholders from the data, and says what could not be trusted: a placeholder with no
+ * figure behind it, a figure for one area in a sentence that does not name that area, or a number the
+ * model wrote itself.
  */
-export function checkAnswer(answer: AssistantAnswer, context: AssistantContext): CheckedAnswer {
-  const checked: CheckedFigure[] = answer.figures.map(figure => {
-    const found = lookup(context, figure.table, figure.row, figure.field);
-    const verified =
-      found !== undefined &&
-      found !== null &&
-      (typeof found === 'number' && typeof figure.value === 'number'
-        ? sameNumber(figure.value, found)
-        : String(found).trim() === String(figure.value).trim());
-    return { ...figure, verified };
+export function renderAnswer(answer: AssistantAnswer, context: AssistantContext): CheckedAnswer {
+  const problems: string[] = [];
+  const figures: CheckedFigure[] = [];
+  const byId = new Map<number, CheckedFigure>();
+  for (const ref of answer.figures) {
+    const resolved = resolve(ref, context);
+    const figure: CheckedFigure =
+      typeof resolved === 'string'
+        ? {
+            id: ref.id,
+            kind: ref.kind,
+            source: `${ref.row ? `${ref.row} · ` : ''}${ref.field}`,
+            shown: null,
+          }
+        : { id: ref.id, kind: ref.kind, ...resolved };
+    if (typeof resolved === 'string') problems.push(resolved);
+    figures.push(figure);
+    byId.set(ref.id, figure);
+  }
+
+  for (const match of answer.answer.matchAll(PLACEHOLDER)) {
+    const id = Number(match[1]);
+    const ref = answer.figures.find(f => f.id === id);
+    if (!ref) {
+      problems.push(`[[${id}]] is used but not listed in figures`);
+      continue;
+    }
+    // A figure of one area must sit in a sentence that names that area (sums name several)
+    if (ref.row && ref.kind !== 'sum' && ref.table !== 'totals') {
+      if (!norm(sentenceAt(answer.answer, match.index!)).includes(norm(ref.row))) {
+        problems.push(
+          `[[${id}]] is ${ref.row}'s figure, in a sentence that does not name ${ref.row}`
+        );
+      }
+    }
+  }
+
+  const stray = strayNumbers(answer.answer, context);
+  if (stray.length > 0) problems.push(`numbers written without a placeholder: ${stray.join(', ')}`);
+
+  const text = answer.answer.replace(PLACEHOLDER, (_, id: string) => {
+    const shown = byId.get(Number(id))?.shown;
+    return shown ?? '[figure not found]';
   });
 
   const warnings: string[] = [];
-  const failed = checked.filter(figure => !figure.verified);
-  if (failed.length > 0) {
+  if (problems.length > 0) {
     warnings.push(
-      `${failed.length === 1 ? 'One figure' : `${failed.length} figures`} in this answer could not be found in the data on screen: ${failed
-        .map(f => `${f.row ? `${f.row} – ` : ''}${f.field}`)
-        .join('; ')}. Do not use ${failed.length === 1 ? 'it' : 'them'}.`
+      'Part of this answer could not be checked against the figures on screen. Check it before using it: ' +
+        problems.join('; ') +
+        '.'
     );
   }
-
-  const known = [
-    ...checked.filter(f => f.verified && typeof f.value === 'number').map(f => f.value as number),
-    ...contextNumbers(context),
-  ];
-  const unmatched = numbersInText(answer.answer).filter(
-    n => !n.percent && !known.some(value => matchesRounded(n.value, value))
-  );
-  if (unmatched.length > 0) {
-    warnings.push(
-      `This answer contains ${unmatched.length === 1 ? 'a number' : 'numbers'} not found in the data on screen (${unmatched
-        .map(n => n.raw)
-        .join(', ')}). Check before using it.`
-    );
-  }
-
-  return { answer: answer.answer, figures: checked, unanswerable: answer.unanswerable, warnings };
+  return { answer: text, figures, unanswerable: answer.unanswerable, warnings, problems };
 }

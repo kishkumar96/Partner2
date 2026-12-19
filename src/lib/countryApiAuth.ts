@@ -95,3 +95,23 @@ export async function verifyCountrySessionFromRequest(
   }
   return { valid: true, reason: 'ok' };
 }
+
+/**
+ * The country session on a request, checked as fully as every protected route checks it (signature, claims,
+ * expiry, revocation, session version), whether or not the country's pages are public. For features that
+ * need someone signed in even on a public country, such as the AI helper (TC13). Null when there is none.
+ */
+export async function signedInCountrySession(
+  request: NextRequest,
+  countryCode: CountryCode
+): Promise<{ jti: string } | null> {
+  const countrySlug = getCountrySlugFromCode(countryCode);
+  const token = request.cookies.get(getCountryAuthCookieName(countrySlug))?.value;
+  if (!token) return null;
+  const verified = await verifyCountrySessionTokenDetailed(token, countrySlug);
+  if (!verified.valid || !verified.payload) return null;
+  const { jti, sv } = verified.payload;
+  if (await isSessionRevoked(jti)) return null;
+  if (sv < (await getCountrySessionVersion(countrySlug))) return null;
+  return { jti };
+}

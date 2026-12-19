@@ -1,8 +1,8 @@
 # Scoping note: an AI helper for the cyclone dashboard (TC13)
 
-Status: **draft for agreement**, 18 December 2026. A first version is built and switched off
-(`docs/AI_HELPER.md`, 20 December 2026): it answers from the figures on screen, so it shows each person only
-what they can already see, and it needs a sign-in.
+Status: **draft for agreement**, 18 December 2026. Updated 20 December 2026: the model will be an open model on
+a self-hosted Ollama server, not a hosted service, so sections 3 to 5 below (Claude models, prices, provider
+retention) no longer apply. A first version is built and switched off: `docs/AI_HELPER.md`.
 
 ## 1. What it is for
 
