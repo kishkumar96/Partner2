@@ -1,5 +1,6 @@
 'use client';
 
+import T from '@/i18n/T';
 import { useEffect, useMemo, useState } from 'react';
 import { useNow } from '@/utils/useNow';
 import { formatDisplayDateTime } from '@/utils/displayTime';
@@ -456,7 +457,7 @@ export function ForecastExposureSummary({
                       : 'text-slate-300 hover:bg-slate-700/60 hover:text-white'
                   }`}
                 >
-                  {id === 'summary' ? 'Summary' : 'Details'}
+                  <T k={id === 'summary' ? 'forecast.summary' : 'forecast.details'} />
                 </button>
               );
             })}
@@ -863,14 +864,18 @@ export function ForecastExposureTables({
   selectedRegion?: string | null;
   onRegionSelect?: (region: string) => void;
 }) {
+  const t = useT();
   const [tab, setTab] = useState<ForecastTab>('regions');
   const [showUnexposed, setShowUnexposed] = useState(false);
   // Areas with nothing under forecast winds are not counted: "(6)" read as six provinces exposed
   const exposedAreaCount = exposure.regions.filter(area => !nothingExposed(area.exposed)).length;
   const tabs: Array<{ id: ForecastTab; label: string }> = [
-    { id: 'regions', label: `Exposure by ${areaLabel} (${exposedAreaCount} exposed)` },
-    { id: 'wind', label: 'By forecast wind' },
-    { id: 'distance', label: 'By distance from track' },
+    {
+      id: 'regions',
+      label: t('forecast.tabRegions', { area: areaLabel, count: exposedAreaCount }),
+    },
+    { id: 'wind', label: t('forecast.tabWind') },
+    { id: 'distance', label: t('forecast.tabDistance') },
     ...(exposure.facilities.length > 0
       ? [{ id: 'facilities' as const, label: `Facilities (${exposure.facilities.length})` }]
       : []),

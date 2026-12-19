@@ -200,7 +200,41 @@ export function normalizePartnerEventRecords(
   const runs = Array.isArray(row.forecast_runs)
     ? (row.forecast_runs as Array<Record<string, unknown>>).filter(run => toIdString(run.id))
     : [];
-  if (!base.isForecast || runs.length === 0) return [base];
+  if (runs.length === 0) return [base];
+  // Once the post-disaster run is published the Event is an assessment, but its storm's forecast advisories
+  // are still listed: keep them as forecasts beside it, or the Forecast view loses the storm's history
+  if (!base.isForecast) {
+    // Only an Event the pipeline published (it names its model run). A hand-loaded assessment's storm can
+    // have its own forecast Event, whose runs would then be listed twice.
+    if (toIdString(row.model_run) === null) return [base];
+    return [
+      base,
+      ...runs.map(run => {
+        const runId = toIdString(run.id) as string;
+        const issued = typeof run.issued_time === 'string' ? run.issued_time : undefined;
+        return {
+          ...base,
+          id: `${base.id}-run-${runId}`,
+          isForecast: true,
+          eventKind: 'forecast' as const,
+          dataSource: 'rapid_exposure_forecast',
+          forecastRunId: runId,
+          backendModelRunIds: [runId],
+          date: issued ? normalizeDateValue(issued) || base.date : base.date,
+          trackIssuedTime: issued,
+          backendCycloneTrackId: toIdString(run.cyclone_track) ?? undefined,
+          cycloneName:
+            typeof run.cyclone_name === 'string' && run.cyclone_name
+              ? run.cyclone_name
+              : base.cycloneName,
+          backendRiskIds: toIdList(run.risks),
+          modelRunStatus: typeof run.status === 'string' ? run.status : undefined,
+          modelRunFinishedAt: typeof run.finished_at === 'string' ? run.finished_at : undefined,
+          modelRunError: typeof run.error === 'string' && run.error ? run.error : undefined,
+        };
+      }),
+    ];
+  }
 
   const keepsEventId =
     runs.find(run => run.is_current === true) ??

@@ -38,8 +38,10 @@
    check it first, the run needs an "awaiting review" step before `publish_run_to_event`; not built.
 3. **The agreed time** from trigger to publication, which sets the monitor's thresholds.
 
-## Worth checking
+## After publication
 
 `publish_run_to_event` puts the best-track run on the same Event as the storm's forecasts (one Event per storm
-and country), replacing the risk rows the Event shows; the forecast advisories stay listed under
-`forecast_runs`. Check that the dashboard then shows the storm under Post-disaster Assessment as intended.
+and country). The Event then reads as a post-disaster assessment (`is_forecast` false), and the forecast
+advisories stay listed under `forecast_runs`. The dashboard shows both: the storm under Post-disaster
+Assessment, and its advisories under Forecast. (Before this was handled, the advisories disappeared from the
+Forecast view once the assessment was published.) Check it on the first real run.

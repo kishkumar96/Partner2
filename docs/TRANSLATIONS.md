@@ -15,8 +15,9 @@ not yet translated shows in English, so a partial translation never leaves a bla
 
 ## What is translated so far
 
-The mode switch, the header buttons, the summary panel's headings and key figures, and the forecast panel
-title. Everything else is still English text in the components; move it into `messages.ts` a screen at a
+The mode switch, the header buttons (Filters, Data, Impact, Context, Export, Tools), the summary panel's
+headings and key figures, the forecast panel's title, its Summary/Details switch and table tabs, and the Map
+Controls heading. For a single label in JSX use `<T k="…" />` (`src/i18n/T.tsx`). Everything else is still English text in the components; move it into `messages.ts` a screen at a
 time, starting with what country staff use most.
 
 ## Languages

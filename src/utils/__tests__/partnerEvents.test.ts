@@ -76,6 +76,36 @@ describe('normalizePartnerEventRecords', () => {
     ],
   };
 
+  it('keeps the storm’s forecast advisories once its post-disaster run is published (TC01)', () => {
+    // The Event now shows the best-track (PDIE) run; its forecast runs are still listed
+    const assessed = {
+      ...event,
+      data_source: 'post_event_assessment',
+      is_forecast: false,
+      cyclone_track: 140,
+      model_run: 30,
+      risks: [100, 101],
+    };
+    const records = normalizePartnerEventRecords('CK', assessed);
+    const [base, ...forecasts] = records;
+    expect(base).toMatchObject({ id: '12', isForecast: false, backendRiskIds: ['100', '101'] });
+    expect(forecasts.map(r => r.id)).toEqual(['12-run-22', '12-run-21', '12-run-23']);
+    expect(forecasts.every(r => r.isForecast && r.eventKind === 'forecast')).toBe(true);
+    expect(forecasts[1]).toMatchObject({
+      forecastRunId: '21',
+      backendModelRunIds: ['21'],
+      backendCycloneTrackId: '132',
+      backendRiskIds: ['80', '81'],
+      trackIssuedTime: '2026-10-17T12:00:00Z',
+    });
+    // The advisory list still has the storm, with its newest advisory first
+    expect(listForecastRuns(records, 'CK').map(run => run.id)).toEqual([
+      '12-run-23',
+      '12-run-22',
+      '12-run-21',
+    ]);
+  });
+
   it('makes one record per advisory run, each with its own outputs and track', () => {
     const records = normalizePartnerEventRecords('CK', event);
     expect(records).toHaveLength(3);
