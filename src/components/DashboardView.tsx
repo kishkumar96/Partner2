@@ -195,6 +195,9 @@ const PanelLoader = () => (
 );
 
 // Dynamic imports for performance optimization - lazy load heavy components
+// The AI helper's device test (TC13), only with ?assistantLab=1; WebLLM loads only then
+const AssistantDeviceLab = dynamic(() => import('@/components/AssistantDeviceLab'), { ssr: false });
+
 const MapView = dynamic(() => import('@/components/MapView'), {
   ssr: false,
   loading: () => (
@@ -335,6 +338,10 @@ export default function DashboardView({
 
   // Next.js router for URL state management
   const searchParams = useSearchParams();
+  const [showDeviceLab, setShowDeviceLab] = useState(false);
+  useEffect(() => {
+    if (searchParams.get('assistantLab') === '1') setShowDeviceLab(true);
+  }, [searchParams]);
   const router = useRouter();
   const pathname = usePathname();
   const hasLoadedFromUrl = useRef(false);
@@ -3629,6 +3636,9 @@ export default function DashboardView({
     <div className="flex flex-col h-screen bg-transparent overflow-hidden">
       {showExchangeRateDialog && (
         <ExchangeRateDialog key={countryCode} onClose={() => setShowExchangeRateDialog(false)} />
+      )}
+      {showDeviceLab && (
+        <AssistantDeviceLab getContext={assistantContext} onClose={() => setShowDeviceLab(false)} />
       )}
       {assistantUiEnabled() && (
         <AssistantPanel

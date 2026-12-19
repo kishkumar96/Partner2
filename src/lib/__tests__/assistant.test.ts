@@ -86,8 +86,10 @@ describe('askAssistant on Ollama (TC13)', () => {
     expect(body.stream).toBe(false);
     expect(body.options).toEqual({ temperature: 0, num_ctx: 16384, num_predict: 1024 });
     expect(body.format.type).toBe('object');
+    // One system message (WebLLM accepts only one): instructions, schema, then the data
     expect(body.messages[0].content.startsWith(ASSISTANT_INSTRUCTIONS)).toBe(true);
-    expect(body.messages[1].content).toContain('"Shefa"');
+    expect(body.messages[0].content).toContain('"Shefa"');
+    expect(body.messages.filter((m: { role: string }) => m.role === 'system')).toHaveLength(1);
     expect(body.messages.at(-1)).toEqual({ role: 'user', content: 'Shefa?' });
   });
 
