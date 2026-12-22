@@ -177,3 +177,19 @@ describe('sharing', () => {
     });
   });
 });
+
+describe('panel state in a shared link', () => {
+  it('keeps closed map controls closed', () => {
+    const state = { showMapControls: false, showFilters: true };
+    expect(roundTrip(state as MapURLState)).toMatchObject(state);
+  });
+
+  it('reads map=off, and still reads map=true', () => {
+    expect(read('map=off').showMapControls).toBe(false);
+    expect(read('map=true').showMapControls).toBe(true);
+  });
+
+  it('reads zoom 0 as a zoom, not as no zoom', () => {
+    expect(read('lat=-10&lng=170&zoom=0').zoom).toBe(0);
+  });
+});
