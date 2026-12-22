@@ -1,0 +1,25 @@
+{
+  "name": "Example (made-up figures, only to check the trial runs)",
+  "context": {
+    "country": "Exampleland",
+    "view": "assessment",
+    "eventName": "Example Cyclone",
+    "advisory": null,
+    "status": null,
+    "currency": "Values in USD.",
+    "areaWord": "Provinces",
+    "totals": { "People exposed": 10000, "Estimated economic damage (USD)": 5000000 },
+    "areas": [
+      { "name": "North", "figures": { "People exposed": 6000, "Estimated economic damage (USD)": 3500000 } },
+      { "name": "South", "figures": { "People exposed": 4000, "Estimated economic damage (USD)": 1500000 } }
+    ],
+    "sectors": [],
+    "notes": ["All figures are model estimates."]
+  },
+  "questions": [
+    "Which area has the most people exposed?",
+    "What share of the damage is in North?",
+    "Explain these figures in plain language.",
+    "How many schools were damaged?"
+  ]
+}

@@ -39,7 +39,11 @@ import ViewStatusLine from '@/components/ViewStatusLine';
 import AdvisoryStatusBanner from '@/components/AdvisoryStatusBanner';
 import { mapStatusLine } from '@/utils/advisoryWording';
 import AssistantPanel, { assistantUiEnabled } from '@/components/AssistantPanel';
-import { assessmentContextFigures, forecastContextFigures } from '@/utils/assistantContextBuilder';
+import {
+  assessmentContextFigures,
+  forecastContextFigures,
+  scenarioContextFigures,
+} from '@/utils/assistantContextBuilder';
 import type { AssistantContext } from '@/utils/assistantContext';
 import { ASSESSMENT_LIMITATIONS } from '@/utils/assessmentReport';
 import { useNow } from '@/utils/useNow';
@@ -3595,6 +3599,36 @@ export default function DashboardView({
   /** The figures on screen, for the AI helper (TC13); read when a question is asked */
   const assistantContext = (): AssistantContext => {
     const isForecastView = analysisMode === 'forecast';
+    // A scenario's figures load after it is chosen; until they belong to the scenario on screen, none are given
+    const scenarioCurrent =
+      isPlanningMode &&
+      !!effectiveHazardScenario &&
+      riskSummaryFor?.country === selectedCountry &&
+      riskSummaryFor.scenario === effectiveHazardScenario;
+    const breakdownCurrent =
+      hazardScenarioRiskSummaryId !== null && breakdownFor === hazardScenarioRiskSummaryId;
+    if (isPlanningMode) {
+      return {
+        country: COUNTRIES[selectedCountry].name,
+        view: analysisMode === 'history' ? 'history' : 'scenario',
+        eventName: effectiveHazardScenario
+          ? describeHazardScenario(effectiveHazardScenario).join(' · ')
+          : null,
+        advisory: null,
+        status: scenarioCurrent ? null : 'The scenario figures are still loading.',
+        currency: currencyStatement(displayCurrency),
+        areaWord: countryUi.broaderAreaPlural,
+        ...scenarioContextFigures(
+          scenarioCurrent ? hazardScenarioRiskSummary : null,
+          scenarioCurrent && breakdownCurrent ? hazardScenarioBreakdown : null,
+          displayCurrency
+        ),
+        notes: [
+          'A modelled hazard scenario for planning, at one sea-level rise and return period: not a forecast or a past event.',
+          'Scenario losses are national: they are not split by area.',
+        ],
+      };
+    }
     const figures =
       isForecastView && forecastExposure
         ? forecastContextFigures(forecastExposure, displayCurrency)
@@ -3612,7 +3646,8 @@ export default function DashboardView({
       view: isForecastView ? 'forecast' : analysisMode === 'history' ? 'history' : 'assessment',
       eventName: activeEventRecord?.name ?? null,
       advisory: isForecastView ? mapStatusLine(advisoryStatus) : null,
-      status: null,
+      // Asked while the view loads, the figures are empty or a mode's guess: say so rather than imply none exist
+      status: isLoadingData || modeUnresolved ? 'The figures are still loading.' : null,
       currency: currencyStatement(displayCurrency),
       areaWord: countryUi.broaderAreaPlural,
       ...figures,
@@ -3646,7 +3681,7 @@ export default function DashboardView({
           open={showAssistant}
           onClose={() => setShowAssistant(false)}
           getContext={assistantContext}
-          viewKey={`${selectedCountry}:${analysisMode}:${activeEventRecord?.id ?? ''}:${hazardLossScope}`}
+          viewKey={`${selectedCountry}:${analysisMode}:${activeEventRecord?.id ?? ''}:${hazardLossScope}:${effectiveHazardScenario ? describeHazardScenario(effectiveHazardScenario).join(',') : ''}`}
         />
       )}
       {/* Header */}
@@ -4124,8 +4159,7 @@ export default function DashboardView({
                       label: 'Ask about these figures',
                       hint: 'AI helper; answers only from the figures on screen',
                       icon: <MessageCircle className="h-4 w-4" />,
-                      // Scenarios have no per-area figures to answer from yet
-                      hidden: !assistantUiEnabled() || isPlanningMode,
+                      hidden: !assistantUiEnabled(),
                       onSelect: () => setShowAssistant(true),
                     },
                     {

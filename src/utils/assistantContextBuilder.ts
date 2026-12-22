@@ -6,6 +6,8 @@
 import type { AssistantContext } from '@/utils/assistantContext';
 import type { ExposureArea, ForecastExposure } from '@/utils/forecastExposure';
 import { pricesLabel, toDisplayAmount, type DisplayCurrency } from '@/utils/displayCurrency';
+import { scenarioTotalsOf } from '@/utils/lossFigures';
+import type { HazardScenarioBreakdown } from '@/utils/realDataLoader';
 
 type Figures = AssistantContext['totals'];
 type Row = Record<string, unknown>;
@@ -96,5 +98,39 @@ export function assessmentContextFigures(
     totals: input.national ? assessmentFigures(input.national, currency) : {},
     areas: named(input.regions, 'Region').slice(0, 250),
     sectors: named(input.sectors, 'Sector').slice(0, 60),
+  };
+}
+
+/**
+ * A hazard scenario's figures: its national totals and its loss by sector and asset type. Scenario losses
+ * are national, so there are no area rows. Asset types are listed with the sectors, named "<sector>: <type>".
+ */
+export function scenarioContextFigures(
+  summary: Record<string, unknown> | null,
+  breakdown: HazardScenarioBreakdown | null,
+  currency: DisplayCurrency
+): Pick<AssistantContext, 'totals' | 'areas' | 'sectors'> {
+  const totals = scenarioTotalsOf(summary);
+  const lossLabel = moneyLabel('Estimated loss', currency);
+  const row = (r: HazardScenarioBreakdown['sectors'][number]) =>
+    compact({
+      [lossLabel]: money(r.totalLoss, currency),
+      'Assets exposed': r.exposedCount,
+      [moneyLabel('Value exposed', currency)]: money(r.exposedValue, currency),
+      'Average inundation depth (m)': r.averageInundationDepth,
+    });
+  return {
+    totals: compact({
+      [lossLabel]: money(totals?.totalLoss, currency),
+      'People exposed': totals?.affectedPopulation ?? null,
+    }),
+    areas: [],
+    sectors: [
+      ...(breakdown?.sectors ?? []).map(r => ({ name: r.name, figures: row(r) })),
+      ...(breakdown?.assetTypes ?? []).map(r => ({
+        name: r.sector ? `${r.sector}: ${r.name}` : r.name,
+        figures: row(r),
+      })),
+    ].slice(0, 60),
   };
 }

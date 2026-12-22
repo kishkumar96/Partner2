@@ -38,7 +38,8 @@
     "ollama:docs": "node scripts/ollama-docs.js",
     "ollama:tests": "node scripts/ollama-tests.js",
     "ollama:commit": "node scripts/ollama-commit.js",
-    "ollama:check": "node scripts/ollama-check.js"
+    "ollama:check": "node scripts/ollama-check.js",
+    "assistant:trial": "node scripts/assistant-trial/run.mjs"
   },
   "dependencies": {
     "@deck.gl/extensions": "^9.4.1",

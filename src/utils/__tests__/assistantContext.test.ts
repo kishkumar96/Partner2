@@ -1,5 +1,9 @@
 import { formatFigure, renderAnswer, type AssistantContext } from '../assistantContext';
-import { assessmentContextFigures, forecastContextFigures } from '../assistantContextBuilder';
+import {
+  assessmentContextFigures,
+  forecastContextFigures,
+  scenarioContextFigures,
+} from '../assistantContextBuilder';
 import type { DisplayCurrency } from '../displayCurrency';
 
 const context: AssistantContext = {
@@ -232,5 +236,34 @@ describe('what the helper is given', () => {
         'People within the track uncertainty': 40,
       },
     });
+  });
+
+  it('gives a scenario’s national totals, sectors and asset types, and nothing while it loads', () => {
+    const usd: DisplayCurrency = {
+      code: 'USD',
+      name: 'US dollar',
+      symbol: '$',
+      perUsd: 1,
+      rateDate: null,
+      rateSource: null,
+      isUsd: true,
+    };
+    const row = (name: string, sector: string, totalLoss: number | null) => ({
+      name,
+      sector,
+      totalLoss,
+      exposedCount: null,
+      exposedValue: null,
+      averageInundationDepth: null,
+    });
+    const figures = scenarioContextFigures(
+      { total_loss: 1000, exposed_population: 50 },
+      { sectors: [row('Housing', '', 600)], assetTypes: [row('Houses', 'Housing', 550)] },
+      usd
+    );
+    expect(figures.totals).toEqual({ 'Estimated loss (USD)': 1000, 'People exposed': 50 });
+    expect(figures.areas).toEqual([]);
+    expect(figures.sectors.map(s => s.name)).toEqual(['Housing', 'Housing: Houses']);
+    expect(scenarioContextFigures(null, null, usd)).toEqual({ totals: {}, areas: [], sectors: [] });
   });
 });

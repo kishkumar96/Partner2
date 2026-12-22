@@ -96,11 +96,25 @@ Self-hosting keeps data in SPC's network, but these still need a decision and a 
 
 ## Choosing the model (trial)
 
-Before use with country staff: 20 real questions per country, run against two or three models that fit the
-hardware (for example the `qwen2.5:14b-instruct` the repo's scripts already use, a Llama and a Gemma or Mistral
-of similar size). Score each on figures flagged by the checker (automatic), plain wording, staying within the
-data, and time per answer. Check each model's licence for SPC's use. Local languages will be weak in most
-open models: English first.
+Before use with country staff, run the same questions through two or three candidate models and compare.
+
+1. **Collect real cases.** On a country page with `?assistantLab=1`, set up a view staff use (a forecast, a
+   post-disaster assessment, a scenario) and press "Save the figures on screen". Each file holds that view's
+   figures and ten starter questions; edit the questions to the ones staff really ask. Put the files in
+   `scripts/assistant-trial/cases/` (`example.json` is made-up data, only to check the trial runs).
+2. **Run the trial** from a machine that can reach the Ollama server, with the models pulled:
+   ```
+   ASSISTANT_OLLAMA_URL=http://<ollama-host>:11434 \
+     npm run assistant:trial -- --models qwen2.5:14b-instruct,llama3.1:8b-instruct-q4_K_M
+   ```
+   It uses the dashboard's own prompt, answer schema, figure check and retry, so the trial judges exactly what
+   users would get. It prints a summary per model: questions answered, passed the figure check, flagged,
+   errors, median and 90th-percentile time.
+3. **Score the wording.** `assistant-trial-results/answers.csv` has one row per answer, with empty columns for
+   people to score plain wording (1 to 5) and correctness (yes/no). Country staff are the right scorers.
+4. **Choose:** the model with the most answers passing the figure check and scored correct, at a time staff
+   will wait for. Check its licence for SPC's use. Local languages will be weak in most open models: English
+   first.
 
 ## Not yet done
 
