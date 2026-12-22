@@ -89,7 +89,44 @@ describe('MapPanel hazard scenario selection', () => {
       eventLabel: '02-Jan-1995',
     });
     const options = Array.from(select(/^event$/i).options).map(o => o.textContent);
-    expect(options).toEqual(['Event 01-Mar-1987', 'Event 02-Jan-1995', 'Event 16-Feb-2005']);
+    expect(options).toEqual(['01-Mar-1987', 'TC William · 02-Jan-1995', 'TC Nancy · 16-Feb-2005']);
+    expect(screen.queryByTestId('hazard-event-search')).not.toBeInTheDocument();
+  });
+
+  it('offers a search over a long event list and keeps the selected event in it', () => {
+    const swell = [
+      '01-Aug-1980',
+      '15-Feb-1990',
+      '03-Mar-1990',
+      ...Array.from(
+        { length: 30 },
+        (_, i) => `${String((i % 28) + 1).padStart(2, '0')}-Jul-${2000 + i}`
+      ),
+    ];
+    render(
+      <MapPanel
+        hazardScenarioLayers={swell.map(label =>
+          layer({
+            product: 'swell_driven',
+            slrScenarioM: 0,
+            returnPeriodYears: null,
+            eventLabel: label,
+          })
+        )}
+        hazardScenarioSelection={{
+          product: 'swell_driven',
+          slrScenarioM: 0,
+          returnPeriodYears: null,
+          eventLabel: '01-Aug-1980',
+        }}
+        onHazardScenarioChange={() => {}}
+        onInundationLayerToggle={() => {}}
+        showInundationLayer
+      />
+    );
+    fireEvent.change(screen.getByTestId('hazard-event-search'), { target: { value: '1990' } });
+    const options = Array.from(select(/^event$/i).options).map(o => o.textContent);
+    expect(options).toEqual(['01-Aug-1980', '15-Feb-1990', '03-Mar-1990']);
   });
 });
 

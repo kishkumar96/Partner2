@@ -48,6 +48,7 @@ import { CollapsibleLegendPanel } from '@/components/legend';
 import { BASEMAP_STYLES } from '@/utils/basemaps';
 import { EEZ_SOURCE_NOTE, type EezStatus, type MapViewCommand } from '@/utils/pacificEez';
 import LossCurveSelector from '@/components/LossCurveSelector';
+import { hazardEventDisplay, hazardEventMatches } from '@/data/hazardEventNames';
 import type { HazardScenarioCurve } from '@/utils/realDataLoader';
 
 const BASEMAP_OPTIONS = [
@@ -187,6 +188,9 @@ interface MapPanelProps {
 // see HAZARD_SCENARIO_PRODUCT_CATEGORY's doc comment for why this can't be
 // derived from the return-period/event selector alone. Module-scope (not a
 // component-body closure) so it has a stable reference for hook deps.
+/** Event lists longer than this get a search box. */
+const EVENT_SEARCH_FROM = 20;
+
 const productCategory = (product: string): HazardScenarioCategory =>
   HAZARD_SCENARIO_PRODUCT_CATEGORY[product] ?? 'planning';
 
@@ -374,6 +378,30 @@ const MapPanel = memo(function MapPanel({
   );
 
   const selectedSelectorKey = `${hazardScenarioSelection?.returnPeriodYears ?? ''}|${hazardScenarioSelection?.eventLabel ?? ''}`;
+
+  // Swell-driven events number in the hundreds, so a long event list gets a search box. The
+  // selected event stays in the list even when the search hides it, so the select keeps its value.
+  // Kept per product, so a search for a cyclone name doesn't empty the swell list.
+  const [eventSearch, setEventSearch] = useState({ product: '', text: '' });
+  const eventQuery = eventSearch.product === selectedProduct ? eventSearch.text : '';
+  const setEventQuery = (text: string) => setEventSearch({ product: selectedProduct ?? '', text });
+  const eventSearchShown =
+    hazardScenarioSelectorOptions.length > EVENT_SEARCH_FROM &&
+    hazardScenarioSelectorOptions[0]?.returnPeriodYears === null;
+  const visibleSelectorOptions = useMemo(() => {
+    if (!eventSearchShown || !eventQuery.trim()) return hazardScenarioSelectorOptions;
+    return hazardScenarioSelectorOptions.filter(
+      opt =>
+        `${opt.returnPeriodYears ?? ''}|${opt.eventLabel ?? ''}` === selectedSelectorKey ||
+        hazardEventMatches(selectedProduct, opt.eventLabel ?? '', eventQuery)
+    );
+  }, [
+    eventSearchShown,
+    eventQuery,
+    hazardScenarioSelectorOptions,
+    selectedSelectorKey,
+    selectedProduct,
+  ]);
 
   const emitHazardScenario = (
     product: string,
@@ -858,7 +886,7 @@ const MapPanel = memo(function MapPanel({
                     </select>
                   </label>
 
-                  <label className="block">
+                  <div className="block">
                     <span
                       id="hazard-scenario-period-label"
                       className="block text-xs text-slate-400 mb-1"
@@ -867,6 +895,17 @@ const MapPanel = memo(function MapPanel({
                         ? 'Return period'
                         : 'Event'}
                     </span>
+                    {eventSearchShown && (
+                      <input
+                        type="search"
+                        value={eventQuery}
+                        onChange={e => setEventQuery(e.target.value)}
+                        placeholder={`Search ${hazardScenarioSelectorOptions.length} events: year, month or name`}
+                        aria-label="Search events"
+                        data-testid="hazard-event-search"
+                        className="mb-1 w-full text-xs bg-slate-900 border border-slate-600/50 rounded-lg px-2 py-1.5 text-slate-200 placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400"
+                      />
+                    )}
                     <select
                       aria-labelledby="hazard-scenario-period-label"
                       value={selectedSelectorKey}
@@ -881,12 +920,12 @@ const MapPanel = memo(function MapPanel({
                       }}
                       className="w-full text-xs bg-slate-800 border border-slate-600/50 rounded-lg px-2 py-1.5 text-slate-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400"
                     >
-                      {hazardScenarioSelectorOptions.map(opt => {
+                      {visibleSelectorOptions.map(opt => {
                         const key = `${opt.returnPeriodYears ?? ''}|${opt.eventLabel ?? ''}`;
                         const label =
                           opt.returnPeriodYears !== null
                             ? `1-in-${opt.returnPeriodYears} yr`
-                            : `Event ${opt.eventLabel}`;
+                            : hazardEventDisplay(selectedProduct, opt.eventLabel ?? '');
                         return (
                           <option key={key} value={key}>
                             {label}
@@ -894,7 +933,7 @@ const MapPanel = memo(function MapPanel({
                         );
                       })}
                     </select>
-                  </label>
+                  </div>
                 </div>
               </div>
             )}

@@ -183,6 +183,7 @@ import {
 import { animationStartIndex } from '@/utils/cycloneAnimationLoader';
 import NewAdvisoryBanner from '@/components/NewAdvisoryBanner';
 import { useNewAdvisory } from '@/utils/useNewAdvisory';
+import { hazardEventDisplay } from '@/data/hazardEventNames';
 
 function haveSameItems(left: string[], right: string[]): boolean {
   if (left.length !== right.length) return false;
@@ -2652,7 +2653,7 @@ export default function DashboardView({
       const productLabel =
         HAZARD_SCENARIO_PRODUCT_LABELS[effectiveHazardScenario.product] ??
         effectiveHazardScenario.product;
-      return `${productLabel} · ${effectiveHazardScenario.eventLabel}`;
+      return `${productLabel} · ${hazardEventDisplay(effectiveHazardScenario.product, effectiveHazardScenario.eventLabel)}`;
     }
     return activeCycloneName;
   }, [analysisMode, effectiveHazardScenario, activeCycloneName]);

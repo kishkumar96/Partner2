@@ -5,6 +5,7 @@ import { CountryCode } from '@/types/thredds';
 import { getStaticLayerCatalog, listCountryCodes } from '@/config/registry';
 import { getConfiguredBasePath, prependBasePath } from '@/utils/basePath';
 import type { HazardScenarioRef } from '@/utils/hazardZarr';
+import { hazardEventDisplay } from './hazardEventNames';
 
 // Get basePath from env — empty in dev, '/partner2' in production
 const BASE_PATH =
@@ -598,7 +599,7 @@ export function describeHazardScenario(scenario: HazardScenarioSelection): strin
   if (scenario.returnPeriodYears !== null) {
     parts.push(`${scenario.returnPeriodYears}-yr return period`);
   } else if (scenario.eventLabel) {
-    parts.push(`event: ${scenario.eventLabel}`);
+    parts.push(`event: ${hazardEventDisplay(scenario.product, scenario.eventLabel)}`);
   }
   return parts;
 }

@@ -2,6 +2,7 @@
 
 import { Waves } from 'lucide-react';
 import { HazardScenarioSelection, HAZARD_SCENARIO_PRODUCT_LABELS } from '@/data/realThreddsLayers';
+import { hazardEventDisplay } from '@/data/hazardEventNames';
 
 interface HazardScenarioBadgeProps {
   selection: HazardScenarioSelection | null;
@@ -32,7 +33,7 @@ export default function HazardScenarioBadge({
     selection.returnPeriodYears !== null
       ? `${selection.returnPeriodYears}-year return period`
       : selection.eventLabel
-        ? `Event: ${selection.eventLabel}`
+        ? `Event: ${hazardEventDisplay(selection.product, selection.eventLabel)}`
         : null;
 
   return (
@@ -61,7 +62,7 @@ export default function HazardScenarioBadge({
             <dd>
               {selection.returnPeriodYears !== null
                 ? `${selection.returnPeriodYears} yr`
-                : selection.eventLabel}
+                : hazardEventDisplay(selection.product, selection.eventLabel ?? '')}
             </dd>
           </div>
         )}

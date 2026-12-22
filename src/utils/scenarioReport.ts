@@ -15,6 +15,7 @@ import { formatPercent } from './formatters';
 import { formatSummaryCurrency, formatSummaryNumber, scenarioTotalsOf } from './lossFigures';
 import type { HazardScenarioBreakdown, HazardScenarioBreakdownRow } from './realDataLoader';
 import { reconcileBreakdown } from './sectorLoss';
+import { hazardEventDisplay } from '@/data/hazardEventNames';
 
 export interface ScenarioReportTable {
   title: string;
@@ -142,7 +143,9 @@ export function buildScenarioReport(input: {
       ...(scenario.returnPeriodYears !== null
         ? [{ label: 'Return period', value: `${scenario.returnPeriodYears} years` }]
         : []),
-      ...(scenario.eventLabel ? [{ label: 'Event', value: scenario.eventLabel }] : []),
+      ...(scenario.eventLabel
+        ? [{ label: 'Event', value: hazardEventDisplay(scenario.product, scenario.eventLabel) }]
+        : []),
       ...(source ? [{ label: 'Data source', value: source }] : []),
     ],
     figures: [
