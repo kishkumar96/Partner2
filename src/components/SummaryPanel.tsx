@@ -94,7 +94,7 @@ import {
 import AdvancedCharts from './AdvancedCharts';
 import HeroMetric from './HeroMetric';
 import AssessmentHeadline from './AssessmentHeadline';
-import SectorClassificationNote from './SectorClassificationNote';
+import SectorClassificationNote, { sectorSplitTooThin } from './SectorClassificationNote';
 import UnmappedRecordsNote from './UnmappedRecordsNote';
 import SectorMapCoverageNote from './SectorMapCoverageNote';
 import TopInsightsCards, { createDistrictInsights } from './TopInsightsCards';
@@ -427,6 +427,17 @@ export default function SummaryPanel({
   // national-only (no per-region breakdown), so it's ignored once a
   // specific region is selected, where the regional csvTotals is more
   // relevant than one fixed national number.
+  // The damage-by-sector chart is not drawn when nearly all damage has no recognised sector
+  const sectorLossRows = useMemo(
+    () =>
+      (filteredImpactBySector ?? []).map((row: any) => ({
+        sector: row.Sector,
+        loss: row.Total_Loss,
+      })),
+    [filteredImpactBySector]
+  );
+  const sectorSplitHidden = sectorSplitTooThin(sectorLossRows);
+
   const scenarioTotals = useMemo(() => {
     // Scenario losses are national. With an area selected this returned nothing, and the panel
     // said no figures were modelled next to the scenario's loss chart and sector table.
@@ -1041,10 +1052,8 @@ export default function SummaryPanel({
                   Sector Distribution
                 </h3>
                 <SectorClassificationNote
-                  rows={(filteredImpactBySector ?? []).map((s: any) => ({
-                    sector: s.Sector,
-                    loss: s.Total_Loss,
-                  }))}
+                  rows={sectorLossRows}
+                  chartHidden={!!damageDoughnutData && sectorSplitHidden}
                 />
                 <div className="space-y-3">
                   {/* Exposure by Sector */}
@@ -1139,7 +1148,7 @@ export default function SummaryPanel({
                   )}
 
                   {/* Economic Damage by Sector */}
-                  {damageDoughnutData && (
+                  {damageDoughnutData && !sectorSplitHidden && (
                     <div className="bg-slate-800/40 rounded-lg p-4 border border-slate-700/50">
                       <h4 className="text-xs font-medium text-slate-300">
                         Economic Damage by Sector
@@ -1644,7 +1653,8 @@ export default function SummaryPanel({
                                 </div>
                                 <div className="mt-1 flex items-center justify-between text-xs">
                                   <span className="text-blue-400">
-                                    Pop. {formatNumber(district.totalAffectedPopulation)}
+                                    {/* People affected, not the area's population (a review read "Pop. 0" that way) */}
+                                    {formatNumber(district.totalAffectedPopulation)} people affected
                                   </span>
                                   <span
                                     className={`font-bold ${

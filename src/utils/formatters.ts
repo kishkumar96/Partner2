@@ -54,18 +54,10 @@ export function formatCurrency(
   const amount = toDisplayAmount(value, currency);
   const compact = compactMagnitude(amount, CURRENCY_TIERS);
   if (compact !== null) return `${prefix}${compact}`;
-  // For whole numbers, don't show decimal places
-  // For decimals, show up to 2 decimal places
-  const isWholeNumber = Number.isInteger(amount);
-  return `${prefix}${amount.toLocaleString('en-US', {
-    minimumFractionDigits: isWholeNumber ? 0 : 0,
-    maximumFractionDigits: isWholeNumber
-      ? 0
-      : new Intl.NumberFormat('en', {
-          style: 'currency',
-          currency: currency.code,
-        }).resolvedOptions().maximumFractionDigits,
-  })}`;
+  // Whole units only: these are model estimates, and cents ("NZ$600.66") claim a precision they do not have.
+  // Under one unit (but not zero) says so rather than rounding to 0 or up to 1
+  if (amount > 0 && amount < 1) return `<${prefix}1`;
+  return `${prefix}${Math.round(amount).toLocaleString('en-US')}`;
 }
 
 /**

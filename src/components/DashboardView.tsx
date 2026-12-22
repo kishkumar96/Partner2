@@ -545,6 +545,18 @@ export default function DashboardView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Below 1280px the two side panels together leave no map (a review at 744px saw none of it): opening one
+  // closes the other there. Wider screens keep both.
+  const panelsBefore = useRef({ map: showMapControls, summary: showSummary });
+  useEffect(() => {
+    const before = panelsBefore.current;
+    panelsBefore.current = { map: showMapControls, summary: showSummary };
+    if (typeof window === 'undefined' || !showMapControls || !showSummary) return;
+    if (!window.matchMedia('(max-width: 1279px)').matches) return;
+    if (!before.map) setShowSummary(false);
+    else if (!before.summary) setShowMapControls(false);
+  }, [showMapControls, showSummary]);
+
   // Sync legend settings when country changes
   useEffect(() => {
     setLegendSettings(createDefaultLegendSettings(countryCode));

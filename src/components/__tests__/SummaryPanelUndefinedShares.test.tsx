@@ -54,7 +54,7 @@ const impactBySector = [
   },
 ];
 
-const renderPanel = () =>
+const renderPanel = (sectorRows = impactBySector) =>
   render(
     <SummaryPanel
       events={events}
@@ -63,7 +63,7 @@ const renderPanel = () =>
       provinces={[]}
       sectors={[]}
       hazards={[]}
-      impactBySector={impactBySector}
+      impactBySector={sectorRows}
     />
   );
 
@@ -95,9 +95,19 @@ describe('SummaryPanel shares of unknown totals and small losses', () => {
   });
 
   it('small sector losses are shown at their own size, never as $0.0M', () => {
-    renderPanel();
+    // Without the Unknown row, so the sector chart is drawn
+    renderPanel(impactBySector.filter(row => row.Sector !== 'Unknown'));
     expect(document.body.textContent).not.toMatch(/\$0\.0M/);
     expect(screen.getAllByText('$417').length).toBeGreaterThan(0);
     expect(screen.getAllByText('$322').length).toBeGreaterThan(0);
+  });
+
+  it('draws no damage-by-sector chart when nearly all damage has no recognised sector', () => {
+    // 34,301 of 35,040 is Unknown (98%): a review found such a split shown as if it meant something
+    renderPanel();
+    expect(screen.queryAllByText('$417')).toHaveLength(0);
+    expect(screen.getByTestId('sector-classification-note')).toHaveTextContent(
+      'no sector chart is drawn'
+    );
   });
 });
