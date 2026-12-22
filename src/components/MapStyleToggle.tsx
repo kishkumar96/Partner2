@@ -11,7 +11,7 @@ export function MapStyleToggle({ onStyleChange, currentStyle }: MapStyleTogglePr
   return (
     <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[15] max-w-[calc(100vw-2rem)] pointer-events-auto">
       <div className="glass-panel rounded-xl px-3 py-2">
-        <div className="text-[10px] text-slate-400 uppercase tracking-wider mb-1.5 text-center font-medium">
+        <div className="text-xs text-slate-400 uppercase tracking-wider mb-1.5 text-center font-medium">
           Primary Focus • Wind always visible
         </div>
         <div className="flex gap-1.5 flex-wrap justify-center">

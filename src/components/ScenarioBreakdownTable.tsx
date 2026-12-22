@@ -24,6 +24,8 @@ interface ScenarioBreakdownTableProps {
    * are of this total when it is known; the table says how much of it the rows account for (TD-021D).
    */
   scenarioTotalLoss?: unknown;
+  /** Where the hazard is modelled, when that is less than the whole country */
+  modelledArea?: string;
   onExport: (rows: Record<string, unknown>[], filename: string, headers: string[]) => void;
 }
 
@@ -37,6 +39,7 @@ export default function ScenarioBreakdownTable({
   rows,
   scenario,
   scenarioTotalLoss,
+  modelledArea,
   onExport,
 }: ScenarioBreakdownTableProps) {
   const isSector = dimension === 'sector';
@@ -83,8 +86,9 @@ export default function ScenarioBreakdownTable({
     <div className="space-y-4">
       <div className="flex items-center justify-between px-4 py-2">
         <div className="text-sm text-slate-400">
-          National loss by {label.toLowerCase()} for the selected hazard scenario.
-          <div className="text-[10px] text-slate-400 mt-1">
+          {modelledArea ? `Loss on ${modelledArea}` : 'National loss'} by {label.toLowerCase()} for
+          the selected hazard scenario.
+          <div className="text-xs text-slate-400 mt-1">
             {describeHazardScenario(scenario).join(' · ')}
           </div>
         </div>

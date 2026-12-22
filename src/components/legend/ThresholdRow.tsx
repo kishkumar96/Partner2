@@ -96,7 +96,7 @@ const ThresholdRow = memo(function ThresholdRow({
             min="0"
             step="any"
             placeholder={isInfinite ? '∞' : 'Value'}
-            className="w-full px-2 py-1 text-[11px] border border-slate-600/60 rounded bg-slate-950/50 text-white 
+            className="w-full px-2 py-1 text-xs border border-slate-600/60 rounded bg-slate-950/50 text-white 
                      focus:border-purple-400/60 focus:outline-none focus:ring-1 focus:ring-purple-400/30
                      disabled:opacity-50 disabled:cursor-not-allowed
                      transition-colors"
@@ -122,7 +122,7 @@ const ThresholdRow = memo(function ThresholdRow({
           onChange={handleLabelChange}
           disabled={readonly}
           placeholder="Range label"
-          className="w-full px-2 py-1 text-[11px] border border-slate-600/60 rounded bg-slate-950/50 text-white 
+          className="w-full px-2 py-1 text-xs border border-slate-600/60 rounded bg-slate-950/50 text-white 
                    focus:border-purple-400/60 focus:outline-none focus:ring-1 focus:ring-purple-400/30
                    disabled:opacity-60 disabled:cursor-not-allowed
                    transition-colors placeholder:text-slate-600"
@@ -138,7 +138,7 @@ const ThresholdRow = memo(function ThresholdRow({
           onChange={handleDescriptionChange}
           disabled={readonly || !onDescriptionChange}
           placeholder="Descriptive label (optional)"
-          className="w-full px-2 py-1 text-[11px] border border-slate-600/60 rounded bg-slate-950/30 text-slate-200 
+          className="w-full px-2 py-1 text-xs border border-slate-600/60 rounded bg-slate-950/30 text-slate-200 
                    focus:border-purple-400/60 focus:outline-none focus:ring-1 focus:ring-purple-400/30
                    disabled:opacity-60 disabled:cursor-not-allowed
                    transition-colors placeholder:text-slate-600"

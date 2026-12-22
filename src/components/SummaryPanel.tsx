@@ -85,7 +85,11 @@ import { getFilteredData } from '../stores/filteredDataStore';
 import { addKnownPopulation } from '@/utils/filterUtils';
 import { COUNTRY_CONFIGS } from '@/data/countryConfigs';
 import { HAZARD_LOSS_SCOPE_LABEL, type HazardLossScope } from '@/utils/hazardLossScope';
-import { describeHazardScenario, type HazardScenarioSelection } from '@/data/realThreddsLayers';
+import {
+  describeHazardScenario,
+  HAZARD_MODELLED_AREA,
+  type HazardScenarioSelection,
+} from '@/data/realThreddsLayers';
 import {
   areaMatchesSelection,
   normalizeEventAreaRows,
@@ -94,7 +98,7 @@ import {
 import AdvancedCharts from './AdvancedCharts';
 import HeroMetric from './HeroMetric';
 import AssessmentHeadline from './AssessmentHeadline';
-import SectorClassificationNote from './SectorClassificationNote';
+import SectorClassificationNote, { sectorSplitTooThin } from './SectorClassificationNote';
 import UnmappedRecordsNote from './UnmappedRecordsNote';
 import SectorMapCoverageNote from './SectorMapCoverageNote';
 import TopInsightsCards, { createDistrictInsights } from './TopInsightsCards';
@@ -427,6 +431,17 @@ export default function SummaryPanel({
   // national-only (no per-region breakdown), so it's ignored once a
   // specific region is selected, where the regional csvTotals is more
   // relevant than one fixed national number.
+  // The damage-by-sector chart is not drawn when nearly all damage has no recognised sector
+  const sectorLossRows = useMemo(
+    () =>
+      (filteredImpactBySector ?? []).map((row: any) => ({
+        sector: row.Sector,
+        loss: row.Total_Loss,
+      })),
+    [filteredImpactBySector]
+  );
+  const sectorSplitHidden = sectorSplitTooThin(sectorLossRows);
+
   const scenarioTotals = useMemo(() => {
     // Scenario losses are national. With an area selected this returned nothing, and the panel
     // said no figures were modelled next to the scenario's loss chart and sector table.
@@ -724,6 +739,7 @@ export default function SummaryPanel({
   // event analysis -- so nothing here can disagree with the map.
   if (viewMode === 'planning') {
     const countryName = selectedCountry ? COUNTRIES[selectedCountry].name : 'this country';
+    const modelledArea = selectedCountry ? HAZARD_MODELLED_AREA[selectedCountry] : undefined;
     return (
       <div
         className="w-full max-w-full h-full min-h-0 glass-panel border-l border-white/10 flex flex-col flex-shrink-0 overflow-hidden z-50 md:w-80 md:max-w-[min(320px,calc(100vw-40px))]"
@@ -743,14 +759,19 @@ export default function SummaryPanel({
               <HeroMetric
                 label={t('summary.damage')}
                 value={formatSummaryCurrency(scenarioTotals.totalLoss, displayCurrency)}
-                subtitle="National loss for this scenario"
+                subtitle={
+                  modelledArea
+                    ? `Loss on ${modelledArea}, the only island modelled`
+                    : 'National loss for this scenario'
+                }
                 icon={DollarSign}
                 color="red"
               />
               {selectedRegion && (
                 <p role="note" className="text-xs leading-snug text-amber-200/90">
-                  These are national figures: scenario losses are not split by area, so they do not
-                  change with the area you selected.
+                  {modelledArea
+                    ? `These figures are for ${modelledArea} as a whole: scenario losses are not split by area, so they do not change with the area you selected.`
+                    : 'These are national figures: scenario losses are not split by area, so they do not change with the area you selected.'}
                 </p>
               )}
               <HeroMetric
@@ -760,6 +781,16 @@ export default function SummaryPanel({
                 icon={Users}
                 color="orange"
               />
+              {modelledArea && (
+                <p
+                  role="note"
+                  className="text-xs leading-snug text-slate-300"
+                  data-testid="scenario-modelled-area"
+                >
+                  Flood depths are modelled for {modelledArea} only, so the map opens there and the
+                  other islands have no scenario figures.
+                </p>
+              )}
               <p className="text-xs text-slate-400 leading-snug">
                 Loss by sector and asset type for this scenario is in the Data tabs.
               </p>
@@ -777,7 +808,7 @@ export default function SummaryPanel({
                 {countryName.endsWith('s') ? `${countryName}’` : `${countryName}’s`} planning
                 scenarios, so there are no loss or exposure figures for it.
                 {eventName
-                  ? ` Switch to Post-disaster Assessment to see the modelled impact of ${eventName}.`
+                  ? ` Switch to Post-disaster (modelled) to see the modelled impact of ${eventName}.`
                   : ''}
               </p>
             </div>
@@ -917,7 +948,7 @@ export default function SummaryPanel({
                 </span>
               </div>
               {hasActiveFilters && (
-                <span className="text-[10px] text-blue-300 font-medium">
+                <span className="text-xs text-blue-300 font-medium">
                   {csvTotals
                     ? `${csvTotals.districtCount} of ${regionalSummary?.length || 0} ${areaLabelPlural.toLowerCase()}`
                     : `${filteredEvents.length} of ${events.length} ${areaLabelPlural.toLowerCase()}`}
@@ -1009,7 +1040,7 @@ export default function SummaryPanel({
                 className="flex items-start gap-2 px-3 py-2 bg-cyan-500/10 border border-cyan-500/30 rounded-lg"
               >
                 <Info className="w-3.5 h-3.5 text-cyan-300 flex-shrink-0 mt-0.5" />
-                <p className="text-[11px] leading-snug text-cyan-100">
+                <p className="text-xs leading-snug text-cyan-100">
                   {hazardLossScopeComplete
                     ? `Figures show ${HAZARD_LOSS_SCOPE_LABEL[hazardLossScope]} only. Clear the Hazards filter to see all hazards.`
                     : `Some of this data isn't split by hazard, so parts of it still cover all hazards.`}
@@ -1022,7 +1053,7 @@ export default function SummaryPanel({
             {hazardScenarioMapActive && !scenarioRiskSummary && (
               <div className="flex items-start gap-2 px-3 py-2 bg-amber-500/10 border border-amber-500/30 rounded-lg">
                 <Hourglass className="w-3.5 h-3.5 text-amber-300 flex-shrink-0 mt-0.5" />
-                <p className="text-[11px] leading-snug text-amber-200">
+                <p className="text-xs leading-snug text-amber-200">
                   The map&apos;s hazard scenario selector (sea level rise / return period) changes
                   which flood layer is shown, but the figures above don&apos;t follow it yet for
                   this country -that needs loss modeling that hasn&apos;t been done here.
@@ -1041,10 +1072,8 @@ export default function SummaryPanel({
                   Sector Distribution
                 </h3>
                 <SectorClassificationNote
-                  rows={(filteredImpactBySector ?? []).map((s: any) => ({
-                    sector: s.Sector,
-                    loss: s.Total_Loss,
-                  }))}
+                  rows={sectorLossRows}
+                  chartHidden={!!damageDoughnutData && sectorSplitHidden}
                 />
                 <div className="space-y-3">
                   {/* Exposure by Sector */}
@@ -1116,7 +1145,7 @@ export default function SummaryPanel({
                                     <span className="text-slate-300 font-semibold">
                                       {formatCurrency(value * 1e6, displayCurrency)}
                                     </span>
-                                    <span className="text-slate-400 text-[10px]">•</span>
+                                    <span className="text-slate-400 text-xs">•</span>
                                     <span className="text-cyan-400 font-bold">{percentage}%</span>
                                   </div>
                                 </div>
@@ -1139,7 +1168,7 @@ export default function SummaryPanel({
                   )}
 
                   {/* Economic Damage by Sector */}
-                  {damageDoughnutData && (
+                  {damageDoughnutData && !sectorSplitHidden && (
                     <div className="bg-slate-800/40 rounded-lg p-4 border border-slate-700/50">
                       <h4 className="text-xs font-medium text-slate-300">
                         Economic Damage by Sector
@@ -1209,7 +1238,7 @@ export default function SummaryPanel({
                                     <span className="text-slate-300 font-semibold">
                                       {formatCurrency(value * 1e6, displayCurrency)}
                                     </span>
-                                    <span className="text-slate-400 text-[10px]">•</span>
+                                    <span className="text-slate-400 text-xs">•</span>
                                     <span className="text-cyan-400 font-bold">{percentage}%</span>
                                   </div>
                                 </div>
@@ -1265,7 +1294,7 @@ export default function SummaryPanel({
                         {t('summary.keyInsights')}
                       </h3>
                       {hasActiveFilters && (
-                        <span className="ml-auto px-2 py-0.5 bg-blue-500/20 text-blue-300 text-[10px] font-bold rounded-full">
+                        <span className="ml-auto px-2 py-0.5 bg-blue-500/20 text-blue-300 text-xs font-bold rounded-full">
                           FILTERED
                         </span>
                       )}
@@ -1381,7 +1410,7 @@ export default function SummaryPanel({
                         {t('summary.highlights')}
                       </h4>
                       {hasActiveFilters && (
-                        <span className="px-2 py-0.5 bg-blue-500/20 text-blue-300 text-[10px] font-bold rounded-full">
+                        <span className="px-2 py-0.5 bg-blue-500/20 text-blue-300 text-xs font-bold rounded-full">
                           FILTERED
                         </span>
                       )}
@@ -1600,14 +1629,14 @@ export default function SummaryPanel({
                             {areaLabelPlural} with Estimated Damage
                           </h4>
                           {hasActiveFilters && (
-                            <span className="px-2 py-0.5 bg-blue-500/20 text-blue-300 text-[10px] font-bold rounded-full">
+                            <span className="px-2 py-0.5 bg-blue-500/20 text-blue-300 text-xs font-bold rounded-full">
                               FILTERED
                             </span>
                           )}
                         </div>
 
                         {/* Table Header */}
-                        <div className="flex items-center justify-between text-[11px] font-semibold text-slate-400 uppercase tracking-wider pb-2 border-b border-slate-700">
+                        <div className="flex items-center justify-between text-xs font-semibold text-slate-400 uppercase tracking-wider pb-2 border-b border-slate-700">
                           <span>#</span>
                           <span className="ml-2">{areaLabelSingular}</span>
                           <span className="ml-auto">Damage</span>
@@ -1644,7 +1673,8 @@ export default function SummaryPanel({
                                 </div>
                                 <div className="mt-1 flex items-center justify-between text-xs">
                                   <span className="text-blue-400">
-                                    Pop. {formatNumber(district.totalAffectedPopulation)}
+                                    {/* People affected, not the area's population (a review read "Pop. 0" that way) */}
+                                    {formatNumber(district.totalAffectedPopulation)} people affected
                                   </span>
                                   <span
                                     className={`font-bold ${
@@ -1740,7 +1770,7 @@ export default function SummaryPanel({
               </span>
             </div>
             {hasActiveFilters && (
-              <span className="text-[10px] text-blue-300 font-medium">
+              <span className="text-xs text-blue-300 font-medium">
                 {filteredEvents.length} of {events.length} {areaLabelPlural.toLowerCase()}
               </span>
             )}
@@ -1990,7 +2020,7 @@ export default function SummaryPanel({
               </span>
             </div>
             {hasActiveFilters && (
-              <span className="text-[10px] text-blue-300 font-medium">
+              <span className="text-xs text-blue-300 font-medium">
                 {filteredEvents.length} of {events.length} {areaLabelPlural.toLowerCase()}
               </span>
             )}
@@ -1998,7 +2028,7 @@ export default function SummaryPanel({
           {(filters.selectedHazards.length > 0 ||
             filters.dateRange.start ||
             filters.dateRange.end) && (
-            <div className="text-[10px] text-slate-400">
+            <div className="text-xs text-slate-400">
               Pre-aggregated CSV damage metrics may remain broader than the active hazard/date
               filters when the source data has no matching event-level breakdown.
             </div>
@@ -2192,7 +2222,7 @@ export default function SummaryPanel({
                     </div>
                   </div>
                   {totalBuildings === null && (
-                    <p className="text-[11px] text-slate-400 mb-3">
+                    <p className="text-xs text-slate-400 mb-3">
                       Shares of the building stock need the total inventory, which this data does
                       not include.
                     </p>
@@ -2240,7 +2270,7 @@ export default function SummaryPanel({
                     Asset Value Analysis
                   </h4>
                   {totalValue === null && (
-                    <p className="text-[11px] text-slate-400 mb-3">
+                    <p className="text-xs text-slate-400 mb-3">
                       The total value of all assets is not in this data, so shares of it cannot be
                       worked out.
                     </p>
@@ -2316,7 +2346,7 @@ export default function SummaryPanel({
               </span>
             </div>
             {hasActiveFilters && (
-              <span className="text-[10px] text-blue-300 font-medium">
+              <span className="text-xs text-blue-300 font-medium">
                 {filteredEvents.length} of {events.length} {areaLabelPlural.toLowerCase()}
               </span>
             )}

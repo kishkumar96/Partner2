@@ -29,6 +29,7 @@ const band = (name: (typeof WIND_DANGER_ORDER)[number]) => WIND_DANGER_ORDER.ind
 const metrics = (over: Partial<PriorityMetrics> = {}): PriorityMetrics => ({
   windBand: 0,
   people: 0,
+  peopleShare: 0,
   peopleInFloodplains: 0,
   peopleInTrackUncertainty: 0,
   healthFacilities: 0,
@@ -77,9 +78,20 @@ describe('the default rules, at their exact thresholds', () => {
     ['gale, 1 person: Amber', { windBand: G, people: 1 }, 'amber'],
     ['gale, 0 people: Green', { windBand: G, people: 0 }, 'green'],
     [
-      'possible gale, 10,000 people: Green (below gale force)',
+      // "Possible" means less certain to arrive, not weaker: a possible gale counts for Amber (critique, Dec 2026)
+      'possible gale, 10,000 people: Amber (less certain, not weaker)',
       { windBand: band('Possible Gale Winds'), people: 10000 },
-      'green',
+      'amber',
+    ],
+    [
+      'hurricane, 400 people who are half the island: Red (a quarter or more of its people)',
+      { windBand: band('Hurricane Winds'), people: 400, peopleShare: 50 },
+      'red',
+    ],
+    [
+      'hurricane, 400 people who are a tenth of the area: Amber',
+      { windBand: band('Hurricane Winds'), people: 400, peopleShare: 10 },
+      'amber',
     ],
     ['track uncertainty alone: 499 people is Green', { peopleInTrackUncertainty: 499 }, 'green'],
     ['track uncertainty alone: 500 people is Amber', { peopleInTrackUncertainty: 500 }, 'amber'],
@@ -90,11 +102,12 @@ describe('the default rules, at their exact thresholds', () => {
   });
 
   it('classifies every wind band with 2,000 people exposed (worked out from the rule text)', () => {
-    // Bands below Gale are Green; Gale up to Possible Hurricane are Amber; Hurricane and the core ring are Red.
+    // Bands below Possible Gale are Green; Possible Gale up to Possible Hurricane are Amber; Hurricane and the
+    // core ring are Red.
     const expected: Record<(typeof WIND_DANGER_ORDER)[number], string> = {
       'Not exposed': 'green',
       'Track Uncertainty': 'green',
-      'Possible Gale Winds': 'green',
+      'Possible Gale Winds': 'amber',
       'Gale Winds': 'amber',
       'Possible Storm Winds': 'amber',
       'Storm Winds': 'amber',
@@ -259,6 +272,7 @@ describe('area metrics from an exposure row', () => {
     expect(areaMetrics(area({}))).toEqual({
       windBand: band('Gale Winds'),
       people: 7,
+      peopleShare: null, // no total population in this row
       peopleInFloodplains: 5,
       peopleInTrackUncertainty: 6,
       healthFacilities: 2,

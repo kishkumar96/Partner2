@@ -5,6 +5,7 @@ import { CountryCode } from '@/types/thredds';
 import { getStaticLayerCatalog, listCountryCodes } from '@/config/registry';
 import { getConfiguredBasePath, prependBasePath } from '@/utils/basePath';
 import type { HazardScenarioRef } from '@/utils/hazardZarr';
+import { hazardEventDisplay } from './hazardEventNames';
 
 // Get basePath from env — empty in dev, '/partner2' in production
 const BASE_PATH =
@@ -589,6 +590,13 @@ export const HAZARD_SCENARIO_PRODUCT_LABELS: Record<string, string> = {
   rapid_impact_assessment: 'Rapid Impact Assessment Cyclones',
 };
 
+/**
+ * Where a country's hazard scenarios are modelled, when that is less than the whole country. The
+ * Cook Islands flood grids cover Rarotonga only (one 5 m UTM 4S grid), so its scenario losses,
+ * though labelled national in the loss tables, come from flooding on Rarotonga alone.
+ */
+export const HAZARD_MODELLED_AREA: Partial<Record<string, string>> = { CK: 'Rarotonga' };
+
 /** A scenario as short labels: product, SLR, then return period or event. */
 export function describeHazardScenario(scenario: HazardScenarioSelection): string[] {
   const parts = [
@@ -598,7 +606,7 @@ export function describeHazardScenario(scenario: HazardScenarioSelection): strin
   if (scenario.returnPeriodYears !== null) {
     parts.push(`${scenario.returnPeriodYears}-yr return period`);
   } else if (scenario.eventLabel) {
-    parts.push(`event: ${scenario.eventLabel}`);
+    parts.push(`event: ${hazardEventDisplay(scenario.product, scenario.eventLabel)}`);
   }
   return parts;
 }

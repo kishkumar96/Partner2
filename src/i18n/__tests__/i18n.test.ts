@@ -13,8 +13,8 @@ describe('translations', () => {
   });
 
   it('translates, and falls back to English for a key a language lacks', () => {
-    expect(translate('fr', 'mode.assessment')).toBe('Évaluation post-catastrophe');
-    expect(translate('xx', 'mode.assessment')).toBe('Post-disaster Assessment');
+    expect(translate('fr', 'mode.assessment')).toBe('Post-catastrophe (modélisé)');
+    expect(translate('xx', 'mode.assessment')).toBe('Post-disaster (modelled)');
     const partial = { ...LANGUAGES.fr, messages: { 'mode.forecast': 'Prévision' } };
     LANGUAGES.zz = partial;
     try {

@@ -759,32 +759,32 @@ export function ForecastLegend({
     <div
       role="region"
       aria-label="Forecast legend"
-      className="absolute bottom-10 left-2 z-[5] w-[19rem] max-w-[calc(100%-1rem)] max-h-[min(55%,24rem)] overflow-y-auto rounded-lg border border-slate-700/70 bg-slate-900/90 text-[10px] text-slate-200 shadow-lg backdrop-blur"
+      className="absolute bottom-10 left-2 z-[5] w-[19rem] max-w-[calc(100%-1rem)] max-h-[min(55%,24rem)] overflow-y-auto rounded-lg border border-slate-700/70 bg-slate-900/90 text-xs text-slate-200 shadow-lg backdrop-blur"
     >
       <button
         type="button"
         onClick={() => setOpen(value => !value)}
         aria-expanded={open}
-        className="flex w-full items-center justify-between px-2.5 py-1.5 text-[11px] font-semibold"
+        className="flex w-full items-center justify-between px-2.5 py-1.5 text-xs font-semibold"
       >
         Forecast legend
         {open ? <ChevronDown className="h-3 w-3" /> : <ChevronUp className="h-3 w-3" />}
       </button>
       {status && (
         <p
-          className="px-2.5 pb-1 text-[10px] font-semibold leading-snug text-amber-100"
+          className="px-2.5 pb-1 text-xs font-semibold leading-snug text-amber-100"
           data-testid="map-advisory-status"
         >
           {status}
         </p>
       )}
       {period && (
-        <p className="px-2.5 pb-1.5 text-[10px] leading-snug text-slate-300">
+        <p className="px-2.5 pb-1.5 text-xs leading-snug text-slate-300">
           Peak forecast winds over {period}
         </p>
       )}
       {facilitiesNeedZoom && (
-        <p className="px-2.5 pb-1.5 text-[10px] font-semibold leading-snug text-sky-200">
+        <p className="px-2.5 pb-1.5 text-xs font-semibold leading-snug text-sky-200">
           Zoom in to see facilities
         </p>
       )}

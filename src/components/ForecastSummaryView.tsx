@@ -39,7 +39,8 @@ function windsShort(area: InsightArea): string {
 }
 
 /** A count for the facilities line: a dash when unavailable, never 0 */
-const count = (n: number | null) => (n === null ? '—' : String(n));
+const facilityPart = (n: number | null, label: string) =>
+  n === null ? `${label}: no data` : `${n} ${label}`;
 
 /** "14K" for 14,000, "2.6K" for 2,600; the panel is too narrow for five-digit tiles */
 function compact(n: number): string {
@@ -114,6 +115,11 @@ export default function ForecastSummaryView({
   const people = tileValue(insight.people.text);
   const buildings = tileValue(insight.buildings.text);
   const { health, schools, evacuationCentres, total } = insight.facilities;
+  // With one type unknown the total is unknown, but the known types still give a floor ("1+")
+  const knownParts = [health, schools, evacuationCentres].filter((n): n is number => n !== null);
+  const knownSum = knownParts.reduce((a, b) => a + b, 0);
+  // "0+" would say nothing a dash does not
+  const knownFacilitiesFloor = knownSum > 0 ? `${knownSum}+` : '—';
 
   return (
     <div className="space-y-5" data-testid="forecast-summary-view">
@@ -227,14 +233,19 @@ export default function ForecastSummaryView({
             <Stat icon={Home} value={buildings.value} label="buildings" title={buildings.full} />
             <Stat
               icon={Building2}
-              value={total === null ? '—' : String(total)}
+              value={total === null ? knownFacilitiesFloor : String(total)}
               label="key facilities"
+              title={
+                total === null && knownFacilitiesFloor !== '—'
+                  ? 'At least this many: one type of facility has no data'
+                  : undefined
+              }
             />
           </div>
           {(total === null || total > 0) && (
             <p className="mt-2 text-xs text-slate-400">
-              {count(health)} health · {count(schools)} schools · {count(evacuationCentres)}{' '}
-              evacuation centres
+              {facilityPart(health, 'health')} · {facilityPart(schools, 'schools')} ·{' '}
+              {facilityPart(evacuationCentres, 'evacuation centres')}
             </p>
           )}
           {(insight.dataGaps.length > 0 || insight.unavailableAreas.length > 0) && (

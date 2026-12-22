@@ -48,6 +48,7 @@ import { CollapsibleLegendPanel } from '@/components/legend';
 import { BASEMAP_STYLES } from '@/utils/basemaps';
 import { EEZ_SOURCE_NOTE, type EezStatus, type MapViewCommand } from '@/utils/pacificEez';
 import LossCurveSelector from '@/components/LossCurveSelector';
+import { hazardEventDisplay, hazardEventMatches } from '@/data/hazardEventNames';
 import type { HazardScenarioCurve } from '@/utils/realDataLoader';
 
 const BASEMAP_OPTIONS = [
@@ -88,7 +89,7 @@ function SectionHeader({ controls, icon, title, summary, expanded, onToggle }: S
           {title}
         </span>
         {!expanded && summary && (
-          <span className="text-[10px] text-slate-400 ml-auto mr-2">{summary}</span>
+          <span className="text-xs text-slate-400 ml-auto mr-2">{summary}</span>
         )}
         <ChevronDown
           aria-hidden="true"
@@ -187,6 +188,9 @@ interface MapPanelProps {
 // see HAZARD_SCENARIO_PRODUCT_CATEGORY's doc comment for why this can't be
 // derived from the return-period/event selector alone. Module-scope (not a
 // component-body closure) so it has a stable reference for hook deps.
+/** Event lists longer than this get a search box. */
+const EVENT_SEARCH_FROM = 20;
+
 const productCategory = (product: string): HazardScenarioCategory =>
   HAZARD_SCENARIO_PRODUCT_CATEGORY[product] ?? 'planning';
 
@@ -375,6 +379,30 @@ const MapPanel = memo(function MapPanel({
 
   const selectedSelectorKey = `${hazardScenarioSelection?.returnPeriodYears ?? ''}|${hazardScenarioSelection?.eventLabel ?? ''}`;
 
+  // Swell-driven events number in the hundreds, so a long event list gets a search box. The
+  // selected event stays in the list even when the search hides it, so the select keeps its value.
+  // Kept per product, so a search for a cyclone name doesn't empty the swell list.
+  const [eventSearch, setEventSearch] = useState({ product: '', text: '' });
+  const eventQuery = eventSearch.product === selectedProduct ? eventSearch.text : '';
+  const setEventQuery = (text: string) => setEventSearch({ product: selectedProduct ?? '', text });
+  const eventSearchShown =
+    hazardScenarioSelectorOptions.length > EVENT_SEARCH_FROM &&
+    hazardScenarioSelectorOptions[0]?.returnPeriodYears === null;
+  const visibleSelectorOptions = useMemo(() => {
+    if (!eventSearchShown || !eventQuery.trim()) return hazardScenarioSelectorOptions;
+    return hazardScenarioSelectorOptions.filter(
+      opt =>
+        `${opt.returnPeriodYears ?? ''}|${opt.eventLabel ?? ''}` === selectedSelectorKey ||
+        hazardEventMatches(selectedProduct, opt.eventLabel ?? '', eventQuery)
+    );
+  }, [
+    eventSearchShown,
+    eventQuery,
+    hazardScenarioSelectorOptions,
+    selectedSelectorKey,
+    selectedProduct,
+  ]);
+
   const emitHazardScenario = (
     product: string,
     slrScenarioM: number,
@@ -462,7 +490,7 @@ const MapPanel = memo(function MapPanel({
               {showAdvancedControls ? '← Basic' : 'Advanced →'}
             </button>
           </div>
-          <p className="mt-1 text-[10px] text-slate-400">
+          <p className="mt-1 text-xs text-slate-400">
             {showAdvancedControls
               ? 'Fine-tune map presentation'
               : 'Changes how the map looks, not the figures'}
@@ -478,7 +506,7 @@ const MapPanel = memo(function MapPanel({
                 aria-live="polite"
                 className="rounded-lg border border-blue-500/25 bg-blue-950/30 px-3 py-2"
               >
-                <div className="flex items-center gap-2 text-[11px] text-blue-200">
+                <div className="flex items-center gap-2 text-xs text-blue-200">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   <span>Loading map data...</span>
                 </div>
@@ -490,7 +518,7 @@ const MapPanel = memo(function MapPanel({
                 aria-live="polite"
                 className="rounded-lg border border-cyan-500/25 bg-cyan-950/20 px-3 py-2"
               >
-                <div className="flex items-center gap-2 text-[11px] text-cyan-200">
+                <div className="flex items-center gap-2 text-xs text-cyan-200">
                   <Layers className="h-3.5 w-3.5" />
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   <span>Loading hazard layers...</span>
@@ -502,7 +530,7 @@ const MapPanel = memo(function MapPanel({
 
         {hazardZoomBlocked && (
           <div className="mx-3 mt-3 rounded-lg border border-amber-500/25 bg-amber-950/20 px-3 py-2">
-            <p className="text-[11px] text-amber-200">
+            <p className="text-xs text-amber-200">
               Hazard layers appear only after zooming further in.
             </p>
           </div>
@@ -586,17 +614,14 @@ const MapPanel = memo(function MapPanel({
                   />
                   <span>Pacific EEZ boundaries</span>
                 </label>
-                <p className="ml-5 text-[10px] text-slate-400">{EEZ_SOURCE_NOTE}</p>
+                <p className="ml-5 text-xs text-slate-400">{EEZ_SOURCE_NOTE}</p>
                 {eez.visible && eez.status === 'loading' && (
-                  <p role="status" className="ml-5 text-[10px] text-slate-400">
+                  <p role="status" className="ml-5 text-xs text-slate-400">
                     Loading outlines…
                   </p>
                 )}
                 {eez.visible && eez.status === 'failed' && (
-                  <div
-                    role="alert"
-                    className="ml-5 flex items-center gap-2 text-[10px] text-amber-200"
-                  >
+                  <div role="alert" className="ml-5 flex items-center gap-2 text-xs text-amber-200">
                     <span>The outlines didn’t load. The rest of the map is unaffected.</span>
                     <button
                       type="button"
@@ -623,7 +648,7 @@ const MapPanel = memo(function MapPanel({
                       type="button"
                       disabled={!enabled}
                       onClick={() => eez.onView(kind)}
-                      className="rounded-md border border-slate-600 px-2 py-1 text-[10px] font-semibold text-slate-200 hover:bg-slate-700/50 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="rounded-md border border-slate-600 px-2 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700/50 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       {text}
                     </button>
@@ -728,7 +753,7 @@ const MapPanel = memo(function MapPanel({
                 id="map-panel-section-hazardScenario"
                 className="px-4 pb-3 pt-2 border-t border-slate-700/40 bg-slate-900/35 space-y-2.5"
               >
-                <p className="text-[10px] text-slate-400">
+                <p className="text-xs text-slate-400">
                   Choosing a scenario changes the loss estimate.
                 </p>
                 <label className="flex items-center justify-between cursor-pointer group">
@@ -736,7 +761,7 @@ const MapPanel = memo(function MapPanel({
                     Show on map
                   </span>
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-semibold text-slate-400">
+                    <span className="text-xs font-semibold text-slate-400">
                       {showInundationLayer ? 'On' : 'Off'}
                     </span>
                     <input
@@ -858,7 +883,7 @@ const MapPanel = memo(function MapPanel({
                     </select>
                   </label>
 
-                  <label className="block">
+                  <div className="block">
                     <span
                       id="hazard-scenario-period-label"
                       className="block text-xs text-slate-400 mb-1"
@@ -867,6 +892,17 @@ const MapPanel = memo(function MapPanel({
                         ? 'Return period'
                         : 'Event'}
                     </span>
+                    {eventSearchShown && (
+                      <input
+                        type="search"
+                        value={eventQuery}
+                        onChange={e => setEventQuery(e.target.value)}
+                        placeholder={`Search ${hazardScenarioSelectorOptions.length} events: year, month or name`}
+                        aria-label="Search events"
+                        data-testid="hazard-event-search"
+                        className="mb-1 w-full text-xs bg-slate-900 border border-slate-600/50 rounded-lg px-2 py-1.5 text-slate-200 placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400"
+                      />
+                    )}
                     <select
                       aria-labelledby="hazard-scenario-period-label"
                       value={selectedSelectorKey}
@@ -881,12 +917,12 @@ const MapPanel = memo(function MapPanel({
                       }}
                       className="w-full text-xs bg-slate-800 border border-slate-600/50 rounded-lg px-2 py-1.5 text-slate-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400"
                     >
-                      {hazardScenarioSelectorOptions.map(opt => {
+                      {visibleSelectorOptions.map(opt => {
                         const key = `${opt.returnPeriodYears ?? ''}|${opt.eventLabel ?? ''}`;
                         const label =
                           opt.returnPeriodYears !== null
                             ? `1-in-${opt.returnPeriodYears} yr`
-                            : `Event ${opt.eventLabel}`;
+                            : hazardEventDisplay(selectedProduct, opt.eventLabel ?? '');
                         return (
                           <option key={key} value={key}>
                             {label}
@@ -894,7 +930,7 @@ const MapPanel = memo(function MapPanel({
                         );
                       })}
                     </select>
-                  </label>
+                  </div>
                 </div>
               </div>
             )}
@@ -909,7 +945,7 @@ const MapPanel = memo(function MapPanel({
             onBuildingsLayerToggle ||
             onRoadsLayerToggle) && (
             <div className="mx-3 mt-2 space-y-1.5">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 px-1 mb-1">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400 px-1 mb-1">
                 Overlays
               </p>
 
@@ -997,7 +1033,7 @@ const MapPanel = memo(function MapPanel({
                           {label}
                         </span>
                         <span
-                          className={`text-[10px] font-semibold mr-2 ${
+                          className={`text-xs font-semibold mr-2 ${
                             unavailableMessage
                               ? 'text-slate-500'
                               : checked
@@ -1020,7 +1056,7 @@ const MapPanel = memo(function MapPanel({
                         >
                           <div className="space-y-2.5">
                             {unavailableMessage ? (
-                              <p className="text-[11px] text-amber-300/90 leading-snug">
+                              <p className="text-xs text-amber-300/90 leading-snug">
                                 {unavailableMessage}. This hazard is not part of the modelled
                                 catalog for this country -not a loading error.
                               </p>
@@ -1030,7 +1066,7 @@ const MapPanel = memo(function MapPanel({
                                   Show layer
                                 </span>
                                 <div className="flex items-center gap-2">
-                                  <span className="text-[10px] font-semibold text-slate-400">
+                                  <span className="text-xs font-semibold text-slate-400">
                                     {checked ? 'On' : 'Off'}
                                   </span>
                                   {id === 'cyclone' ? (
@@ -1052,7 +1088,7 @@ const MapPanel = memo(function MapPanel({
                                       ) : (
                                         <EyeOff className="h-3.5 w-3.5" />
                                       )}
-                                      <span className="text-[10px] font-semibold">
+                                      <span className="text-xs font-semibold">
                                         {checked ? 'Visible' : 'Hidden'}
                                       </span>
                                     </button>
@@ -1069,7 +1105,7 @@ const MapPanel = memo(function MapPanel({
                             )}
 
                             {id === 'cyclone' && (
-                              <p className="text-[10px] text-slate-400">
+                              <p className="text-xs text-slate-400">
                                 {cycloneIsForecast
                                   ? 'Plays the forecast track: positions and winds are forecast, not observed. '
                                   : ''}
@@ -1078,7 +1114,7 @@ const MapPanel = memo(function MapPanel({
                             )}
 
                             {id === 'flood' && hazardScenarioProducts.length > 0 && (
-                              <p className="text-[10px] text-slate-400">
+                              <p className="text-xs text-slate-400">
                                 Dataset, sea-level-rise, and return-period/event controls are in the
                                 Hazard Scenario section above.
                               </p>
@@ -1097,7 +1133,7 @@ const MapPanel = memo(function MapPanel({
             <div className="mx-3 mt-4">
               <div className="flex items-center gap-2 mb-2">
                 <div className="h-px flex-1 bg-gradient-to-r from-purple-500/0 via-purple-500/20 to-purple-500/0"></div>
-                <h3 className="text-[11px] font-bold uppercase tracking-wider text-purple-300/70 px-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-purple-300/70 px-2">
                   Advanced
                 </h3>
                 <div className="h-px flex-1 bg-gradient-to-r from-purple-500/0 via-purple-500/20 to-purple-500/0"></div>
@@ -1108,10 +1144,10 @@ const MapPanel = memo(function MapPanel({
               <div className="mx-3 mt-2 rounded-xl border border-slate-700/50 bg-slate-900/45 overflow-hidden">
                 <div className="px-4 py-3" data-tour="opacity-control">
                   <div className="flex items-center justify-between mb-1">
-                    <span className="block text-[10px] text-slate-400 font-semibold uppercase tracking-wide">
+                    <span className="block text-xs text-slate-400 font-semibold uppercase tracking-wide">
                       Opacity
                     </span>
-                    <span className="text-[10px] font-mono text-slate-300">{layerOpacity}%</span>
+                    <span className="text-xs font-mono text-slate-300">{layerOpacity}%</span>
                   </div>
                   <input
                     type="range"
@@ -1134,13 +1170,13 @@ const MapPanel = memo(function MapPanel({
                       <CloudRain className="h-3.5 w-3.5 text-violet-400" />
                       <div>
                         <h3 className="text-xs font-semibold text-slate-300">Cyclone Timeline</h3>
-                        <p className="text-[10px] text-slate-400">
+                        <p className="text-xs text-slate-400">
                           Playback and forecast progression controls
                         </p>
                       </div>
                     </div>
                     <span
-                      className={`text-[10px] font-semibold ${
+                      className={`text-xs font-semibold ${
                         showCycloneLayer ? 'text-slate-300' : 'text-slate-400'
                       }`}
                     >
@@ -1153,7 +1189,7 @@ const MapPanel = memo(function MapPanel({
                   {storyMode ? (
                     <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
                       <BookOpen className="h-3 w-3" />
-                      <span className="text-[10px] font-bold">Story mode</span>
+                      <span className="text-xs font-bold">Story mode</span>
                     </div>
                   ) : (
                     <div
@@ -1161,7 +1197,7 @@ const MapPanel = memo(function MapPanel({
                       data-tour="story-mode-button"
                     >
                       <div
-                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-semibold ${
                           isCyclonePlaying
                             ? 'bg-blue-500/15 text-blue-300'
                             : 'bg-slate-700/30 text-slate-400'
@@ -1210,9 +1246,7 @@ const MapPanel = memo(function MapPanel({
                       <div className="flex flex-col items-center gap-1.5 text-center">
                         <CloudRain className="w-4 h-4 text-slate-400" />
                         <p className="text-xs font-medium text-slate-400">No cyclone data</p>
-                        <p className="text-[10px] text-slate-400">
-                          Select an event with track data.
-                        </p>
+                        <p className="text-xs text-slate-400">Select an event with track data.</p>
                       </div>
                     </div>
                   )}
@@ -1276,7 +1310,7 @@ const MapPanel = memo(function MapPanel({
 
                     {onExtrusionModeChange && (
                       <div>
-                        <span className="mb-1.5 block text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                        <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-400">
                           Extrusion Source
                         </span>
                         <div className="grid grid-cols-3 gap-2">
@@ -1293,7 +1327,7 @@ const MapPanel = memo(function MapPanel({
                               onClick={() =>
                                 onExtrusionModeChange(option.value as 'none' | 'loss' | 'wind')
                               }
-                              className={`rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-all ${
+                              className={`rounded-lg px-2 py-1.5 text-xs font-semibold transition-all ${
                                 extrusionMode === option.value
                                   ? 'border border-purple-500/35 bg-purple-500/12 text-purple-200'
                                   : 'border border-slate-700/60 text-slate-300 hover:bg-slate-800/40 hover:text-white'
@@ -1304,7 +1338,7 @@ const MapPanel = memo(function MapPanel({
                           ))}
                         </div>
                         {!is3DView && (
-                          <p className="mt-1.5 text-[10px] text-slate-400">
+                          <p className="mt-1.5 text-xs text-slate-400">
                             Enable 3D Buildings to choose an extrusion source.
                           </p>
                         )}
@@ -1314,10 +1348,10 @@ const MapPanel = memo(function MapPanel({
                     {onExtrusionExaggerationChange && (
                       <div>
                         <div className="mb-1 flex items-center justify-between">
-                          <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                          <span className="block text-xs font-semibold uppercase tracking-wide text-slate-400">
                             Vertical Exaggeration
                           </span>
-                          <span className="text-[10px] font-mono text-slate-300">
+                          <span className="text-xs font-mono text-slate-300">
                             {extrusionExaggeration.toFixed(2)}x
                           </span>
                         </div>
@@ -1333,7 +1367,7 @@ const MapPanel = memo(function MapPanel({
                           onChange={e => onExtrusionExaggerationChange(Number(e.target.value))}
                           className="w-full h-1.5 rounded-full appearance-none bg-slate-700 accent-purple-400 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                         />
-                        <p className="mt-1.5 text-[10px] text-slate-400">
+                        <p className="mt-1.5 text-xs text-slate-400">
                           Adjusts the height of 3D buildings and impact extrusions.
                         </p>
                       </div>

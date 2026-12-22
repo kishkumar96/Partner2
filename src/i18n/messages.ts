@@ -8,7 +8,7 @@
  */
 export const en = {
   'mode.forecast': 'Forecast',
-  'mode.assessment': 'Post-disaster Assessment',
+  'mode.assessment': 'Post-disaster (modelled)',
   'mode.scenarios': 'Scenarios',
   'mode.history': 'Historical Events',
   'header.filters': 'Filters',
@@ -41,7 +41,7 @@ export type Messages = Partial<Record<MessageKey, string>>;
 /** French: an official language of Vanuatu */
 export const fr: Messages = {
   'mode.forecast': 'Prévision',
-  'mode.assessment': 'Évaluation post-catastrophe',
+  'mode.assessment': 'Post-catastrophe (modélisé)',
   'mode.scenarios': 'Scénarios',
   'mode.history': 'Événements passés',
   'header.filters': 'Filtres',

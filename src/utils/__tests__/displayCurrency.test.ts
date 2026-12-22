@@ -60,9 +60,10 @@ describe('display currency (TC08)', () => {
     expect(activeCurrency().code).toBe('TOP');
   });
 
-  it('uses currency precision for small local amounts', () => {
+  it('shows small local amounts in whole units, as model estimates', () => {
     const nzd = localCurrencyOf('CK');
-    expect(formatCurrency(1.25 / nzd.perUsd, nzd)).toBe('NZ$1.25');
+    expect(formatCurrency(1.25 / nzd.perUsd, nzd)).toBe('NZ$1');
+    expect(formatCurrency(0.4 / nzd.perUsd, nzd)).toBe('<NZ$1');
     const vuv = localCurrencyOf('VU');
     expect(formatCurrency(1.25 / vuv.perUsd, vuv)).toBe('VT 1');
   });

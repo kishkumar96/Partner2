@@ -31,6 +31,8 @@ import {
   isKnown,
   windDangerColor,
   findExposureArea,
+  unavailableWords,
+  type MeasureReason,
   type ExposureBand,
   type ExposedFacility,
   type ExposureTotals,
@@ -533,12 +535,23 @@ export function ForecastExposureSummary({
                   color="purple"
                 />
                 <div className="grid grid-cols-3 gap-2 text-center">
-                  <Facility icon={HeartPulse} label="Health" value={totals.healthFacilities} />
-                  <Facility icon={GraduationCap} label="Schools" value={totals.schools} />
+                  <Facility
+                    icon={HeartPulse}
+                    label="Health"
+                    value={totals.healthFacilities}
+                    reason={area?.quality?.['exposed.healthFacilities']}
+                  />
+                  <Facility
+                    icon={GraduationCap}
+                    label="Schools"
+                    value={totals.schools}
+                    reason={area?.quality?.['exposed.schools']}
+                  />
                   <Facility
                     icon={Building2}
                     label="Evacuation centres"
                     value={totals.evacuationCentres}
+                    reason={area?.quality?.['exposed.evacuationCentres']}
                   />
                 </div>
                 {!region && priority && (
@@ -594,7 +607,7 @@ export function ForecastExposureSummary({
   );
 }
 
-/** What responders act on first: facilities, floodplain overlap, road length, worst-hit areas. */
+/** Exposure at a glance: floodplains, road length, worst-hit areas. Named apart from the Operational priority panel, which ranks areas Red / Amber / Green. */
 function OperationalPriorities({ exposure }: { exposure: ForecastExposure }) {
   const p = operationalPriorities(exposure);
   return (
@@ -602,7 +615,7 @@ function OperationalPriorities({ exposure }: { exposure: ForecastExposure }) {
       className="space-y-2 rounded-lg border border-slate-700/50 bg-slate-800/60 p-3"
       data-testid="operational-priorities"
     >
-      <p className="text-xs font-semibold text-slate-200">Operational priorities</p>
+      <p className="text-xs font-semibold text-slate-200">Exposure at a glance</p>
       <ul className="space-y-1 text-xs text-slate-300">
         <li className="flex items-center gap-2">
           <Waves className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
@@ -765,20 +778,26 @@ function Facility({
   icon: Icon,
   label,
   value,
+  reason,
 }: {
   icon: typeof Users;
   label: string;
-  /** null when unavailable: shown as a dash, never 0 */
+  /** null when unavailable: never shown as 0 */
   value: number | null;
+  reason?: MeasureReason;
 }) {
   return (
     <div className="rounded-lg border border-slate-700/50 bg-slate-800/80 p-2">
       <Icon className="mx-auto h-4 w-4 text-sky-300" aria-hidden="true" />
       <div
-        className="mt-1 text-sm font-semibold text-slate-100"
-        title={value === null ? 'Data unavailable for this forecast' : undefined}
+        className={
+          value === null
+            ? 'mt-1 text-xs font-medium text-slate-400'
+            : 'mt-1 text-sm font-semibold text-slate-100'
+        }
+        title={value === null ? unavailableWords(reason) : undefined}
       >
-        {formatMeasure(value)}
+        {value === null ? 'No data' : formatMeasure(value)}
       </div>
       <div className="text-xs text-slate-400">{label}</div>
     </div>
@@ -812,7 +831,7 @@ function DangerBar({ band, share }: { band: ExposureBand; share: number }) {
   );
 }
 
-type ForecastTab = 'regions' | 'wind' | 'distance' | 'facilities';
+export type ForecastTab = 'regions' | 'wind' | 'distance' | 'facilities';
 
 const COLUMNS: Array<{
   key: keyof ExposureTotals;
@@ -858,14 +877,27 @@ export function ForecastExposureTables({
   areaLabel,
   selectedRegion,
   onRegionSelect,
+  tab: tabProp,
+  onTabChange,
 }: {
   exposure: ForecastExposure;
   areaLabel: string;
   selectedRegion?: string | null;
   onRegionSelect?: (region: string) => void;
+  /**
+   * The tab, when the parent keeps it: the tables are swapped for a loading state while another advisory
+   * loads, and a tab kept here would be lost each time (a review: stepping back an advisory reset it)
+   */
+  tab?: ForecastTab;
+  onTabChange?: (tab: ForecastTab) => void;
 }) {
   const t = useT();
-  const [tab, setTab] = useState<ForecastTab>('regions');
+  const [ownTab, setOwnTab] = useState<ForecastTab>('regions');
+  const tab = tabProp ?? ownTab;
+  const setTab = (next: ForecastTab) => {
+    setOwnTab(next);
+    onTabChange?.(next);
+  };
   const [showUnexposed, setShowUnexposed] = useState(false);
   // Areas with nothing under forecast winds are not counted: "(6)" read as six provinces exposed
   const exposedAreaCount = exposure.regions.filter(area => !nothingExposed(area.exposed)).length;

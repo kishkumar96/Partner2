@@ -3218,30 +3218,30 @@ export default function CycloneAnimationLayer({
           {currentPoint && (
             <div className="grid grid-cols-3 gap-1.5 mb-2">
               <div className="px-2 py-1.5 bg-slate-800/20 rounded-lg border border-slate-700/20">
-                <div className="text-[9px] text-slate-400 font-semibold uppercase tracking-wide">
+                <div className="text-xs text-slate-400 font-semibold uppercase tracking-wide">
                   WIND
                 </div>
                 <div className="text-xs font-bold text-cyan-300">
                   {formatCycloneMetric(currentPoint.meanWind)}{' '}
-                  <span className="text-[9px] text-slate-400">kt</span>
+                  <span className="text-xs text-slate-400">kt</span>
                 </div>
               </div>
               <div className="px-2 py-1.5 bg-slate-800/20 rounded-lg border border-slate-700/20">
-                <div className="text-[9px] text-slate-400 font-semibold uppercase tracking-wide">
+                <div className="text-xs text-slate-400 font-semibold uppercase tracking-wide">
                   GUST
                 </div>
                 <div className="text-xs font-bold text-blue-300">
                   {formatCycloneMetric(currentPoint.windGust)}{' '}
-                  <span className="text-[9px] text-slate-400">kt</span>
+                  <span className="text-xs text-slate-400">kt</span>
                 </div>
               </div>
               <div className="px-2 py-1.5 bg-slate-800/20 rounded-lg border border-slate-700/20">
-                <div className="text-[9px] text-slate-400 font-semibold uppercase tracking-wide">
+                <div className="text-xs text-slate-400 font-semibold uppercase tracking-wide">
                   PRESSURE
                 </div>
                 <div className="text-xs font-bold text-slate-200">
                   {formatCycloneMetric(currentPoint.pressure)}{' '}
-                  <span className="text-[9px] text-slate-400">hPa</span>
+                  <span className="text-xs text-slate-400">hPa</span>
                 </div>
               </div>
             </div>
@@ -3249,7 +3249,7 @@ export default function CycloneAnimationLayer({
 
           {/* Additional Metrics Grid - collapsed by default */}
           {currentPoint && showDetails && (
-            <div className="grid grid-cols-2 gap-1.5 mb-2 text-[10px]">
+            <div className="grid grid-cols-2 gap-1.5 mb-2 text-xs">
               {/* Dvorak T-Number */}
               {currentPoint.dvorakTNumber > 0 && (
                 <div className="bg-slate-800/15 rounded px-2 py-1 border border-slate-700/10">
@@ -3268,7 +3268,7 @@ export default function CycloneAnimationLayer({
                     {currentPoint.eyeRadius.toFixed(0)} km
                   </span>
                   {currentPoint.eyeRadiusUncertainty > 0 && (
-                    <span className="text-slate-600 text-[9px] ml-0.5">
+                    <span className="text-slate-600 text-xs ml-0.5">
                       ±{currentPoint.eyeRadiusUncertainty.toFixed(0)}
                     </span>
                   )}
@@ -3406,12 +3406,12 @@ export default function CycloneAnimationLayer({
 
             {/* Speed Control - Separate Row */}
             <div className="flex items-center justify-center gap-1">
-              <span className="text-white text-[10px] font-medium mr-1">Speed:</span>
+              <span className="text-white text-xs font-medium mr-1">Speed:</span>
               {[0.25, 0.5, 1, 2, 4].map(speed => (
                 <button
                   key={speed}
                   onClick={() => setSpeed(speed)}
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-medium min-w-[32px] transition-colors ${
+                  className={`px-1.5 py-0.5 rounded text-xs font-medium min-w-[32px] transition-colors ${
                     playbackSpeed === speed
                       ? 'bg-blue-500/80 text-white'
                       : 'bg-slate-700/50 text-slate-400 hover:bg-slate-600/60 hover:text-slate-300'
@@ -3429,19 +3429,19 @@ export default function CycloneAnimationLayer({
             <button
               type="button"
               onClick={() => setShowDetails(v => !v)}
-              className="text-[10px] text-slate-400 hover:text-slate-300 transition-colors"
+              className="text-xs text-slate-400 hover:text-slate-300 transition-colors"
               aria-expanded={showDetails}
             >
               {showDetails ? '▲ Less' : '▼ Details'}
             </button>
             {showDetails && (
               <div className="flex items-center gap-1">
-                <span className="text-white text-[10px] font-medium">Quality:</span>
+                <span className="text-white text-xs font-medium">Quality:</span>
                 {(['balanced', 'high', 'cinematic'] as const).map(mode => (
                   <button
                     key={mode}
                     onClick={() => setQualityMode(mode)}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors ${
+                    className={`px-1.5 py-0.5 rounded text-xs font-medium transition-colors ${
                       qualityMode === mode
                         ? 'bg-emerald-500/80 text-white'
                         : 'bg-slate-700/50 text-slate-400 hover:bg-slate-600/60 hover:text-slate-300'

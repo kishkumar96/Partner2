@@ -8,12 +8,26 @@ import { classifiedShare } from '@/utils/sectorLoss';
  * all). Nothing is redistributed to the known sectors: this only states the proportion (TD-021D). Shown
  * whenever any known loss is unclassified; worded as incomplete once it is half or more of the loss.
  */
+/** At or above this share of unclassified loss a sector split says too little to chart (a review found 98%) */
+export const SECTOR_SPLIT_HIDDEN_AT = 0.9;
+
+/** Whether so little of the loss has a sector that a sector chart would mislead */
+export function sectorSplitTooThin(
+  rows: ReadonlyArray<{ sector: unknown; loss: unknown }>
+): boolean {
+  const { share } = classifiedShare(rows);
+  return share !== null && share >= SECTOR_SPLIT_HIDDEN_AT;
+}
+
 export default function SectorClassificationNote({
   rows,
   className = '',
+  chartHidden = false,
 }: {
   rows: ReadonlyArray<{ sector: unknown; loss: unknown }>;
   className?: string;
+  /** The sector chart beside this note is not drawn because the split is too thin */
+  chartHidden?: boolean;
 }) {
   const { share } = classifiedShare(rows);
   if (share === null || share <= 0) return null;
@@ -40,7 +54,9 @@ export default function SectorClassificationNote({
         ) : (
           <>{percent}% of modelled loss has no recognised sector (Unknown or none given).</>
         )}{' '}
-        It is shown as its own row, not shared out among the other sectors.
+        {chartHidden
+          ? 'So little has a sector that no sector chart is drawn; the tables list every row.'
+          : 'It is shown as its own row, not shared out among the other sectors.'}
       </div>
     </div>
   );

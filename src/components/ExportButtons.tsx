@@ -42,7 +42,11 @@ import { Event, ExposureData, EconomicDamageData, Hazard, Sector } from '@/types
 import QRCode from 'qrcode';
 import { getCountrySlugFromCode } from '@/utils/countrySlug';
 import { logger } from '@/utils/logger';
-import { HazardScenarioSelection, describeHazardScenario } from '@/data/realThreddsLayers';
+import {
+  HAZARD_MODELLED_AREA,
+  HazardScenarioSelection,
+  describeHazardScenario,
+} from '@/data/realThreddsLayers';
 import PDFPreviewModal, { PDFTemplate } from './PDFPreviewModal';
 import { depthLegendItems } from '@/utils/mapExport';
 import { mapShowsScenario, scenarioCsvRows } from '@/utils/scenarioExport';
@@ -680,6 +684,7 @@ export default function ExportButtons({
       setScenarioPreview({
         report: buildScenarioReport({
           countryName: countryName ?? fullCountryName ?? 'Country',
+          modelledArea: countryCode ? HAZARD_MODELLED_AREA[countryCode] : undefined,
           ...scenarioReport,
           generatedAt: new Date(),
         }),

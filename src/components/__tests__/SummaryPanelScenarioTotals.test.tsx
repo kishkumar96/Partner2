@@ -81,3 +81,34 @@ describe('SummaryPanel scenario hero cards (TD-021A)', () => {
     expect(screen.getByText('50,000')).toBeInTheDocument();
   });
 });
+
+describe('SummaryPanel scenario scope', () => {
+  const planning = (country: 'CK' | 'VU') =>
+    render(
+      <SummaryPanel
+        events={events}
+        filters={filters}
+        districts={[]}
+        provinces={[]}
+        sectors={[]}
+        hazards={[]}
+        viewMode="planning"
+        selectedCountry={country}
+        scenarioRiskSummary={{ total_loss: 1500000, exposed_population: 120 }}
+      />
+    );
+
+  it('says where a partly modelled country’s losses come from', () => {
+    planning('CK');
+    expect(screen.getByText('Loss on Rarotonga, the only island modelled')).toBeInTheDocument();
+    expect(screen.getByTestId('scenario-modelled-area')).toHaveTextContent(
+      'Flood depths are modelled for Rarotonga only'
+    );
+  });
+
+  it('keeps the national wording where the whole country is modelled', () => {
+    planning('VU');
+    expect(screen.getByText('National loss for this scenario')).toBeInTheDocument();
+    expect(screen.queryByTestId('scenario-modelled-area')).toBeNull();
+  });
+});

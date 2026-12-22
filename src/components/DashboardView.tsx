@@ -89,6 +89,7 @@ import {
   ForecastExposureSummary,
   ForecastRunStatusPanel,
   ForecastExposureTables,
+  type ForecastTab,
 } from '@/components/ForecastExposurePanels';
 import ForecastLayers from '@/components/ForecastLayers';
 import { featuresForRegion, forecastFocusCollection } from '@/utils/forecastExposure';
@@ -182,6 +183,8 @@ import {
 import { animationStartIndex } from '@/utils/cycloneAnimationLoader';
 import NewAdvisoryBanner from '@/components/NewAdvisoryBanner';
 import { useNewAdvisory } from '@/utils/useNewAdvisory';
+import { hazardEventDisplay } from '@/data/hazardEventNames';
+import { useIsMobile } from '@/utils/useIsMobile';
 
 function haveSameItems(left: string[], right: string[]): boolean {
   if (left.length !== right.length) return false;
@@ -318,6 +321,10 @@ export default function DashboardView({
   // Subscribing here re-renders the dashboard, and the panels under it, when the currency is switched
   const [showExchangeRateDialog, setShowExchangeRateDialog] = useState(false);
   const [showAssistant, setShowAssistant] = useState(false);
+  const [forecastTableTab, setForecastTableTab] = useState<ForecastTab>('regions');
+  // The full-screen "Loading…" is for the first load only: later loads (another advisory, another mode) keep
+  // the view on screen with a small note, instead of blanking it (a review timed ~10 s of blank screen)
+  const [firstLoadDone, setFirstLoadDone] = useState(false);
   const displayCurrency = useDisplayCurrency();
   const displayCountry = useDisplayPrefsStore(state => state.country);
   const localCurrency = localCurrencyOf(countryCode);
@@ -443,6 +450,7 @@ export default function DashboardView({
     createDefaultLegendSettings(countryCode)
   );
   const [showMetadata, setShowMetadata] = useState(false);
+  const isMobile = useIsMobile();
   const [filterPanelTab, setFilterPanelTab] = useState<'filters' | 'cyclone'>('filters');
   const [showCycloneControls, setShowCycloneControls] = useState(false);
   const [isCyclonePlaying, setIsCyclonePlaying] = useState(false);
@@ -539,6 +547,19 @@ export default function DashboardView({
     // Only on first mount: later panel toggles are the user's
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Below 1536px the two side panels together leave too little map (a review at 1440px had 800px of it, and at
+  // 744px none): opening one closes the other there, and when both start open the summary stays. Wider
+  // screens keep both.
+  const panelsBefore = useRef({ map: showMapControls, summary: showSummary });
+  useEffect(() => {
+    const before = panelsBefore.current;
+    panelsBefore.current = { map: showMapControls, summary: showSummary };
+    if (typeof window === 'undefined' || !showMapControls || !showSummary) return;
+    if (!window.matchMedia('(max-width: 1535px)').matches) return;
+    if (!before.map) setShowSummary(false);
+    else setShowMapControls(false);
+  }, [showMapControls, showSummary]);
 
   // Sync legend settings when country changes
   useEffect(() => {
@@ -2278,7 +2299,8 @@ export default function DashboardView({
   useEffect(() => {
     if (!forecastExposure || isPlanningMode || !mapInstance) return;
     const focus = forecastFocusCollection(forecastExposure, regionalImpactsGeoJSON);
-    const key = activeEventRecord?.id ?? '';
+    // Once per storm, not per advisory: stepping through a storm's advisories keeps the view the person chose
+    const key = activeEventRecord ? `${selectedCountry}|${stormNameOf(activeEventRecord)}` : '';
     if (!focus || framedForecastRef.current === key) return;
     framedForecastRef.current = key;
     if (respectUrlViewRef.current) {
@@ -2290,7 +2312,8 @@ export default function DashboardView({
     forecastExposure,
     isPlanningMode,
     mapInstance,
-    activeEventRecord?.id,
+    activeEventRecord,
+    selectedCountry,
     regionalImpactsGeoJSON,
     zoomToData,
   ]);
@@ -2387,6 +2410,10 @@ export default function DashboardView({
   const figuresStale = isLoadingData && !isPlanningMode && !!forecastExposure;
   const canAnimateCyclone =
     !modeUnresolved && (analysisMode === 'assessment' || analysisMode === 'forecast');
+
+  useEffect(() => {
+    if (!isLoadingData && !firstLoadDone) setFirstLoadDone(true);
+  }, [isLoadingData, firstLoadDone]);
 
   // An advisory issued while the page is open: offered, never forced
   const { advisory: newAdvisory, dismiss: dismissNewAdvisory } = useNewAdvisory({
@@ -2629,7 +2656,7 @@ export default function DashboardView({
       const productLabel =
         HAZARD_SCENARIO_PRODUCT_LABELS[effectiveHazardScenario.product] ??
         effectiveHazardScenario.product;
-      return `${productLabel} · ${effectiveHazardScenario.eventLabel}`;
+      return `${productLabel} · ${hazardEventDisplay(effectiveHazardScenario.product, effectiveHazardScenario.eventLabel)}`;
     }
     return activeCycloneName;
   }, [analysisMode, effectiveHazardScenario, activeCycloneName]);
@@ -2652,7 +2679,8 @@ export default function DashboardView({
   } | null>(null);
 
   useEffect(() => {
-    if (!effectiveHazardScenario) {
+    // Scenario losses are shown in Scenarios and Historical Events only: not fetched for every advisory
+    if (!effectiveHazardScenario || !isPlanningMode) {
       setHazardScenarioRiskSummary(null);
       return;
     }
@@ -2673,7 +2701,7 @@ export default function DashboardView({
       });
 
     return () => controller.abort();
-  }, [selectedCountry, effectiveHazardScenario]);
+  }, [selectedCountry, effectiveHazardScenario, isPlanningMode]);
 
   // The same scenario's loss by sector and by asset type, for the bottom
   // panel's economic damage tabs. Keyed on the risk_scenario row id, so it
@@ -4065,18 +4093,13 @@ export default function DashboardView({
                       hint: 'Basemap, shading, overlays and hazard scenario',
                       icon: <MapIcon className="h-4 w-4" />,
                       pressed: showMapControls,
+                      // Phones have a Map chip in the header; Context has a header button everywhere,
+                      // so it is not repeated here.
+                      hidden: isMobile,
                       onSelect: () => {
                         openMapPanel();
                         setShowSummary(false);
                       },
-                    },
-                    {
-                      id: 'metadata',
-                      label: showMetadata ? 'Hide context' : 'Show context',
-                      hint: 'Current scenario, filters, data source and reference date',
-                      icon: <ChevronDown className="h-4 w-4" />,
-                      pressed: showMetadata,
-                      onSelect: () => setShowMetadata(current => !current),
                     },
                     {
                       id: 'compare',
@@ -4271,7 +4294,7 @@ export default function DashboardView({
                 showMetadata ? 'translate-y-0' : '-translate-y-1'
               }`}
             >
-              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
                 <span className="rounded-full border border-blue-500/25 bg-blue-500/10 px-2.5 py-1 font-semibold text-blue-100">
                   Country: {COUNTRIES[selectedCountry].name}
                 </span>
@@ -4674,8 +4697,17 @@ export default function DashboardView({
               />
             )}
 
-            {/* Loading Overlay */}
-            {isLoadingData && (
+            {/* Loading overlay: full screen on the first load only */}
+            {isLoadingData && firstLoadDone && (
+              <div
+                role="status"
+                data-testid="loading-note"
+                className="pointer-events-none absolute left-1/2 top-3 z-[60] -translate-x-1/2 rounded-full border border-slate-600/70 bg-slate-900/90 px-3 py-1 text-xs text-slate-200 shadow"
+              >
+                Loading…
+              </div>
+            )}
+            {isLoadingData && !firstLoadDone && (
               <div className="absolute inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[60] p-4 pointer-events-auto">
                 <div className="glass-panel rounded-lg shadow-xl border border-white/10 p-8 text-center max-w-md w-full">
                   <div className="animate-spin h-12 w-12 border-4 border-blue-600 border-t-transparent rounded-full mx-auto mb-4" />
@@ -4773,6 +4805,8 @@ export default function DashboardView({
 
           {showAnalytics && !isPlanningMode && forecastExposure && !figuresStale && (
             <ForecastExposureTables
+              tab={forecastTableTab}
+              onTabChange={setForecastTableTab}
               exposure={forecastExposure}
               areaLabel={countryUi.broaderAreaSingular}
               selectedRegion={selectedRegion}

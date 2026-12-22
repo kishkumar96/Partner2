@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import AnalysisModeSwitch from '../AnalysisModeSwitch';
 
 const REF = 'Rapid Exposure Forecast (REF)';
-const PDA = 'Post-disaster Assessment';
+const PDA = 'Post-disaster (modelled)';
 
 describe('AnalysisModeSwitch', () => {
   it('offers only the modes the country has data for, in a fixed order', () => {
@@ -71,7 +71,7 @@ describe('AnalysisModeSwitch', () => {
     expect(narrow).toHaveTextContent('Forecast (REF)');
     expect(narrow).toHaveClass('min-[1920px]:hidden');
 
-    // Post-disaster Assessment has no model abbreviation, so it is one plain label at every width
+    // Post-disaster (modelled) has no model abbreviation, so it is one plain label at every width
     const assessment = screen.getByRole('button', { name: PDA });
     expect(assessment.querySelectorAll('span')).toHaveLength(0);
   });
@@ -117,7 +117,7 @@ describe('AnalysisModeSwitch', () => {
     );
     expect(screen.getByRole('button', { name: PDA })).toHaveAttribute(
       'title',
-      'Post-event: what damage and loss occurred?'
+      'After the event: what damage and loss does the model estimate?'
     );
     // A mode with no model behind it keeps its plain question
     expect(screen.getByRole('button', { name: 'Scenarios' })).toHaveAttribute(
@@ -136,7 +136,7 @@ describe('AnalysisModeSwitch', () => {
     );
     expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual([
       'Forecast (REF)',
-      'Post-disaster Assessment',
+      'Post-disaster (modelled)',
       'Historical Events',
     ]);
   });

@@ -266,3 +266,37 @@ describe('a row with a missing column is still a row (it must not vanish and lea
     expect(result.national!.exposed.buildings).toBe(40);
   });
 });
+
+describe('measures a country’s exposure data lacks', () => {
+  const tables = {
+    national: [
+      {
+        Region: 'Cook Islands',
+        Exposed_Population: 533,
+        Exposed_Health_Facilties: '0',
+        Exposed_Evacuation_Centres: '0',
+        Health_Facilties_in_Track_Uncertainty: '0',
+      },
+    ],
+    regional: [{ Region: 'Rarotonga', Exposed_Population: 533, Exposed_Health_Facilties: '0' }],
+    byWindSpeed: [{ Danger: 'Gale Winds', WindSpeed: 34, Population: 533, Health_Facilties: 0 }],
+    byTrackDistance: [],
+  };
+
+  it('reads Cook Islands health facilities as unknown, not zero, everywhere', () => {
+    const exposure = buildForecastExposure({ ...tables, countryCode: 'CK' })!;
+    expect(exposure.national!.exposed.healthFacilities).toBeNull();
+    expect(exposure.national!.inTrackUncertainty.healthFacilities).toBeNull();
+    expect(exposure.national!.quality['exposed.healthFacilities']).toBe('not-in-inventory');
+    expect(exposure.regions[0].exposed.healthFacilities).toBeNull();
+    expect(exposure.byWindDanger[0].totals.healthFacilities).toBeNull();
+    // Evacuation centres are in the Cook Islands data, so its 0 stays a real 0
+    expect(exposure.national!.exposed.evacuationCentres).toBe(0);
+    expect(unavailableWords('not-in-inventory')).toMatch(/unknown, not zero/);
+  });
+
+  it('keeps the zero for a country whose data has the facilities', () => {
+    const exposure = buildForecastExposure({ ...tables, countryCode: 'TO' })!;
+    expect(exposure.national!.exposed.healthFacilities).toBe(0);
+  });
+});

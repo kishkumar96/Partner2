@@ -55,7 +55,7 @@ function DataQualityContent() {
             <div className="text-xs text-green-600 dark:text-green-400 font-medium">Accuracy</div>
           </div>
           <div className="text-xl font-bold text-green-700 dark:text-green-300">±20%</div>
-          <div className="text-[10px] text-green-600 dark:text-green-400">Economic</div>
+          <div className="text-xs text-green-600 dark:text-green-400">Economic</div>
         </div>
 
         <div className="text-center p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
@@ -64,7 +64,7 @@ function DataQualityContent() {
             <div className="text-xs text-blue-600 dark:text-blue-400 font-medium">Spatial</div>
           </div>
           <div className="text-xl font-bold text-blue-700 dark:text-blue-300">±10m</div>
-          <div className="text-[10px] text-blue-600 dark:text-blue-400">Buildings</div>
+          <div className="text-xs text-blue-600 dark:text-blue-400">Buildings</div>
         </div>
 
         <div className="text-center p-3 bg-purple-50 dark:bg-purple-900/20 rounded-lg">
@@ -75,7 +75,7 @@ function DataQualityContent() {
             </div>
           </div>
           <div className="text-xl font-bold text-purple-700 dark:text-purple-300">r²=0.78</div>
-          <div className="text-[10px] text-purple-600 dark:text-purple-400">Model Fit</div>
+          <div className="text-xs text-purple-600 dark:text-purple-400">Model Fit</div>
         </div>
       </div>
 
@@ -135,7 +135,7 @@ function DataQualityContent() {
 
       {/* Source Attribution */}
       <div className="pt-3 border-t border-gray-200 dark:border-gray-700">
-        <div className="text-[10px] text-gray-600 dark:text-gray-400 space-y-1">
+        <div className="text-xs text-gray-600 dark:text-gray-400 space-y-1">
           <div>
             <strong>Model:</strong> RiskScape Multi-Hazard Platform v1.x
           </div>

@@ -25,8 +25,10 @@ describe('formatCurrency', () => {
     [11_780_000, '$11.78M'],
     [1_000_000_000, '$1B'],
     [7_569_220_132, '$7.57B'],
-    [0.5, '$0.5'],
-    [12.345, '$12.35'],
+    // Whole units below 1,000: model estimates have no meaningful cents (a review found "NZ$600.66")
+    [0.5, '<$1'],
+    [12.345, '$12'],
+    [600.66, '$601'],
   ])('%s is %s', (value, expected) => {
     expect(formatCurrency(value)).toBe(expected);
   });

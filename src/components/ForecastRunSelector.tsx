@@ -49,7 +49,7 @@ function StormChip({
       type="button"
       aria-pressed={selected}
       onClick={() => onChoose(group)}
-      className={`rounded-full border px-2.5 py-1 text-[11px] transition-colors ${
+      className={`rounded-full border px-2.5 py-1 text-xs transition-colors ${
         selected
           ? 'border-sky-400/60 bg-sky-500/20 text-sky-50'
           : 'border-slate-600/60 text-slate-300 hover:border-sky-500/40'
@@ -120,7 +120,7 @@ function StormFilters({
             ))}
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <label className="text-[11px] text-slate-400">
+            <label className="text-xs text-slate-400">
               Issued from
               <input
                 type="date"
@@ -131,7 +131,7 @@ function StormFilters({
                 className={`mt-0.5 ${FIELD_CLASS}`}
               />
             </label>
-            <label className="text-[11px] text-slate-400">
+            <label className="text-xs text-slate-400">
               Issued to
               <input
                 type="date"
@@ -157,7 +157,7 @@ function StormFilters({
         </label>
       )}
       {isFiltering(filter) && (
-        <p className="flex flex-wrap items-center gap-x-3 text-[11px] text-slate-400" role="status">
+        <p className="flex flex-wrap items-center gap-x-3 text-xs text-slate-400" role="status">
           <span data-testid="storm-filter-count">
             Showing {shown} of {total} {total === 1 ? 'storm' : 'storms'}
           </span>
@@ -273,12 +273,12 @@ export default function ForecastRunSelector({
       {groups.length > 1 && (
         <div className="space-y-1.5" data-testid="storm-selector">
           {active.length > 1 && (
-            <p className="text-[11px] text-amber-200" data-testid="active-storms">
+            <p className="text-xs text-amber-200" data-testid="active-storms">
               {active.length} active storms: {active.map(group => group.storm).join(', ')}
             </p>
           )}
           {latestPast.length > 0 && (
-            <p className="text-[11px] text-slate-300" data-testid="no-active-cyclone">
+            <p className="text-xs text-slate-300" data-testid="no-active-cyclone">
               {NO_ACTIVE_CYCLONE}. Most recent storm:
             </p>
           )}
@@ -295,7 +295,7 @@ export default function ForecastRunSelector({
           {past.length > 0 && (
             <details
               open={!selected.active && !latestPast.includes(selected)}
-              className="text-[11px] text-slate-400"
+              className="text-xs text-slate-400"
             >
               <summary className="cursor-pointer">Earlier cyclone events ({past.length})</summary>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -316,7 +316,7 @@ export default function ForecastRunSelector({
       {notes.length > 0 && (
         <div
           role="note"
-          className="space-y-1 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-[11px] leading-snug text-amber-100"
+          className="space-y-1 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs leading-snug text-amber-100"
           data-testid="advisory-order-notes"
         >
           {notes.map(note => (
@@ -335,7 +335,7 @@ export default function ForecastRunSelector({
                 aria-pressed={isActive}
                 onClick={() => onSelect(run.id)}
                 title={run.cycloneName ? `Run ${run.cycloneName}` : undefined}
-                className={`w-full rounded-md border px-2 py-1.5 text-left text-[11px] transition-colors ${
+                className={`w-full rounded-md border px-2 py-1.5 text-left text-xs transition-colors ${
                   isActive
                     ? 'border-sky-400/60 bg-sky-500/20 text-sky-50'
                     : 'border-slate-700/60 text-slate-300 hover:border-sky-500/40'
@@ -344,7 +344,7 @@ export default function ForecastRunSelector({
                 <span className="font-medium">{formatIssued(run.issuedAt)}</span>
                 {run.agency && bySource && (
                   // Which agency's track this advisory ran on (TC03): per run when the storm has several
-                  <span className="text-[11px] text-slate-400" data-testid="run-agency">
+                  <span className="text-xs text-slate-400" data-testid="run-agency">
                     {run.agency}
                   </span>
                 )}
@@ -379,7 +379,7 @@ export default function ForecastRunSelector({
         <button
           type="button"
           onClick={() => setShowAll(open => !open)}
-          className="text-[11px] text-sky-300 underline hover:text-sky-200"
+          className="text-xs text-sky-300 underline hover:text-sky-200"
         >
           {showAll ? 'Show fewer advisories' : `Show all ${selected.runs.length} advisories`}
         </button>

@@ -31,7 +31,17 @@ type Row = Record<string, unknown>;
  *   not-applicable  the source said so explicitly ("n/a")
  * A known zero is a value (0), not a reason.
  */
-export type MeasureReason = 'missing' | 'invalid' | 'not-applicable';
+export type MeasureReason = 'missing' | 'invalid' | 'not-applicable' | 'not-in-inventory';
+
+/**
+ * Measures a country's exposure data does not hold, so REF's 0 for them means "none recorded", not
+ * "none exposed". Cook Islands: Health_Facilties was 0 in every column of all 31 of its runs on the
+ * shared API (checked 2026-12-22), while Samoa's and Tonga's runs all counted some, and Cook Islands
+ * runs did count schools and evacuation centres. Remove an entry once the inventory has the facilities.
+ */
+export const NOT_IN_INVENTORY: Partial<Record<string, ReadonlyArray<keyof ExposureTotals>>> = {
+  CK: ['healthFacilities'],
+};
 
 /**
  * One measure per field. `null` means the value is unavailable, never zero: a true zero is `0`. Why it is
@@ -251,6 +261,8 @@ export function unavailableWords(reason: MeasureReason | undefined): string {
   switch (reason) {
     case 'not-applicable':
       return 'Not applicable';
+    case 'not-in-inventory':
+      return 'No data: this country’s exposure data has none recorded, so the count is unknown, not zero';
     case 'invalid':
       return 'Data unavailable: the value in the source is not valid';
     default:
@@ -518,6 +530,41 @@ function toFacilities(collection: GeoJSON.FeatureCollection | null | undefined):
     .sort((a, b) => dangerRank(b.danger) - dangerRank(a.danger) || a.name.localeCompare(b.name));
 }
 
+const AREA_GROUPS = ['exposed', 'inFloodplains', 'inTrackUncertainty', 'total'] as const;
+
+/** An area with the measures its country's data lacks made unknown, not zero (see NOT_IN_INVENTORY) */
+function withoutUnrecorded(
+  area: ExposureArea,
+  measures: ReadonlyArray<keyof ExposureTotals>
+): ExposureArea {
+  if (measures.length === 0) return area;
+  const quality = { ...area.quality };
+  const next = { ...area, quality };
+  for (const group of AREA_GROUPS) {
+    const totals = { ...area[group] };
+    for (const measure of measures) {
+      totals[measure] = null;
+      quality[`${group}.${measure}`] = 'not-in-inventory';
+    }
+    next[group] = totals;
+  }
+  return next;
+}
+
+function withoutUnrecordedInBand(
+  band: ExposureBand,
+  measures: ReadonlyArray<keyof ExposureTotals>
+): ExposureBand {
+  if (measures.length === 0) return band;
+  const totals = { ...band.totals };
+  const quality = { ...band.quality };
+  for (const measure of measures) {
+    totals[measure] = null;
+    quality[`band.${measure}`] = 'not-in-inventory';
+  }
+  return { ...band, totals, quality };
+}
+
 export function buildForecastExposure(tables: {
   national: Row[];
   regional: Row[];
@@ -539,6 +586,8 @@ export function buildForecastExposure(tables: {
   areaFeatures?: GeoJSON.FeatureCollection | null;
   /** Other countries the run's tables covered, already left out (see countryScope) */
   neighbouringCountries?: string[];
+  /** The run's country, for the measures its exposure data lacks (NOT_IN_INVENTORY) */
+  countryCode?: string;
 }): ForecastExposure | null {
   const regionalRows = tables.regional.filter(isForecastExposureRow);
   const nationalRow = tables.national.find(isForecastExposureRow);
@@ -596,14 +645,19 @@ export function buildForecastExposure(tables: {
       ? outside
       : null;
 
+  const unrecorded = (tables.countryCode && NOT_IN_INVENTORY[tables.countryCode]) || [];
+  const area = (a: ExposureArea) => withoutUnrecorded(a, unrecorded);
+  const band = (b: ExposureBand) => withoutUnrecordedInBand(b, unrecorded);
+  const national = nationalRow
+    ? toArea(nationalRow, text(nationalRow.Region) || text(nationalRow.Country) || 'National')
+    : null;
+
   return {
-    national: nationalRow
-      ? toArea(nationalRow, text(nationalRow.Region) || text(nationalRow.Country) || 'National')
-      : null,
-    regions,
-    outsideAreas,
-    byWindDanger,
-    byTrackDistance,
+    national: national ? area(national) : null,
+    regions: regions.map(area),
+    outsideAreas: outsideAreas ? area(outsideAreas) : null,
+    byWindDanger: byWindDanger.map(band),
+    byTrackDistance: byTrackDistance.map(band),
     facilities: toFacilities(tables.facilities).map(facility => ({
       ...facility,
       parentArea: parentNameOf(idByArea.get(facility.area.trim().toLowerCase()), regions),

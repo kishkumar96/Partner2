@@ -164,7 +164,7 @@ export default function SearchableEventSelector({
       {/* Premium Event List */}
       {/* The event on screen is picked in the header; this list only narrows the tables, and with
           nothing ticked it narrows nothing. "Selected: 0" beside the event on screen read as a contradiction. */}
-      <p className="text-[11px] text-slate-400 px-1">
+      <p className="text-xs text-slate-400 px-1">
         The event shown is chosen at the top of the page. Tick events here only to narrow the
         tables.
       </p>
@@ -235,7 +235,7 @@ export default function SearchableEventSelector({
                     <div className="flex items-center gap-2 font-bold text-sm text-slate-200 group-hover:text-white truncate transition-colors">
                       <span className="truncate">{event.name}</span>
                       {event.isForecast && (
-                        <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
+                        <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-xs font-semibold text-sky-200">
                           Forecast
                         </span>
                       )}

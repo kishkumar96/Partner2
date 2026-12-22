@@ -244,7 +244,7 @@ export default function AssistantPanel({
             <Send className="h-4 w-4" />
           </button>
         </div>
-        <p className="mt-1.5 text-[11px] text-slate-500">
+        <p className="mt-1.5 text-xs text-slate-500">
           AI-generated from the figures on screen. Check before using in a decision.
         </p>
       </form>

@@ -567,11 +567,11 @@ export default function GuidedTour({
         <div className="mb-4 flex items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="mb-2 flex items-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded-full border border-cyan-500/30 bg-cyan-500/12 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.18em] text-cyan-200">
+              <span className="inline-flex items-center gap-1 rounded-full border border-cyan-500/30 bg-cyan-500/12 px-2 py-0.5 text-xs font-bold uppercase tracking-[0.18em] text-cyan-200">
                 <Sparkles className="h-3 w-3" />
                 {step.category || 'Guided Tour'}
               </span>
-              <span className="text-[11px] font-medium text-slate-400">
+              <span className="text-xs font-medium text-slate-400">
                 {currentStep + 1} / {steps.length}
               </span>
             </div>
@@ -600,7 +600,7 @@ export default function GuidedTour({
               </div>
             )}
             {step.targetLabel && (
-              <div className="mt-3 inline-flex items-center rounded-full border border-slate-700/80 bg-slate-900/75 px-2.5 py-1 text-[11px] font-medium text-slate-300">
+              <div className="mt-3 inline-flex items-center rounded-full border border-slate-700/80 bg-slate-900/75 px-2.5 py-1 text-xs font-medium text-slate-300">
                 Focus: {step.targetLabel}
               </div>
             )}
@@ -631,7 +631,7 @@ export default function GuidedTour({
                   key={`${tourStep.title}-${index}`}
                   type="button"
                   onClick={() => onStepSelect?.(index)}
-                  className={`min-w-0 rounded-full border px-2.5 py-1 text-[11px] transition-colors ${
+                  className={`min-w-0 rounded-full border px-2.5 py-1 text-xs transition-colors ${
                     isActive
                       ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-100'
                       : 'border-slate-700/80 bg-slate-900/60 text-slate-400 hover:text-slate-200'

@@ -15,6 +15,7 @@ import { formatPercent } from './formatters';
 import { formatSummaryCurrency, formatSummaryNumber, scenarioTotalsOf } from './lossFigures';
 import type { HazardScenarioBreakdown, HazardScenarioBreakdownRow } from './realDataLoader';
 import { reconcileBreakdown } from './sectorLoss';
+import { hazardEventDisplay } from '@/data/hazardEventNames';
 
 export interface ScenarioReportTable {
   title: string;
@@ -103,6 +104,8 @@ function tableOf(
 
 export function buildScenarioReport(input: {
   countryName: string;
+  /** Where the hazard is modelled, when that is less than the whole country */
+  modelledArea?: string;
   scenario: HazardScenarioSelection;
   riskSummary: Record<string, unknown> | null;
   breakdown: HazardScenarioBreakdown | null;
@@ -138,11 +141,16 @@ export function buildScenarioReport(input: {
         label: historical ? 'Event set' : 'Scenario set',
         value: HAZARD_SCENARIO_PRODUCT_LABELS[scenario.product] ?? scenario.product,
       },
+      ...(input.modelledArea
+        ? [{ label: 'Area modelled', value: `${input.modelledArea} only` }]
+        : []),
       { label: 'Sea-level rise assumed', value: `${scenario.slrScenarioM} m` },
       ...(scenario.returnPeriodYears !== null
         ? [{ label: 'Return period', value: `${scenario.returnPeriodYears} years` }]
         : []),
-      ...(scenario.eventLabel ? [{ label: 'Event', value: scenario.eventLabel }] : []),
+      ...(scenario.eventLabel
+        ? [{ label: 'Event', value: hazardEventDisplay(scenario.product, scenario.eventLabel) }]
+        : []),
       ...(source ? [{ label: 'Data source', value: source }] : []),
     ],
     figures: [

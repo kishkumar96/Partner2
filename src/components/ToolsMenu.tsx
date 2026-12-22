@@ -112,9 +112,7 @@ export default function ToolsMenu({ items, className = '' }: ToolsMenuProps) {
                 {item.icon && <span className="mt-0.5 shrink-0 text-slate-300">{item.icon}</span>}
                 <span className="min-w-0">
                   <span className="block font-medium">{item.label}</span>
-                  {item.hint && (
-                    <span className="block text-[11px] text-slate-400">{item.hint}</span>
-                  )}
+                  {item.hint && <span className="block text-xs text-slate-400">{item.hint}</span>}
                 </span>
               </button>
             ))}

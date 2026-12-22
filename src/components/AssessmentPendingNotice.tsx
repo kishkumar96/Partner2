@@ -14,7 +14,7 @@ export default function AssessmentPendingNotice({
     <div
       role="note"
       data-testid="assessment-pending-notice"
-      className="flex gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 p-2 text-[11px] leading-snug text-sky-100"
+      className="flex gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 p-2 text-xs leading-snug text-sky-100"
     >
       <Info className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-sky-300" aria-hidden="true" />
       <p>
