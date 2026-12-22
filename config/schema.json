@@ -143,6 +143,11 @@
       "type": "string",
       "pattern": "^[A-Za-z]+\\/[A-Za-z_]+$"
     },
+    "stormActiveWithinHours": {
+      "type": "integer",
+      "minimum": 12,
+      "maximum": 168
+    },
     "priceIndex": {
       "type": "object",
       "properties": {

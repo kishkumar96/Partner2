@@ -90,6 +90,12 @@ export const countrySchema = z
     /** The country's civil time zone: times are shown in it by default */
     timeZone,
     /**
+     * Hours after a storm's newest advisory that it still counts as active; after that the dashboard says
+     * "No active cyclone" (TC12). Leave it out for the provisional 48 h until the country agrees a value.
+     * Advisories normally come every 6 h, so under 12 h would end storms on one late advisory.
+     */
+    stormActiveWithinHours: z.number().int().min(12).max(168).optional(),
+    /**
      * The country's consumer price index, for showing past events' money in a later year's prices (TC09).
      * `values` maps a year to the index; the latest year is the one figures are adjusted to.
      */
@@ -100,7 +106,10 @@ export const countrySchema = z
         /** When the values were copied from the source */
         retrieved: isoDate,
         values: z
-          .record(z.string().regex(/^\d{4}$/, 'must be a year such as "2023"'), z.number().positive())
+          .record(
+            z.string().regex(/^\d{4}$/, 'must be a year such as "2023"'),
+            z.number().positive()
+          )
           .refine(values => Object.keys(values).length >= 2, 'needs at least two years'),
       })
       .strict()
@@ -110,7 +119,9 @@ export const countrySchema = z
      * e.g. ["fr"]. Until a native speaker has checked its text (`reviewed` in src/i18n/messages.ts) the
      * menu marks it "draft".
      */
-    languages: z.array(z.string().regex(/^[a-z]{2,3}$/, 'must be a language code such as "fr"')).optional(),
+    languages: z
+      .array(z.string().regex(/^[a-z]{2,3}$/, 'must be a language code such as "fr"'))
+      .optional(),
     /** For the PDF reports (TC18): who readers can ask about them */
     report: z
       .object({

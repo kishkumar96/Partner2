@@ -1,4 +1,6 @@
 import type { EventRecord } from '@/data/eventRecords';
+import { getCountryByCode } from '@/config/registry';
+import { useDisplayPrefsStore } from '@/stores/displayPrefsStore';
 
 export interface ForecastRun {
   id: string;
@@ -236,6 +238,17 @@ export function assessmentGap(
  */
 export const STORM_ACTIVE_WITHIN_HOURS = 48;
 
+/**
+ * The active limit for a country: its `stormActiveWithinHours` in config/countries, else the provisional 48 h.
+ * With no country given, the country page being shown (none on the landing page or in tests: 48 h).
+ */
+export function stormActiveWithinHours(countryCode?: string | null): number {
+  const code = countryCode ?? useDisplayPrefsStore.getState().country;
+  // Optional in the schema, so a country that sets none has no such key in its generated type
+  const country = getCountryByCode(code) as { stormActiveWithinHours?: number } | null;
+  return country?.stormActiveWithinHours ?? STORM_ACTIVE_WITHIN_HOURS;
+}
+
 export interface StormGroup {
   storm: string;
   /** Newest advisory first */
@@ -253,7 +266,11 @@ const runStorm = (run: ForecastRun) =>
  * then past storms. One storm with 20 advisories and a second storm running at
  * the same time stay two lists instead of one interleaved list of 24.
  */
-export function groupForecastRuns(runs: ForecastRun[], now: number = Date.now()): StormGroup[] {
+export function groupForecastRuns(
+  runs: ForecastRun[],
+  now: number = Date.now(),
+  activeWithinHours: number = stormActiveWithinHours()
+): StormGroup[] {
   const byStorm = new Map<string, ForecastRun[]>();
   for (const run of runs) {
     const key = runStorm(run).toLowerCase();
@@ -276,7 +293,7 @@ export function groupForecastRuns(runs: ForecastRun[], now: number = Date.now())
       storm: runStorm(sorted[0]),
       runs: sorted,
       newestIssuedAt: Number.isFinite(newest) ? sorted[0].issuedAt : null,
-      active: Number.isFinite(newest) && now - newest <= STORM_ACTIVE_WITHIN_HOURS * 3_600_000,
+      active: Number.isFinite(newest) && now - newest <= activeWithinHours * 3_600_000,
     };
   });
   return groups.sort(
