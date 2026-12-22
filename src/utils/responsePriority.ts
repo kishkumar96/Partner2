@@ -13,6 +13,7 @@ export type PriorityLevel = 'red' | 'amber' | 'green' | 'grey';
 export type PriorityMetric =
   | 'windBand'
   | 'people'
+  | 'peopleShare'
   | 'peopleInFloodplains'
   | 'peopleInTrackUncertainty'
   | 'healthFacilities'
@@ -58,6 +59,7 @@ export interface ThresholdIssue {
 export const METRIC_LABELS: Record<PriorityMetric, string> = {
   windBand: 'Forecast wind at least',
   people: 'People exposed ≥',
+  peopleShare: 'Share of the area’s people exposed (%) ≥',
   peopleInFloodplains: 'People in floodplains ≥',
   peopleInTrackUncertainty: 'People in track uncertainty ≥',
   healthFacilities: 'Health facilities exposed ≥',
@@ -73,6 +75,11 @@ const rank = (band: (typeof WIND_DANGER_ORDER)[number]) => WIND_DANGER_ORDER.ind
  * Starting points only: each country should review and set its own. Red is tied to
  * hurricane-force winds so it stays a short "act now" list (on the Vanuatu sample
  * run, 15 of 66 districts); storm-force exposure is Amber.
+ *
+ * Small islands: a count of 1,000 people cannot be reached where an island has 400, so Red also fires when
+ * hurricane winds reach a quarter of an area's own people. And "Possible ... Winds" means the winds are less
+ * certain to arrive, not weaker, so a possible gale counts for Amber like a gale does. Both to be agreed with
+ * forecasters and disaster management staff.
  */
 export function defaultThresholds(): PriorityThresholds {
   return {
@@ -85,6 +92,15 @@ export function defaultThresholds(): PriorityThresholds {
         conditions: [
           { metric: 'windBand', min: rank('Hurricane Winds') },
           { metric: 'people', min: 1000 },
+        ],
+      },
+      {
+        id: 'red-hurricane-share',
+        label: 'Hurricane winds over a quarter or more of the area’s people',
+        enabled: true,
+        conditions: [
+          { metric: 'windBand', min: rank('Hurricane Winds') },
+          { metric: 'peopleShare', min: 25 },
         ],
       },
       {
@@ -109,10 +125,10 @@ export function defaultThresholds(): PriorityThresholds {
     amber: [
       {
         id: 'amber-gale',
-        label: 'Gale winds or stronger',
+        label: 'Gale winds or stronger, possible gales included',
         enabled: true,
         conditions: [
-          { metric: 'windBand', min: rank('Gale Winds') },
+          { metric: 'windBand', min: rank('Possible Gale Winds') },
           { metric: 'people', min: 1 },
         ],
       },
@@ -146,7 +162,18 @@ export function thresholdProblem(metric: PriorityMetric, value: unknown): string
       ? null
       : `must be a wind-scale step from ${min} to ${max}`;
   }
+  if (metric === 'peopleShare' && value > 100) return 'must be a percentage, at most 100';
   return value > 0 ? null : 'must be greater than 0 (0 would be met by every area)';
+}
+
+/** The share (%) of an area's people that is exposed; null when either figure is unavailable or there are none */
+function peopleShare(area: ExposureArea): number | null {
+  const exposed = area.exposed.population;
+  const total = area.totalPopulation;
+  if (exposed === 0) return 0; // nobody exposed is 0% of any population
+  if (typeof exposed !== 'number' || !Number.isFinite(exposed)) return null;
+  if (typeof total !== 'number' || !Number.isFinite(total) || total <= 0) return null;
+  return Math.min(100, (exposed / total) * 100);
 }
 
 /** Why the advisory-age limit is not usable, or null when it is. */
@@ -309,6 +336,7 @@ export function areaMetrics(area: ExposureArea): PriorityMetrics {
   return {
     windBand: windBandMetric(area, band),
     people: area.exposed.population,
+    peopleShare: peopleShare(area),
     peopleInFloodplains: area.populationInFloodplains,
     peopleInTrackUncertainty: area.populationInTrackUncertainty,
     healthFacilities: area.exposed.healthFacilities,

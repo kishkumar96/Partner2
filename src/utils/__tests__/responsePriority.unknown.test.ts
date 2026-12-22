@@ -32,6 +32,7 @@ const G = WIND_DANGER_ORDER.indexOf('Gale Winds');
 const m = (over: Partial<PriorityMetrics> = {}): PriorityMetrics => ({
   windBand: 0,
   people: 0,
+  peopleShare: 0,
   peopleInFloodplains: 0,
   peopleInTrackUncertainty: 0,
   healthFacilities: 0,

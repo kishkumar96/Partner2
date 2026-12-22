@@ -28,6 +28,7 @@ interface Props {
 const SHORT_LABEL: Record<PriorityMetric, string> = {
   windBand: 'Wind at least',
   people: 'People ≥',
+  peopleShare: 'Share of people % ≥',
   peopleInFloodplains: 'In floodplain ≥',
   peopleInTrackUncertainty: 'In uncertainty ≥',
   healthFacilities: 'Health sites ≥',
