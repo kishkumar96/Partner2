@@ -41,3 +41,30 @@ describe('damagedAreaPoints', () => {
     expect(damagedAreaPoints(null).features).toEqual([]);
   });
 });
+
+describe('damagedAreaPoints in a forecast', () => {
+  const exposed = (name: string, people: unknown, lng: number): GeoJSON.Feature => ({
+    type: 'Feature',
+    properties: { 'Region.Region': name, Exposed_Population: people },
+    geometry: { type: 'Point', coordinates: [lng, -11] },
+  });
+
+  it('names the areas with people under forecast winds, most first', () => {
+    const out = damagedAreaPoints(
+      {
+        type: 'FeatureCollection',
+        features: [
+          exposed('Nassau', 70, -168),
+          exposed('Pukapuka', 463, -165.8),
+          exposed('Rarotonga', 0, -159.8),
+          exposed('Manihiki', null, -161),
+        ],
+      },
+      'people'
+    );
+    expect(out.features.map(f => f.properties?.label)).toEqual([
+      'Pukapuka\n463 people',
+      'Nassau\n70 people',
+    ]);
+  });
+});

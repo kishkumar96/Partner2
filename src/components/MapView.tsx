@@ -1499,10 +1499,11 @@ export default function MapView({
             key={`damaged-labels-${selectedCountry}-${basemapStyle}-${styleChangeCounter}`}
             map={mapInstance}
             areas={
-              showImpactShading && mapStyle === 'loss' && !forecastDanger
+              showImpactShading && (forecastDanger || mapStyle === 'loss')
                 ? regionalImpactsData
                 : null
             }
+            measure={forecastDanger ? 'people' : 'loss'}
           />
           <DamagedBuildingsLayer
             key={`damaged-buildings-${selectedCountry}-${basemapStyle}-${styleChangeCounter}`}

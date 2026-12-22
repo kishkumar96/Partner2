@@ -61,7 +61,7 @@ export default function ReleaseScrubber({
     <div
       role="group"
       aria-label="Advisory release"
-      className="absolute left-1/2 top-2 z-[5] flex max-w-[calc(100%-12rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-slate-700/70 bg-slate-900/90 px-2.5 py-1.5 text-xs text-slate-100 shadow-lg backdrop-blur"
+      className="absolute left-1/2 top-2 z-[5] flex max-w-[calc(100%-12rem)] -translate-x-1/2 items-center gap-1.5 rounded-lg border border-slate-700/70 bg-slate-900/85 px-2 py-1 text-xs text-slate-100 shadow-lg backdrop-blur"
     >
       <button
         type="button"
@@ -83,7 +83,8 @@ export default function ReleaseScrubber({
         aria-valuetext={`${shown.label}, advisory ${shownIndex + 1} of ${steps.length}${
           shown.isLatest ? ', the latest' : ''
         }`}
-        className="h-1 w-28 cursor-pointer accent-amber-400 sm:w-40"
+        // Kept short, and left out on narrow maps where the arrows do the same: the bar sat over the storm
+        className="hidden h-1 w-20 cursor-pointer accent-amber-400 md:block xl:w-28"
       />
       <button
         type="button"
@@ -94,13 +95,15 @@ export default function ReleaseScrubber({
       >
         <ChevronRight className="h-4 w-4" aria-hidden="true" />
       </button>
-      <span className="min-w-[7.5rem] whitespace-nowrap tabular-nums" aria-live="polite">
+      <span className="whitespace-nowrap tabular-nums" aria-live="polite">
         <span className="font-semibold">{shown.label}</span>
         <span className="ml-1 text-slate-400">
           {shownIndex + 1}/{steps.length}
-          {shown.isLatest
-            ? ` · ${newestBadgeLabel(advisoryAge(shown.issuedAt, now)?.hours).toLowerCase()}`
-            : ''}
+          <span className="hidden xl:inline">
+            {shown.isLatest
+              ? ` · ${newestBadgeLabel(advisoryAge(shown.issuedAt, now)?.hours).toLowerCase()}`
+              : ''}
+          </span>
           {pending ? ' …' : ''}
         </span>
       </span>

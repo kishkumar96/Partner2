@@ -17,7 +17,7 @@ import {
   Province,
 } from '@/types';
 import { CountryCode } from '@/types/thredds';
-import type { HazardScenarioSelection } from '@/data/realThreddsLayers';
+import { HAZARD_MODELLED_AREA, type HazardScenarioSelection } from '@/data/realThreddsLayers';
 import type { HazardScenarioBreakdown } from '@/utils/realDataLoader';
 import {
   HAZARD_LOSS_SCOPE_LABEL,
@@ -784,6 +784,7 @@ export default function BottomTabs({
             rows={scenarioBreakdown.sectors}
             scenario={hazardScenario}
             scenarioTotalLoss={scenarioRiskSummary?.total_loss}
+            modelledArea={HAZARD_MODELLED_AREA[countryCode]}
             onExport={exportToCSV}
           />
         )}
@@ -921,6 +922,7 @@ export default function BottomTabs({
             rows={scenarioBreakdown.assetTypes}
             scenario={hazardScenario}
             scenarioTotalLoss={scenarioRiskSummary?.total_loss}
+            modelledArea={HAZARD_MODELLED_AREA[countryCode]}
             onExport={exportToCSV}
           />
         )}

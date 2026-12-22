@@ -6,6 +6,26 @@
 import { unwrapAntimeridian } from './antimeridian';
 import { formatSummaryCurrency } from './lossFigures';
 import { readLoss } from './lossValue';
+import { readMeasure } from './forecastExposure';
+import { formatNumber } from './formatters';
+
+/** What the rings mark: reported loss (Post-disaster), or people under forecast winds (Forecast) */
+export type MarkedMeasure = 'loss' | 'people';
+
+function valueOf(props: Record<string, unknown>, measure: MarkedMeasure): number | null {
+  if (measure === 'people') {
+    const read = readMeasure(props.Exposed_Population);
+    return read.value;
+  }
+  const loss = readLoss(props.Total_Loss);
+  return loss.status === 'known' ? loss.value : null;
+}
+
+function labelOf(name: string, value: number, measure: MarkedMeasure): string {
+  return measure === 'people'
+    ? `${name}\n${formatNumber(value)} ${value === 1 ? 'person' : 'people'}`
+    : `${name}\n${formatSummaryCurrency(value)}`;
+}
 
 /** More names than this crowd each other; the table lists every area */
 export const MARKED_AREAS = 5;
@@ -21,22 +41,27 @@ function pointsOf(coordinates: unknown): Array<[number, number]> {
 
 const middle = (values: number[]) => (Math.min(...values) + Math.max(...values)) / 2;
 
-/** One labelled point for each of the areas with the largest reported loss above zero. */
+/**
+ * One labelled point for each of the areas with the largest value above zero: reported loss, or in a
+ * forecast the people under forecast winds (a small atoll such as Pukapuka has no basemap name at
+ * country scale, so without this the area the forecast is about went unnamed on the map).
+ */
 export function damagedAreaPoints(
-  areas: GeoJSON.FeatureCollection | null | undefined
+  areas: GeoJSON.FeatureCollection | null | undefined,
+  measure: MarkedMeasure = 'loss'
 ): GeoJSON.FeatureCollection<GeoJSON.Point> {
   const marked = (areas ? unwrapAntimeridian(areas).features : []).flatMap(feature => {
     const props = feature.properties ?? {};
-    const loss = readLoss(props.Total_Loss);
+    const value = valueOf(props, measure);
     const name = String(props['Region.Region'] || props.Region || '').trim();
     const points = pointsOf((feature.geometry as { coordinates?: unknown })?.coordinates);
-    if (loss.status !== 'known' || loss.value <= 0 || !name || points.length === 0) return [];
+    if (value === null || value <= 0 || !name || points.length === 0) return [];
     return [
       {
-        loss: loss.value,
+        loss: value,
         feature: {
           type: 'Feature' as const,
-          properties: { label: `${name}\n${formatSummaryCurrency(loss.value)}` },
+          properties: { label: labelOf(name, value, measure) },
           geometry: {
             type: 'Point' as const,
             coordinates: [middle(points.map(p => p[0])), middle(points.map(p => p[1]))],

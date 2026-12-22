@@ -788,7 +788,7 @@ export default function SummaryPanel({
                   data-testid="scenario-modelled-area"
                 >
                   Flood depths are modelled for {modelledArea} only, so the map opens there and the
-                  other islands of {countryName} have no scenario figures.
+                  other islands have no scenario figures.
                 </p>
               )}
               <p className="text-xs text-slate-400 leading-snug">
