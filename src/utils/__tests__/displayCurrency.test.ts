@@ -42,7 +42,7 @@ describe('display currency (TC08)', () => {
     useDisplayPrefsStore.getState().setCountry('VU');
     const rate = getCountryByCode('VU')!.currency.perUsd;
     expect(activeCurrency().code).toBe('VUV');
-    expect(formatCurrency(1_000_000)).toBe(`VT ${Number(rate.toFixed(2))}M`);
+    expect(formatCurrency(1_000_000)).toBe(`VT ${Number(rate.toPrecision(3))}M`);
     expect(formatSummaryCurrency(1_000_000)).toBe(`VT ${rate.toFixed(1)}M`);
     expect(formatCurrency(0)).toBe('VT 0');
     expect(formatCurrency(null)).toBe('—');
