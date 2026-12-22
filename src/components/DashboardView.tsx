@@ -3646,7 +3646,8 @@ export default function DashboardView({
       view: isForecastView ? 'forecast' : analysisMode === 'history' ? 'history' : 'assessment',
       eventName: activeEventRecord?.name ?? null,
       advisory: isForecastView ? mapStatusLine(advisoryStatus) : null,
-      status: null,
+      // Asked while the view loads, the figures are empty or a mode's guess: say so rather than imply none exist
+      status: isLoadingData || modeUnresolved ? 'The figures are still loading.' : null,
       currency: currencyStatement(displayCurrency),
       areaWord: countryUi.broaderAreaPlural,
       ...figures,

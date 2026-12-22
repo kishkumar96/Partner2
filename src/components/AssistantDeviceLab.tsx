@@ -184,6 +184,28 @@ export default function AssistantDeviceLab({
     }
   };
 
+  // The figures on screen as a case for the model trial (scripts/assistant-trial): works without a GPU too
+  const saveCase = () => {
+    const context = getContext();
+    const name = [context.country, context.view, context.eventName].filter(Boolean).join(' · ');
+    const file = {
+      name,
+      savedAt: new Date().toISOString(),
+      context,
+      questions: [...LAB_QUESTIONS],
+    };
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' })
+    );
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ai-helper-case-${context.country}-${context.view}.json`
+      .toLowerCase()
+      .replace(/[^a-z0-9.-]+/g, '-');
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const summary = summarise(results);
   const download = () => {
     const report = {
@@ -273,6 +295,14 @@ export default function AssistantDeviceLab({
         </>
       )}
 
+      <button
+        type="button"
+        onClick={saveCase}
+        data-testid="lab-save-case"
+        className="mt-3 inline-flex items-center gap-1.5 self-start rounded-md border border-slate-600 px-3 py-1.5 text-xs hover:bg-slate-800"
+      >
+        <Download className="h-3.5 w-3.5" /> Save the figures on screen (for the model trial)
+      </button>
       {progress && <p className="mt-2 text-xs text-slate-300">{progress}</p>}
       {error && (
         <p role="alert" className="mt-2 text-xs text-rose-300">
