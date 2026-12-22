@@ -15,7 +15,7 @@ describe('AdvancedCharts heatmap', () => {
 
   it('shows each cell at its own magnitude, $0 for an assessed zero and a dash for no figure', () => {
     render(<AdvancedCharts regionalSummary={regional} regionalSummaryBySector={bySector} />);
-    expect(screen.getByText('$34.43K')).toBeInTheDocument();
+    expect(screen.getByText('$34.4K')).toBeInTheDocument();
     expect(screen.getByText('$7')).toBeInTheDocument();
     expect(screen.getByText('$0')).toBeInTheDocument(); // Atoll B, Unknown: a figure of 0
     expect(screen.getByText('—')).toBeInTheDocument(); // Atoll B, Residential: no row

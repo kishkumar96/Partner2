@@ -18,11 +18,13 @@ describe('formatCurrency', () => {
     [999, '$999'],
     [1000, '$1K'],
     [1500, '$1.5K'],
-    [12_345, '$12.35K'], // 12.345 shown to at most two decimals
+    [12_345, '$12.3K'], // three significant figures: model estimates, not accounts
     [1_000_000, '$1M'],
     [2_500_000, '$2.5M'],
-    [164_160, '$164.16K'],
-    [11_780_000, '$11.78M'],
+    [164_160, '$164K'],
+    [306_230, '$306K'], // a review found "NZ$306.23K"
+    [21_970_000, '$22M'],
+    [11_780_000, '$11.8M'],
     [1_000_000_000, '$1B'],
     [7_569_220_132, '$7.57B'],
     // Whole units below 1,000: model estimates have no meaningful cents (a review found "NZ$600.66")
@@ -42,15 +44,15 @@ describe('formatCurrency', () => {
   it('promotes to the next magnitude when rounding crosses the boundary (TD-019)', () => {
     expect(formatCurrency(999_999)).toBe('$1M');
     expect(formatCurrency(999_999_999)).toBe('$1B');
-    expect(formatCurrency(999_995)).toBe('$1M'); // 999.995 rounds to 1,000.00 of a thousand
-    expect(formatCurrency(999_994)).toBe('$999.99K'); // still rounds to 999.99, so it stays in thousands
+    expect(formatCurrency(999_500)).toBe('$1M'); // 999.5 rounds to 1,000 of a thousand at three figures
+    expect(formatCurrency(999_499)).toBe('$999K'); // still 999, so it stays in thousands
     expect(formatCurrency(999_995_000)).toBe('$1B');
   });
 
-  it('matches the agreed table: $999, $1K, $12.35K, $1M, $1.25M, $1B', () => {
+  it('matches the table: $999, $1K, $12.3K, $1M, $1.25M, $1B', () => {
     expect(formatCurrency(999)).toBe('$999');
     expect(formatCurrency(1_000)).toBe('$1K');
-    expect(formatCurrency(12_345)).toBe('$12.35K');
+    expect(formatCurrency(12_345)).toBe('$12.3K');
     expect(formatCurrency(999_999)).toBe('$1M');
     expect(formatCurrency(1_250_000)).toBe('$1.25M');
     expect(formatCurrency(999_999_999)).toBe('$1B');

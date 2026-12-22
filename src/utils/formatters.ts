@@ -18,11 +18,18 @@ interface Magnitude {
  * null when the value is below the smallest. The caller's value is never changed: this is for display only, and a
  * detailed table or an export uses the full-precision number.
  */
-function compactMagnitude(value: number, tiers: Magnitude[]): string | null {
+function compactMagnitude(
+  value: number,
+  tiers: Magnitude[],
+  significant: number | null = null
+): string | null {
   let index = tiers.findIndex(tier => value >= tier.at);
   if (index === -1) return null;
   for (;;) {
-    const rounded = Number((value / tiers[index].at).toFixed(2));
+    const scaled = value / tiers[index].at;
+    const rounded = Number(
+      significant === null ? scaled.toFixed(2) : scaled.toPrecision(significant)
+    );
     if (rounded >= 1000 && index > 0) {
       index -= 1; // 1,000.00 of a unit is 1 of the next one up
       continue;
@@ -52,7 +59,9 @@ export function formatCurrency(
   }
   const prefix = moneyPrefix(currency, '$');
   const amount = toDisplayAmount(value, currency);
-  const compact = compactMagnitude(amount, CURRENCY_TIERS);
+  // Three significant figures ("NZ$22M", "NZ$306K", "NZ$1.25M"): these are model estimates, and two decimals
+  // ("NZ$306.23K") claimed a precision they do not have
+  const compact = compactMagnitude(amount, CURRENCY_TIERS, 3);
   if (compact !== null) return `${prefix}${compact}`;
   // Whole units only: these are model estimates, and cents ("NZ$600.66") claim a precision they do not have.
   // Under one unit (but not zero) says so rather than rounding to 0 or up to 1
