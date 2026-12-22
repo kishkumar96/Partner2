@@ -31,6 +31,8 @@ import {
   isKnown,
   windDangerColor,
   findExposureArea,
+  unavailableWords,
+  type MeasureReason,
   type ExposureBand,
   type ExposedFacility,
   type ExposureTotals,
@@ -533,12 +535,23 @@ export function ForecastExposureSummary({
                   color="purple"
                 />
                 <div className="grid grid-cols-3 gap-2 text-center">
-                  <Facility icon={HeartPulse} label="Health" value={totals.healthFacilities} />
-                  <Facility icon={GraduationCap} label="Schools" value={totals.schools} />
+                  <Facility
+                    icon={HeartPulse}
+                    label="Health"
+                    value={totals.healthFacilities}
+                    reason={area?.quality?.['exposed.healthFacilities']}
+                  />
+                  <Facility
+                    icon={GraduationCap}
+                    label="Schools"
+                    value={totals.schools}
+                    reason={area?.quality?.['exposed.schools']}
+                  />
                   <Facility
                     icon={Building2}
                     label="Evacuation centres"
                     value={totals.evacuationCentres}
+                    reason={area?.quality?.['exposed.evacuationCentres']}
                   />
                 </div>
                 {!region && priority && (
@@ -765,20 +778,26 @@ function Facility({
   icon: Icon,
   label,
   value,
+  reason,
 }: {
   icon: typeof Users;
   label: string;
-  /** null when unavailable: shown as a dash, never 0 */
+  /** null when unavailable: never shown as 0 */
   value: number | null;
+  reason?: MeasureReason;
 }) {
   return (
     <div className="rounded-lg border border-slate-700/50 bg-slate-800/80 p-2">
       <Icon className="mx-auto h-4 w-4 text-sky-300" aria-hidden="true" />
       <div
-        className="mt-1 text-sm font-semibold text-slate-100"
-        title={value === null ? 'Data unavailable for this forecast' : undefined}
+        className={
+          value === null
+            ? 'mt-1 text-xs font-medium text-slate-400'
+            : 'mt-1 text-sm font-semibold text-slate-100'
+        }
+        title={value === null ? unavailableWords(reason) : undefined}
       >
-        {formatMeasure(value)}
+        {value === null ? 'No data' : formatMeasure(value)}
       </div>
       <div className="text-xs text-slate-400">{label}</div>
     </div>

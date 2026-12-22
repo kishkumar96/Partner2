@@ -3414,6 +3414,7 @@ export async function loadAllRealData(
     areaFeatures: partnerData.riskData.regionalImpacts,
     neighbouringCountries: partnerData.riskData.neighbouringCountries,
     unreadable: partnerData.riskData.unreadable,
+    countryCode,
   });
 
   // The advisory before this one, so the dashboard can say what changed
@@ -3427,6 +3428,7 @@ export async function loadAllRealData(
       regional: bundle.regionalSummary,
       byWindSpeed: bundle.forecastByWindSpeed,
       byTrackDistance: bundle.forecastByTrackDistance,
+      countryCode,
     });
     return exposure ? { record: previous, exposure } : null;
   })();
@@ -3442,6 +3444,7 @@ export async function loadAllRealData(
             regional: bundle.regionalSummary,
             byWindSpeed: bundle.forecastByWindSpeed,
             byTrackDistance: bundle.forecastByTrackDistance,
+            countryCode,
           })
         : null;
     });

@@ -24,6 +24,12 @@ layers:
   legitimate ("no wind here") and was already read as `null`.
 - REF spells "Facilities" as `Health_Facilties` in every table. The reader accepts both spellings; any other
   rename would have read as 0.
+- **A zero can also mean "not in the inventory".** Cook Islands runs report `Health_Facilties` as 0 in every
+  column of all 31 runs on the shared API (checked 2026-12-22), while every Samoa and Tonga run counts some and
+  Cook Islands runs do count schools and evacuation centres. So the Cook Islands inventory has no health
+  facilities, and its 0 is unknown, not zero. `NOT_IN_INVENTORY` (`src/utils/forecastExposure.ts`) lists such
+  measures per country; they read as `null` with reason `not-in-inventory` and show "No data". Remove the entry
+  when the inventory gains them.
 
 So the defect is **latent**: nothing in today's data triggers it. What would: a partial or interrupted upload, a
 renamed or dropped column, a future REF version, a table joined from another source. Those are exactly the cases
