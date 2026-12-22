@@ -8,6 +8,8 @@ interface HazardScenarioBadgeProps {
   selection: HazardScenarioSelection | null;
   countryName: string;
   visible: boolean;
+  /** Where the hazard is modelled, when that is less than the whole country */
+  modelledArea?: string;
 }
 
 // Persistent, always-on-screen scenario context -- not a legend detail, a
@@ -23,6 +25,7 @@ export default function HazardScenarioBadge({
   selection,
   countryName,
   visible,
+  modelledArea,
 }: HazardScenarioBadgeProps) {
   if (!visible || !selection) {
     return null;
@@ -46,6 +49,12 @@ export default function HazardScenarioBadge({
         <span>{countryName} &middot; Modelled hazard scenario</span>
       </div>
       <dl className="mt-1 space-y-0.5 text-slate-300">
+        {modelledArea && (
+          <div className="flex gap-1">
+            <dt className="text-slate-400">Area modelled:</dt>
+            <dd>{modelledArea} only</dd>
+          </div>
+        )}
         <div className="flex gap-1">
           <dt className="text-slate-400">Dataset:</dt>
           <dd>{productLabel}</dd>

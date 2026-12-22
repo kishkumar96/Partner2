@@ -104,6 +104,8 @@ function tableOf(
 
 export function buildScenarioReport(input: {
   countryName: string;
+  /** Where the hazard is modelled, when that is less than the whole country */
+  modelledArea?: string;
   scenario: HazardScenarioSelection;
   riskSummary: Record<string, unknown> | null;
   breakdown: HazardScenarioBreakdown | null;
@@ -139,6 +141,9 @@ export function buildScenarioReport(input: {
         label: historical ? 'Event set' : 'Scenario set',
         value: HAZARD_SCENARIO_PRODUCT_LABELS[scenario.product] ?? scenario.product,
       },
+      ...(input.modelledArea
+        ? [{ label: 'Area modelled', value: `${input.modelledArea} only` }]
+        : []),
       { label: 'Sea-level rise assumed', value: `${scenario.slrScenarioM} m` },
       ...(scenario.returnPeriodYears !== null
         ? [{ label: 'Return period', value: `${scenario.returnPeriodYears} years` }]

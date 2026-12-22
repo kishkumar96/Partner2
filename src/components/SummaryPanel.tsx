@@ -85,7 +85,11 @@ import { getFilteredData } from '../stores/filteredDataStore';
 import { addKnownPopulation } from '@/utils/filterUtils';
 import { COUNTRY_CONFIGS } from '@/data/countryConfigs';
 import { HAZARD_LOSS_SCOPE_LABEL, type HazardLossScope } from '@/utils/hazardLossScope';
-import { describeHazardScenario, type HazardScenarioSelection } from '@/data/realThreddsLayers';
+import {
+  describeHazardScenario,
+  HAZARD_MODELLED_AREA,
+  type HazardScenarioSelection,
+} from '@/data/realThreddsLayers';
 import {
   areaMatchesSelection,
   normalizeEventAreaRows,
@@ -735,6 +739,7 @@ export default function SummaryPanel({
   // event analysis -- so nothing here can disagree with the map.
   if (viewMode === 'planning') {
     const countryName = selectedCountry ? COUNTRIES[selectedCountry].name : 'this country';
+    const modelledArea = selectedCountry ? HAZARD_MODELLED_AREA[selectedCountry] : undefined;
     return (
       <div
         className="w-full max-w-full h-full min-h-0 glass-panel border-l border-white/10 flex flex-col flex-shrink-0 overflow-hidden z-50 md:w-80 md:max-w-[min(320px,calc(100vw-40px))]"
@@ -754,14 +759,19 @@ export default function SummaryPanel({
               <HeroMetric
                 label={t('summary.damage')}
                 value={formatSummaryCurrency(scenarioTotals.totalLoss, displayCurrency)}
-                subtitle="National loss for this scenario"
+                subtitle={
+                  modelledArea
+                    ? `Loss on ${modelledArea}, the only island modelled`
+                    : 'National loss for this scenario'
+                }
                 icon={DollarSign}
                 color="red"
               />
               {selectedRegion && (
                 <p role="note" className="text-xs leading-snug text-amber-200/90">
-                  These are national figures: scenario losses are not split by area, so they do not
-                  change with the area you selected.
+                  {modelledArea
+                    ? `These figures are for ${modelledArea} as a whole: scenario losses are not split by area, so they do not change with the area you selected.`
+                    : 'These are national figures: scenario losses are not split by area, so they do not change with the area you selected.'}
                 </p>
               )}
               <HeroMetric
@@ -771,6 +781,16 @@ export default function SummaryPanel({
                 icon={Users}
                 color="orange"
               />
+              {modelledArea && (
+                <p
+                  role="note"
+                  className="text-xs leading-snug text-slate-300"
+                  data-testid="scenario-modelled-area"
+                >
+                  Flood depths are modelled for {modelledArea} only, so the map opens there and the
+                  other islands of {countryName} have no scenario figures.
+                </p>
+              )}
               <p className="text-xs text-slate-400 leading-snug">
                 Loss by sector and asset type for this scenario is in the Data tabs.
               </p>

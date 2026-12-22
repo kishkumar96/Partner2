@@ -7,7 +7,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { Event, Hazard, FilterState, DistrictGeoProperties } from '@/types';
 import type { BuildingProperties, RoadProperties } from '@/types/realData';
 import { CountryCode, COUNTRIES } from '@/types/thredds';
-import { RealWMSLayer } from '@/data/realThreddsLayers';
+import { HAZARD_MODELLED_AREA, RealWMSLayer } from '@/data/realThreddsLayers';
 import { formatCurrency, formatNumber, getHazardColor } from '@/utils/formatters';
 import { filterEvents } from '@/utils/filterUtils';
 import { districtsGeoJSON } from '@/data/districtsGeo';
@@ -1394,6 +1394,7 @@ export default function MapView({
           selection={hazardScenarioSelection ?? null}
           countryName={COUNTRIES[selectedCountry]?.name ?? selectedCountry}
           visible={showInundationLayer}
+          modelledArea={HAZARD_MODELLED_AREA[selectedCountry]}
         />
       )}
 
