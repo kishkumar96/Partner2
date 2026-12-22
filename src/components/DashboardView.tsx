@@ -184,6 +184,7 @@ import { animationStartIndex } from '@/utils/cycloneAnimationLoader';
 import NewAdvisoryBanner from '@/components/NewAdvisoryBanner';
 import { useNewAdvisory } from '@/utils/useNewAdvisory';
 import { hazardEventDisplay } from '@/data/hazardEventNames';
+import { useIsMobile } from '@/utils/useIsMobile';
 
 function haveSameItems(left: string[], right: string[]): boolean {
   if (left.length !== right.length) return false;
@@ -449,6 +450,7 @@ export default function DashboardView({
     createDefaultLegendSettings(countryCode)
   );
   const [showMetadata, setShowMetadata] = useState(false);
+  const isMobile = useIsMobile();
   const [filterPanelTab, setFilterPanelTab] = useState<'filters' | 'cyclone'>('filters');
   const [showCycloneControls, setShowCycloneControls] = useState(false);
   const [isCyclonePlaying, setIsCyclonePlaying] = useState(false);
@@ -4090,18 +4092,13 @@ export default function DashboardView({
                       hint: 'Basemap, shading, overlays and hazard scenario',
                       icon: <MapIcon className="h-4 w-4" />,
                       pressed: showMapControls,
+                      // Phones have a Map chip in the header; Context has a header button everywhere,
+                      // so it is not repeated here.
+                      hidden: isMobile,
                       onSelect: () => {
                         openMapPanel();
                         setShowSummary(false);
                       },
-                    },
-                    {
-                      id: 'metadata',
-                      label: showMetadata ? 'Hide context' : 'Show context',
-                      hint: 'Current scenario, filters, data source and reference date',
-                      icon: <ChevronDown className="h-4 w-4" />,
-                      pressed: showMetadata,
-                      onSelect: () => setShowMetadata(current => !current),
                     },
                     {
                       id: 'compare',
@@ -4296,7 +4293,7 @@ export default function DashboardView({
                 showMetadata ? 'translate-y-0' : '-translate-y-1'
               }`}
             >
-              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
                 <span className="rounded-full border border-blue-500/25 bg-blue-500/10 px-2.5 py-1 font-semibold text-blue-100">
                   Country: {COUNTRIES[selectedCountry].name}
                 </span>

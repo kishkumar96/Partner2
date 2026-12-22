@@ -350,7 +350,7 @@ export default function CountryComparisonModal({
 
           <div className="flex items-start gap-2 px-3 py-2.5 bg-amber-500/10 border border-amber-500/30 rounded-lg">
             <TriangleAlert className="w-3.5 h-3.5 text-amber-300 flex-shrink-0 mt-0.5" />
-            <p className="text-[11px] leading-snug text-amber-200">
+            <p className="text-xs leading-snug text-amber-200">
               &quot;Scenario-linked&quot; means the economic-damage figure updates when you change
               the map&apos;s sea-level-rise / return-period selector. &quot;Map layer only&quot;
               means real flood-hazard tiles exist for that scenario, but the dollar figures shown

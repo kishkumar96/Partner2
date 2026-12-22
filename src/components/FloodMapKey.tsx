@@ -79,12 +79,12 @@ export default function FloodMapKey({ map, scenarioKey, shallowestShownM }: Floo
         className="mt-1 h-3 rounded border border-white/10"
         style={{ background: depthScaleGradient() }}
       />
-      <div className="flex justify-between font-mono text-[10px] text-slate-300" aria-hidden="true">
+      <div className="flex justify-between font-mono text-xs text-slate-300" aria-hidden="true">
         {TICKS.map(metres => (
           <span key={metres}>{metres === DEPTH_RAMP_MAX_M ? `${metres}+` : metres}</span>
         ))}
       </div>
-      <p className="mt-1 hidden text-[10px] text-slate-400 sm:block">
+      <p className="mt-1 hidden text-xs text-slate-400 sm:block">
         {noColourText(shallowestShownM)} Click the map for a depth.
       </p>
       <button
@@ -95,7 +95,7 @@ export default function FloodMapKey({ map, scenarioKey, shallowestShownM }: Floo
       >
         {busy ? 'Finding flooding…' : current ? 'Next flooded area' : 'Zoom to flooding'}
       </button>
-      <p role="status" className="text-[10px] text-slate-400">
+      <p role="status" className="text-xs text-slate-400">
         {message?.key === scenarioKey
           ? message.text
           : current

@@ -1412,9 +1412,9 @@ export default function MapView({
       )}
 
       {showRegionalDebugPanel && regionalImpactsDebug && (
-        <div className="pointer-events-none absolute bottom-4 left-4 z-[26] max-w-[min(24rem,calc(100vw-2rem))] rounded-lg border border-cyan-400/30 bg-slate-950/90 px-3 py-2 text-[11px] text-slate-100 shadow-xl backdrop-blur">
+        <div className="pointer-events-none absolute bottom-4 left-4 z-[26] max-w-[min(24rem,calc(100vw-2rem))] rounded-lg border border-cyan-400/30 bg-slate-950/90 px-3 py-2 text-xs text-slate-100 shadow-xl backdrop-blur">
           <div className="mb-1 font-semibold text-cyan-300">Regional Debug</div>
-          <div className="grid grid-cols-2 gap-x-3 gap-y-1 font-mono text-[10px]">
+          <div className="grid grid-cols-2 gap-x-3 gap-y-1 font-mono text-xs">
             <span className="text-slate-400">country</span>
             <span>{regionalImpactsDebug.countryCode ?? 'null'}</span>
             <span className="text-slate-400">style</span>

@@ -39,7 +39,7 @@ export default function AssessmentHeadline({
       className="rounded-xl border border-slate-600/60 bg-slate-800/50 p-3 space-y-3"
     >
       <div>
-        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
           At a glance · modelled estimate
         </p>
         <p className="mt-1 text-sm leading-snug text-slate-100">{headline.sentence}</p>
@@ -47,9 +47,7 @@ export default function AssessmentHeadline({
 
       {headline.priorityAreas.length > 0 && (
         <div>
-          <p className="text-[11px] font-semibold text-slate-300">
-            Priority areas for verification
-          </p>
+          <p className="text-xs font-semibold text-slate-300">Priority areas for verification</p>
           <ol className="mt-1 space-y-1">
             {headline.priorityAreas.map(area => (
               <li key={area.name} className="flex items-start gap-2 text-xs">
@@ -73,7 +71,7 @@ export default function AssessmentHeadline({
             ))}
           </ol>
           {headline.damagedCount > headline.priorityAreas.length && (
-            <p className="mt-1 text-[11px] text-slate-400">
+            <p className="mt-1 text-xs text-slate-400">
               {headline.damagedCount - headline.priorityAreas.length} more with smaller estimates.
             </p>
           )}
@@ -81,11 +79,11 @@ export default function AssessmentHeadline({
       )}
 
       <div className="border-t border-slate-700/60 pt-2">
-        <p className="flex items-center gap-1 text-[11px] font-semibold text-amber-200">
+        <p className="flex items-center gap-1 text-xs font-semibold text-amber-200">
           <AlertTriangle className="w-3 h-3" aria-hidden="true" />
           Assessment limitations
         </p>
-        <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] leading-snug text-slate-300">
+        <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs leading-snug text-slate-300">
           {headline.limitations.map(text => (
             <li key={text}>{text}</li>
           ))}

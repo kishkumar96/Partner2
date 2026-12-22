@@ -61,7 +61,7 @@ export default function ReleaseScrubber({
     <div
       role="group"
       aria-label="Advisory release"
-      className="absolute left-1/2 top-2 z-[5] flex max-w-[calc(100%-12rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-slate-700/70 bg-slate-900/90 px-2.5 py-1.5 text-[11px] text-slate-100 shadow-lg backdrop-blur"
+      className="absolute left-1/2 top-2 z-[5] flex max-w-[calc(100%-12rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-slate-700/70 bg-slate-900/90 px-2.5 py-1.5 text-xs text-slate-100 shadow-lg backdrop-blur"
     >
       <button
         type="button"

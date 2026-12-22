@@ -69,17 +69,14 @@ const LegendSection = memo(function LegendSection({
   return (
     <fieldset className="border-none p-0 m-0" aria-labelledby={ariaLabelledBy || headingId}>
       <div className="mb-2 flex items-center justify-between gap-2">
-        <legend
-          id={headingId}
-          className="text-[10px] font-bold text-slate-300 uppercase tracking-wide"
-        >
+        <legend id={headingId} className="text-xs font-bold text-slate-300 uppercase tracking-wide">
           {title}
         </legend>
         {!readonly && (
           <button
             type="button"
             onClick={onReset}
-            className="text-[9px] text-purple-400 hover:text-purple-300 underline 
+            className="text-xs text-purple-400 hover:text-purple-300 underline 
                      focus:outline-none focus:ring-1 focus:ring-purple-400/60 focus:ring-offset-1 
                      focus:ring-offset-slate-900 rounded-sm px-1
                      transition-colors"
@@ -92,7 +89,7 @@ const LegendSection = memo(function LegendSection({
       </div>
 
       {helpText && (
-        <p className="text-[10px] text-slate-400 italic mb-2" role="note">
+        <p className="text-xs text-slate-400 italic mb-2" role="note">
           {helpText}
         </p>
       )}

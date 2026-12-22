@@ -48,7 +48,7 @@ export default function AdvisoryStatusBanner({
           data-state="unknown-time"
           data-variant="pill"
           title={text}
-          className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold leading-snug text-amber-100"
+          className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-xs font-semibold leading-snug text-amber-100"
         >
           <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0 text-amber-300" aria-hidden="true" />
           <span className="truncate">
@@ -89,7 +89,7 @@ export default function AdvisoryStatusBanner({
             ? `Not the latest forecast: ${status.newer!.count} newer, latest ${utcStamp(status.newer!.issuedAt)}`
             : noNewerSentence(hours, issued, age)
         }
-        className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold leading-snug ${
+        className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-semibold leading-snug ${
           older ? 'border-amber-400/50 bg-amber-500/15 text-amber-100' : tone.box
         }`}
       >

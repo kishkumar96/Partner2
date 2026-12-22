@@ -84,7 +84,7 @@ export default function ScenarioBreakdownTable({
       <div className="flex items-center justify-between px-4 py-2">
         <div className="text-sm text-slate-400">
           National loss by {label.toLowerCase()} for the selected hazard scenario.
-          <div className="text-[10px] text-slate-400 mt-1">
+          <div className="text-xs text-slate-400 mt-1">
             {describeHazardScenario(scenario).join(' · ')}
           </div>
         </div>

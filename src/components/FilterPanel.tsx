@@ -301,7 +301,7 @@ export default function FilterPanel({
                   past event's page */}
               <span
                 title="Figures are read from the SPC Pacific Disaster API. This names the source; it does not mean the data is real time."
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold bg-cyan-500/15 text-cyan-200 rounded border border-cyan-500/30"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-xs font-bold bg-cyan-500/15 text-cyan-200 rounded border border-cyan-500/30"
               >
                 <span className="w-1 h-1 rounded-full bg-cyan-300"></span>
                 API DATA
@@ -320,7 +320,7 @@ export default function FilterPanel({
               {showAdvancedFilters ? '← Basic' : 'Advanced →'}
             </button>
           </div>
-          <p className="mt-1 text-[10px] text-slate-400">
+          <p className="mt-1 text-xs text-slate-400">
             {showAdvancedFilters
               ? 'Advanced filter options'
               : 'Changes the figures and the data shown on the map'}
@@ -332,12 +332,12 @@ export default function FilterPanel({
           <div className="mx-3 mt-3">
             <div className="flex items-center gap-2 mb-2">
               <div className="h-px flex-1 bg-gradient-to-r from-cyan-500/0 via-cyan-500/30 to-cyan-500/0"></div>
-              <h3 className="text-[11px] font-bold uppercase tracking-wider text-cyan-300/90 px-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-cyan-300/90 px-2">
                 Data Filters
               </h3>
               <div className="h-px flex-1 bg-gradient-to-r from-cyan-500/0 via-cyan-500/30 to-cyan-500/0"></div>
             </div>
-            <p className="text-[10px] text-slate-400 mb-2 px-1">
+            <p className="text-xs text-slate-400 mb-2 px-1">
               Narrow the dataset by event, date, area level, and sector.
             </p>
           </div>
@@ -358,7 +358,7 @@ export default function FilterPanel({
               <h3 className="text-xs font-semibold text-slate-200 group-hover:text-white transition-colors">
                 Hazards
               </h3>
-              <span className="text-[10px] text-slate-400 ml-auto mr-2">
+              <span className="text-xs text-slate-400 ml-auto mr-2">
                 {filters.selectedHazards.length > 0
                   ? `${filters.selectedHazards.length} selected`
                   : 'All available'}
@@ -374,7 +374,7 @@ export default function FilterPanel({
                 aria-labelledby={accordionIds.hazards.button}
                 className="px-3 pb-3 pt-2 border-t border-cyan-500/15 bg-slate-900/35"
               >
-                <p className="mb-2 text-[10px] leading-snug text-slate-400">
+                <p className="mb-2 text-xs leading-snug text-slate-400">
                   Select a hazard to filter the analysis and show its matching map layer.
                 </p>
                 <div className="space-y-1">
@@ -407,7 +407,7 @@ export default function FilterPanel({
                           <span className="flex-1 text-xs font-medium text-slate-200">
                             {hazard.name}
                           </span>
-                          <span className="text-[9px] font-semibold text-cyan-200">
+                          <span className="text-xs font-semibold text-cyan-200">
                             {isSelected ? 'Showing' : 'Available'}
                           </span>
                         </label>
@@ -415,7 +415,7 @@ export default function FilterPanel({
                     })}
                 </div>
                 {hazardsWithAvailability.some(hazard => !hazard.isAvailable) && (
-                  <p className="mt-2 text-[10px] text-slate-500">
+                  <p className="mt-2 text-xs text-slate-500">
                     Not available for the current country or event:{' '}
                     {hazardsWithAvailability
                       .filter(hazard => !hazard.isAvailable)
@@ -444,12 +444,12 @@ export default function FilterPanel({
                   Events & Time
                 </h3>
                 {filters.selectedEvents.length > 0 && (
-                  <span className="px-1.5 py-0.5 text-[10px] font-bold bg-cyan-500/20 text-cyan-300 rounded border border-cyan-500/30">
+                  <span className="px-1.5 py-0.5 text-xs font-bold bg-cyan-500/20 text-cyan-300 rounded border border-cyan-500/30">
                     {filters.selectedEvents.length}
                   </span>
                 )}
                 {!expandedSections.temporal && (
-                  <span className="text-[10px] text-slate-400 ml-auto mr-2">
+                  <span className="text-xs text-slate-400 ml-auto mr-2">
                     {filters.selectedEvents.length > 0
                       ? `${filters.selectedEvents.length} event${filters.selectedEvents.length !== 1 ? 's' : ''}`
                       : 'All'}
@@ -469,7 +469,7 @@ export default function FilterPanel({
                   {/* Event Multi-Select Dropdown */}
                   <div>
                     <span
-                      className="block text-[10px] text-slate-400 mb-1.5 font-semibold uppercase tracking-wide"
+                      className="block text-xs text-slate-400 mb-1.5 font-semibold uppercase tracking-wide"
                       id="event-filter-label"
                     >
                       Events
@@ -491,7 +491,7 @@ export default function FilterPanel({
                     <div>
                       <label
                         htmlFor="date-from"
-                        className="block text-[10px] text-slate-400 mb-1 font-semibold"
+                        className="block text-xs text-slate-400 mb-1 font-semibold"
                       >
                         From Date
                       </label>
@@ -508,7 +508,7 @@ export default function FilterPanel({
                     <div>
                       <label
                         htmlFor="date-to"
-                        className="block text-[10px] text-slate-400 mb-1 font-semibold"
+                        className="block text-xs text-slate-400 mb-1 font-semibold"
                       >
                         To Date
                       </label>
@@ -522,7 +522,7 @@ export default function FilterPanel({
                         className="w-full px-3 py-1.5 text-xs border border-slate-600/60 hover:border-cyan-500/40 focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/30 rounded-lg bg-slate-950/50 text-white transition-colors"
                       />
                     </div>
-                    <p className="text-[10px] text-slate-400">
+                    <p className="text-xs text-slate-400">
                       Filter the time window for what appears in the map and summaries.
                     </p>
                   </div>
@@ -536,7 +536,7 @@ export default function FilterPanel({
               <div className="mx-3 mt-4">
                 <div className="flex items-center gap-2 mb-2">
                   <div className="h-px flex-1 bg-gradient-to-r from-cyan-500/0 via-cyan-500/20 to-cyan-500/0"></div>
-                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-cyan-300/70 px-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-cyan-300/70 px-2">
                     Advanced
                   </h3>
                   <div className="h-px flex-1 bg-gradient-to-r from-cyan-500/0 via-cyan-500/20 to-cyan-500/0"></div>
@@ -558,7 +558,7 @@ export default function FilterPanel({
                     Geography Level
                   </h3>
                   {!expandedSections.aggregation && (
-                    <span className="text-[10px] text-slate-400 ml-auto mr-2">
+                    <span className="text-xs text-slate-400 ml-auto mr-2">
                       {filters.aggregationLevel.charAt(0).toUpperCase() +
                         filters.aggregationLevel.slice(1)}
                     </span>
@@ -632,12 +632,12 @@ export default function FilterPanel({
                 Sectors
               </h3>
               {filters.selectedSectors.length > 0 && (
-                <span className="px-1.5 py-0.5 text-[10px] font-bold bg-cyan-500/20 text-cyan-300 rounded border border-cyan-500/30">
+                <span className="px-1.5 py-0.5 text-xs font-bold bg-cyan-500/20 text-cyan-300 rounded border border-cyan-500/30">
                   {filters.selectedSectors.length}
                 </span>
               )}
               {!expandedSections.sectors && (
-                <span className="text-[10px] text-slate-400 ml-auto mr-2">
+                <span className="text-xs text-slate-400 ml-auto mr-2">
                   {filters.selectedSectors.length > 0
                     ? `${filters.selectedSectors.length} selected`
                     : `All ${sectorsWithAvailability.filter(s => s.isAvailable).length}`}
@@ -655,7 +655,7 @@ export default function FilterPanel({
                 className="px-4 pb-3 border-t border-slate-700/40 bg-slate-900/35"
               >
                 {sectorsWithAvailability.length === 0 ? (
-                  <p className="text-[10px] text-slate-400 italic py-2">No sector data available</p>
+                  <p className="text-xs text-slate-400 italic py-2">No sector data available</p>
                 ) : (
                   <div role="radiogroup" aria-label="Sectors" className="space-y-1 mt-2">
                     {sectorsWithAvailability.map(sector => {
@@ -692,7 +692,7 @@ export default function FilterPanel({
                             {sector.name}
                           </span>
                           {!sector.isAvailable && (
-                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-600/85 text-slate-100 border border-slate-500/80 font-semibold">
+                            <span className="text-xs px-1.5 py-0.5 rounded bg-slate-600/85 text-slate-100 border border-slate-500/80 font-semibold">
                               No data
                             </span>
                           )}
@@ -709,7 +709,7 @@ export default function FilterPanel({
           <div className="mx-3 mt-4">
             <div className="flex items-center gap-2 mb-2">
               <div className="h-px flex-1 bg-gradient-to-r from-slate-700/0 via-slate-700/30 to-slate-700/0"></div>
-              <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400/90 px-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400/90 px-2">
                 Accessibility
               </h3>
               <div className="h-px flex-1 bg-gradient-to-r from-slate-700/0 via-slate-700/30 to-slate-700/0"></div>
@@ -731,7 +731,7 @@ export default function FilterPanel({
                 Keyboard access
               </h3>
               {!isDistrictListOpen && (
-                <span className="text-[10px] text-slate-400 ml-auto mr-2">
+                <span className="text-xs text-slate-400 ml-auto mr-2">
                   {geographyUi.focusAreaSingular} list
                 </span>
               )}
@@ -753,7 +753,7 @@ export default function FilterPanel({
                   onClose={() => setIsDistrictListOpen(false)}
                 />
                 {accessibleDistricts.length === 0 && (
-                  <div className="mt-2 rounded-lg border border-dashed border-slate-700/40 px-2 py-1.5 text-[10px] text-slate-400">
+                  <div className="mt-2 rounded-lg border border-dashed border-slate-700/40 px-2 py-1.5 text-xs text-slate-400">
                     No {geographyUi.focusAreaSingular.toLowerCase()} data available.
                   </div>
                 )}
@@ -765,29 +765,29 @@ export default function FilterPanel({
         {/* Keyboard Navigation Help - Compact */}
         <div className="px-4 py-2 border-t border-slate-700/50 bg-slate-900/45">
           <details className="group">
-            <summary className="flex items-center justify-between cursor-pointer list-none text-[10px] font-semibold text-slate-400 hover:text-slate-300 transition-colors py-1">
+            <summary className="flex items-center justify-between cursor-pointer list-none text-xs font-semibold text-slate-400 hover:text-slate-300 transition-colors py-1">
               <span className="flex items-center gap-1.5">
                 <Keyboard className="w-3 h-3" />
                 Shortcuts
               </span>
               <ChevronDown className="w-3 h-3 transition-transform group-open:rotate-180" />
             </summary>
-            <div className="mt-1.5 space-y-0.5 text-[10px]">
+            <div className="mt-1.5 space-y-0.5 text-xs">
               <div className="flex justify-between items-center py-1 px-1.5 rounded hover:bg-slate-800/30">
                 <span className="text-slate-400">Navigate</span>
-                <kbd className="px-1.5 py-0.5 bg-slate-800/60 border border-slate-700/50 rounded text-slate-400 font-mono text-[9px]">
+                <kbd className="px-1.5 py-0.5 bg-slate-800/60 border border-slate-700/50 rounded text-slate-400 font-mono text-xs">
                   Tab
                 </kbd>
               </div>
               <div className="flex justify-between items-center py-1 px-1.5 rounded hover:bg-slate-800/30">
                 <span className="text-slate-400">Toggle</span>
-                <kbd className="px-1.5 py-0.5 bg-slate-800/60 border border-slate-700/50 rounded text-slate-400 font-mono text-[9px]">
+                <kbd className="px-1.5 py-0.5 bg-slate-800/60 border border-slate-700/50 rounded text-slate-400 font-mono text-xs">
                   Space
                 </kbd>
               </div>
               <div className="flex justify-between items-center py-1 px-1.5 rounded hover:bg-slate-800/30">
                 <span className="text-slate-400">Close</span>
-                <kbd className="px-1.5 py-0.5 bg-slate-800/60 border border-slate-700/50 rounded text-slate-400 font-mono text-[9px]">
+                <kbd className="px-1.5 py-0.5 bg-slate-800/60 border border-slate-700/50 rounded text-slate-400 font-mono text-xs">
                   Esc
                 </kbd>
               </div>

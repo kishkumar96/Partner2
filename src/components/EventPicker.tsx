@@ -187,7 +187,7 @@ export default function EventPicker({
         // and nobody found that it opens the list
         className="mt-1 inline-flex max-w-full items-center gap-1.5 rounded-md border border-sky-400/40 bg-sky-500/10 px-2 py-0.5 text-left text-xs leading-snug text-slate-100 transition-colors hover:border-sky-300/70 hover:bg-sky-500/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 disabled:cursor-default disabled:border-slate-600/50 disabled:bg-transparent"
       >
-        <span className="flex-shrink-0 text-[10px] font-semibold uppercase tracking-wide text-sky-300">
+        <span className="flex-shrink-0 text-xs font-semibold uppercase tracking-wide text-sky-300">
           Event
         </span>
         <span className="min-w-0 truncate font-semibold">{label}</span>
@@ -224,7 +224,7 @@ export default function EventPicker({
             <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-2">
               {storms.length > 0 && (
                 <section aria-label="Forecast storms">
-                  <h3 className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-amber-300/90">
+                  <h3 className="px-2.5 pb-1 text-xs font-semibold uppercase tracking-wide text-amber-300/90">
                     Forecast
                     {stormGroups.every(group => !group.active) && (
                       <span className="ml-1.5 font-normal normal-case tracking-normal text-slate-400">
@@ -263,12 +263,12 @@ export default function EventPicker({
                               : ''}
                           </span>
                           {run.isLatest && (
-                            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-200">
+                            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-200">
                               {group.active ? 'Latest' : 'Last received'}
                             </span>
                           )}
                           {run.status && run.status !== 'complete' && (
-                            <span className="text-[11px] text-slate-400">{run.status}</span>
+                            <span className="text-xs text-slate-400">{run.status}</span>
                           )}
                         </button>
                       ))}
@@ -278,7 +278,7 @@ export default function EventPicker({
               )}
               {observed.length > 0 && (
                 <section aria-label="Observed events">
-                  <h3 className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-emerald-300/90">
+                  <h3 className="px-2.5 pb-1 text-xs font-semibold uppercase tracking-wide text-emerald-300/90">
                     Post disaster (observed)
                   </h3>
                   {observed.map(event => (

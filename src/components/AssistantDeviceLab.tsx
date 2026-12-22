@@ -280,7 +280,7 @@ export default function AssistantDeviceLab({
               ))}
             </select>
           </label>
-          <p className="mt-1 text-[11px] text-slate-500">
+          <p className="mt-1 text-xs text-slate-500">
             The first run downloads the model (roughly 0.3 to 2 GB); later runs use the
             browser&apos;s copy. Keep the map and hazard layers open while it runs.
           </p>

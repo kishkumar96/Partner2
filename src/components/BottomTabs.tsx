@@ -524,7 +524,7 @@ export default function BottomTabs({
                 {filters.aggregationLevel === 'district' &&
                   hasFinerDistrictLevel &&
                   districtRows.length === 0 && (
-                    <div className="text-[10px] text-slate-400 mt-0.5">
+                    <div className="text-xs text-slate-400 mt-0.5">
                       {geographyUi.focusAreaSingular}-level data unavailable, showing totals by{' '}
                       {geographyUi.broaderAreaSingular.toLowerCase()}
                     </div>
@@ -677,7 +677,7 @@ export default function BottomTabs({
               <div className="text-sm font-semibold text-slate-200">
                 Exposure Data ({exposureDisplayData.length} entries)
                 {hasEventOrDateFilters && (
-                  <div className="text-[10px] text-slate-400 mt-1">
+                  <div className="text-xs text-slate-400 mt-1">
                     Event and date filters are applied using the active event metadata.
                   </div>
                 )}
@@ -822,7 +822,7 @@ export default function BottomTabs({
                   Economic Damage aggregated by sector. For asset-specific details, see the
                   &ldquo;Economic by Asset&rdquo; tab.
                   {hasHazardEventOrDateFilters && (
-                    <div className="text-[10px] text-slate-400 mt-1">
+                    <div className="text-xs text-slate-400 mt-1">
                       Hazard, event, date, and sector filters are applied to these event-linked
                       economic records.
                     </div>
@@ -974,7 +974,7 @@ export default function BottomTabs({
                     }
                     return (
                       <div
-                        className="text-[11px] text-amber-200/90 mt-1"
+                        className="text-xs text-amber-200/90 mt-1"
                         data-testid="asset-total-note"
                       >
                         These assets add up to {formatCurrency(assetTotal)} of the{' '}
@@ -984,7 +984,7 @@ export default function BottomTabs({
                     );
                   })()}
                   {hasHazardEventOrDateFilters && (
-                    <div className="text-[10px] text-slate-400 mt-1">
+                    <div className="text-xs text-slate-400 mt-1">
                       Hazard, event, date, and sector filters are applied to these event-linked
                       economic records.
                     </div>

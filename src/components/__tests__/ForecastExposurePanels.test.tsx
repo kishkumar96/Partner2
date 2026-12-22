@@ -88,7 +88,7 @@ describe('Rapid Exposure Forecast framing', () => {
   it('lists operational priorities with the worst-hit area first', () => {
     render(<ForecastExposureSummary exposure={exposure} event={event} />);
     const priorities = screen.getByTestId('operational-priorities');
-    expect(priorities).toHaveTextContent('Operational priorities');
+    expect(priorities).toHaveTextContent('Exposure at a glance');
     expect(priorities.textContent!.indexOf('Sanma')).toBeLessThan(
       priorities.textContent!.indexOf('Shefa')
     );

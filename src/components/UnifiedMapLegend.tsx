@@ -408,7 +408,7 @@ export default function UnifiedMapLegend({
               <span className="text-xs font-bold text-white uppercase tracking-wider">Legend</span>
             )}
             {!isExpanded && (
-              <span className="text-[11px] font-semibold text-slate-200">
+              <span className="text-xs font-semibold text-slate-200">
                 {mode === 'loss' ? `Damage (${unit})` : 'Wind (km/h)'}
               </span>
             )}
@@ -443,7 +443,7 @@ export default function UnifiedMapLegend({
                 />
               ))}
             </div>
-            <div className="mt-0.5 flex justify-between text-[10px] text-slate-400">
+            <div className="mt-0.5 flex justify-between text-xs text-slate-400">
               <span>Lower</span>
               <span>Higher</span>
             </div>
@@ -526,7 +526,7 @@ export default function UnifiedMapLegend({
                   <div className="flex-1 min-w-0">
                     <div className="text-xs font-semibold text-slate-200">{item.label}</div>
                     {item.range && (
-                      <div className="text-[10px] font-mono text-slate-500">{item.range}</div>
+                      <div className="text-xs font-mono text-slate-500">{item.range}</div>
                     )}
                   </div>
                 </div>
@@ -684,7 +684,7 @@ export default function UnifiedMapLegend({
                       <div className="flex-1 min-w-0">
                         <div className="text-xs font-semibold text-slate-200">{item.label}</div>
                         {item.range && (
-                          <div className="text-[10px] font-mono text-slate-500">{item.range}</div>
+                          <div className="text-xs font-mono text-slate-500">{item.range}</div>
                         )}
                       </div>
                     </div>
@@ -734,7 +734,7 @@ export default function UnifiedMapLegend({
                       <div className="flex-1 min-w-0">
                         <div className="text-xs font-semibold text-slate-200">{item.label}</div>
                         {item.range && (
-                          <div className="text-[10px] font-mono text-slate-500">{item.range}</div>
+                          <div className="text-xs font-mono text-slate-500">{item.range}</div>
                         )}
                       </div>
                     </div>

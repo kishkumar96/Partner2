@@ -192,14 +192,14 @@ const LegendSymbologyPanel = memo(function LegendSymbologyPanel({
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 className="text-sm font-semibold text-slate-100">Legend Symbology</h2>
-              <p className="mt-1 text-[11px] text-slate-400">
+              <p className="mt-1 text-xs text-slate-400">
                 Define custom ranges and labels for map legends. Changes apply live.
               </p>
             </div>
             <button
               type="button"
               onClick={handleResetLegend}
-              className="text-[10px] text-purple-400 hover:text-purple-300 underline flex-shrink-0 
+              className="text-xs text-purple-400 hover:text-purple-300 underline flex-shrink-0 
                        focus:outline-none focus:ring-1 focus:ring-purple-400/60 focus:ring-offset-1 
                        focus:ring-offset-slate-900 rounded-sm px-1 transition-colors"
               title="Reset all legend settings to defaults"
@@ -213,7 +213,7 @@ const LegendSymbologyPanel = memo(function LegendSymbologyPanel({
           <button
             type="button"
             onClick={() => setShowAdvanced(prev => !prev)}
-            className="mt-2 text-[10px] text-slate-400 hover:text-slate-300 transition-colors"
+            className="mt-2 text-xs text-slate-400 hover:text-slate-300 transition-colors"
             aria-pressed={showAdvanced}
           >
             {showAdvanced ? '▼' : '▶'} Advanced: Edit numeric values
@@ -223,7 +223,7 @@ const LegendSymbologyPanel = memo(function LegendSymbologyPanel({
         {/* Validation Summary */}
         {Object.keys(validationErrors).length > 0 && (
           <div
-            className="mx-4 mt-3 p-2 bg-red-950/30 border border-red-500/30 rounded text-[10px] text-red-300"
+            className="mx-4 mt-3 p-2 bg-red-950/30 border border-red-500/30 rounded text-xs text-red-300"
             role="alert"
             aria-live="polite"
           >

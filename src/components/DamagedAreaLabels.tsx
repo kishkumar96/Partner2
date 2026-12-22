@@ -89,7 +89,7 @@ export default function DamagedAreaLabels({
 
   // Overlapping areas are skipped, so the rings are not a ranking
   return marked && farOut ? (
-    <p className="pointer-events-none absolute left-2 top-2 z-[5] max-w-[16rem] rounded bg-slate-900/85 px-2 py-1 text-left text-[10px] leading-snug text-slate-200">
+    <p className="pointer-events-none absolute left-2 top-2 z-[5] max-w-[16rem] rounded bg-slate-900/85 px-2 py-1 text-left text-xs leading-snug text-slate-200">
       Rings mark some of the hardest-hit areas. The table lists every area.
     </p>
   ) : null;

@@ -16,7 +16,7 @@ export default function ForecastLayersSection({
 }) {
   return (
     <div id={id} className="space-y-2 border-t border-slate-700/40 bg-slate-900/35 px-4 pb-3 pt-2">
-      <p className="text-[10px] text-slate-400">Adds map detail; the figures don’t change.</p>
+      <p className="text-xs text-slate-400">Adds map detail; the figures don’t change.</p>
       {controls.options.map(option => (
         <div key={option.id}>
           <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
@@ -32,10 +32,10 @@ export default function ForecastLayersSection({
               <Loader2 className="h-3 w-3 animate-spin text-sky-300" aria-hidden="true" />
             )}
           </label>
-          {option.note && <p className="ml-5 text-[10px] text-slate-400">{option.note}</p>}
+          {option.note && <p className="ml-5 text-xs text-slate-400">{option.note}</p>}
           {option.id === 'radii' && controls.shown.radii && !option.disabled && (
             <div className="ml-5 mt-1 space-y-1.5">
-              <label className="block text-[10px] text-slate-300">
+              <label className="block text-xs text-slate-300">
                 <span className="mb-0.5 block">
                   Forecast time: {controls.windRadii.steps[controls.windRadii.step]}
                 </span>
@@ -54,7 +54,7 @@ export default function ForecastLayersSection({
               <div
                 role="radiogroup"
                 aria-label="Shape of the wind radii"
-                className="inline-flex overflow-hidden rounded-md border border-slate-600 text-[10px]"
+                className="inline-flex overflow-hidden rounded-md border border-slate-600 text-xs"
               >
                 {(
                   [
@@ -79,7 +79,7 @@ export default function ForecastLayersSection({
                 ))}
               </div>
               {controls.windRadii.shape === 'smooth' && (
-                <p className="text-[10px] text-slate-400">
+                <p className="text-xs text-slate-400">
                   Rounded for looks: it can show wind reaching beyond what the advisory gives.
                 </p>
               )}
@@ -89,7 +89,7 @@ export default function ForecastLayersSection({
             <div
               role="radiogroup"
               aria-label="Time zone for the labels"
-              className="ml-5 mt-1 inline-flex overflow-hidden rounded-md border border-slate-600 text-[10px]"
+              className="ml-5 mt-1 inline-flex overflow-hidden rounded-md border border-slate-600 text-xs"
             >
               {(['utc', 'local'] as const).map(mode => (
                 <button

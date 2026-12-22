@@ -132,7 +132,7 @@ const CollapsibleLegendPanel = memo(function CollapsibleLegendPanel({
           Legend Symbology
         </h3>
         {!isExpanded && (
-          <span className="text-[10px] text-slate-400 ml-auto mr-2">Custom thresholds</span>
+          <span className="text-xs text-slate-400 ml-auto mr-2">Custom thresholds</span>
         )}
         <ChevronDown
           className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 
@@ -150,7 +150,7 @@ const CollapsibleLegendPanel = memo(function CollapsibleLegendPanel({
           aria-labelledby={headingId}
           className="px-4 pb-3 border-t border-slate-700/40 bg-slate-900/35"
         >
-          <p className="mt-3 mb-4 text-[11px] text-slate-400">
+          <p className="mt-3 mb-4 text-xs text-slate-400">
             Define custom ranges and labels for map legends. Changes apply instantly to map binning
             and legend display.
           </p>

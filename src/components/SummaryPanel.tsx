@@ -928,7 +928,7 @@ export default function SummaryPanel({
                 </span>
               </div>
               {hasActiveFilters && (
-                <span className="text-[10px] text-blue-300 font-medium">
+                <span className="text-xs text-blue-300 font-medium">
                   {csvTotals
                     ? `${csvTotals.districtCount} of ${regionalSummary?.length || 0} ${areaLabelPlural.toLowerCase()}`
                     : `${filteredEvents.length} of ${events.length} ${areaLabelPlural.toLowerCase()}`}
@@ -1020,7 +1020,7 @@ export default function SummaryPanel({
                 className="flex items-start gap-2 px-3 py-2 bg-cyan-500/10 border border-cyan-500/30 rounded-lg"
               >
                 <Info className="w-3.5 h-3.5 text-cyan-300 flex-shrink-0 mt-0.5" />
-                <p className="text-[11px] leading-snug text-cyan-100">
+                <p className="text-xs leading-snug text-cyan-100">
                   {hazardLossScopeComplete
                     ? `Figures show ${HAZARD_LOSS_SCOPE_LABEL[hazardLossScope]} only. Clear the Hazards filter to see all hazards.`
                     : `Some of this data isn't split by hazard, so parts of it still cover all hazards.`}
@@ -1033,7 +1033,7 @@ export default function SummaryPanel({
             {hazardScenarioMapActive && !scenarioRiskSummary && (
               <div className="flex items-start gap-2 px-3 py-2 bg-amber-500/10 border border-amber-500/30 rounded-lg">
                 <Hourglass className="w-3.5 h-3.5 text-amber-300 flex-shrink-0 mt-0.5" />
-                <p className="text-[11px] leading-snug text-amber-200">
+                <p className="text-xs leading-snug text-amber-200">
                   The map&apos;s hazard scenario selector (sea level rise / return period) changes
                   which flood layer is shown, but the figures above don&apos;t follow it yet for
                   this country -that needs loss modeling that hasn&apos;t been done here.
@@ -1125,7 +1125,7 @@ export default function SummaryPanel({
                                     <span className="text-slate-300 font-semibold">
                                       {formatCurrency(value * 1e6, displayCurrency)}
                                     </span>
-                                    <span className="text-slate-400 text-[10px]">•</span>
+                                    <span className="text-slate-400 text-xs">•</span>
                                     <span className="text-cyan-400 font-bold">{percentage}%</span>
                                   </div>
                                 </div>
@@ -1218,7 +1218,7 @@ export default function SummaryPanel({
                                     <span className="text-slate-300 font-semibold">
                                       {formatCurrency(value * 1e6, displayCurrency)}
                                     </span>
-                                    <span className="text-slate-400 text-[10px]">•</span>
+                                    <span className="text-slate-400 text-xs">•</span>
                                     <span className="text-cyan-400 font-bold">{percentage}%</span>
                                   </div>
                                 </div>
@@ -1274,7 +1274,7 @@ export default function SummaryPanel({
                         {t('summary.keyInsights')}
                       </h3>
                       {hasActiveFilters && (
-                        <span className="ml-auto px-2 py-0.5 bg-blue-500/20 text-blue-300 text-[10px] font-bold rounded-full">
+                        <span className="ml-auto px-2 py-0.5 bg-blue-500/20 text-blue-300 text-xs font-bold rounded-full">
                           FILTERED
                         </span>
                       )}
@@ -1390,7 +1390,7 @@ export default function SummaryPanel({
                         {t('summary.highlights')}
                       </h4>
                       {hasActiveFilters && (
-                        <span className="px-2 py-0.5 bg-blue-500/20 text-blue-300 text-[10px] font-bold rounded-full">
+                        <span className="px-2 py-0.5 bg-blue-500/20 text-blue-300 text-xs font-bold rounded-full">
                           FILTERED
                         </span>
                       )}
@@ -1609,14 +1609,14 @@ export default function SummaryPanel({
                             {areaLabelPlural} with Estimated Damage
                           </h4>
                           {hasActiveFilters && (
-                            <span className="px-2 py-0.5 bg-blue-500/20 text-blue-300 text-[10px] font-bold rounded-full">
+                            <span className="px-2 py-0.5 bg-blue-500/20 text-blue-300 text-xs font-bold rounded-full">
                               FILTERED
                             </span>
                           )}
                         </div>
 
                         {/* Table Header */}
-                        <div className="flex items-center justify-between text-[11px] font-semibold text-slate-400 uppercase tracking-wider pb-2 border-b border-slate-700">
+                        <div className="flex items-center justify-between text-xs font-semibold text-slate-400 uppercase tracking-wider pb-2 border-b border-slate-700">
                           <span>#</span>
                           <span className="ml-2">{areaLabelSingular}</span>
                           <span className="ml-auto">Damage</span>
@@ -1750,7 +1750,7 @@ export default function SummaryPanel({
               </span>
             </div>
             {hasActiveFilters && (
-              <span className="text-[10px] text-blue-300 font-medium">
+              <span className="text-xs text-blue-300 font-medium">
                 {filteredEvents.length} of {events.length} {areaLabelPlural.toLowerCase()}
               </span>
             )}
@@ -2000,7 +2000,7 @@ export default function SummaryPanel({
               </span>
             </div>
             {hasActiveFilters && (
-              <span className="text-[10px] text-blue-300 font-medium">
+              <span className="text-xs text-blue-300 font-medium">
                 {filteredEvents.length} of {events.length} {areaLabelPlural.toLowerCase()}
               </span>
             )}
@@ -2008,7 +2008,7 @@ export default function SummaryPanel({
           {(filters.selectedHazards.length > 0 ||
             filters.dateRange.start ||
             filters.dateRange.end) && (
-            <div className="text-[10px] text-slate-400">
+            <div className="text-xs text-slate-400">
               Pre-aggregated CSV damage metrics may remain broader than the active hazard/date
               filters when the source data has no matching event-level breakdown.
             </div>
@@ -2202,7 +2202,7 @@ export default function SummaryPanel({
                     </div>
                   </div>
                   {totalBuildings === null && (
-                    <p className="text-[11px] text-slate-400 mb-3">
+                    <p className="text-xs text-slate-400 mb-3">
                       Shares of the building stock need the total inventory, which this data does
                       not include.
                     </p>
@@ -2250,7 +2250,7 @@ export default function SummaryPanel({
                     Asset Value Analysis
                   </h4>
                   {totalValue === null && (
-                    <p className="text-[11px] text-slate-400 mb-3">
+                    <p className="text-xs text-slate-400 mb-3">
                       The total value of all assets is not in this data, so shares of it cannot be
                       worked out.
                     </p>
@@ -2326,7 +2326,7 @@ export default function SummaryPanel({
               </span>
             </div>
             {hasActiveFilters && (
-              <span className="text-[10px] text-blue-300 font-medium">
+              <span className="text-xs text-blue-300 font-medium">
                 {filteredEvents.length} of {events.length} {areaLabelPlural.toLowerCase()}
               </span>
             )}

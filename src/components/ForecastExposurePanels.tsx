@@ -594,7 +594,7 @@ export function ForecastExposureSummary({
   );
 }
 
-/** What responders act on first: facilities, floodplain overlap, road length, worst-hit areas. */
+/** Exposure at a glance: floodplains, road length, worst-hit areas. Named apart from the Operational priority panel, which ranks areas Red / Amber / Green. */
 function OperationalPriorities({ exposure }: { exposure: ForecastExposure }) {
   const p = operationalPriorities(exposure);
   return (
@@ -602,7 +602,7 @@ function OperationalPriorities({ exposure }: { exposure: ForecastExposure }) {
       className="space-y-2 rounded-lg border border-slate-700/50 bg-slate-800/60 p-3"
       data-testid="operational-priorities"
     >
-      <p className="text-xs font-semibold text-slate-200">Operational priorities</p>
+      <p className="text-xs font-semibold text-slate-200">Exposure at a glance</p>
       <ul className="space-y-1 text-xs text-slate-300">
         <li className="flex items-center gap-2">
           <Waves className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />

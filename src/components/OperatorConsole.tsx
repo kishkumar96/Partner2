@@ -109,7 +109,7 @@ export function previewTrackCsv(
 function RunnerBadge({ runner }: { runner: Runner }) {
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${
         runner.online ? 'bg-emerald-500/15 text-emerald-200' : 'bg-amber-500/15 text-amber-200'
       }`}
     >
@@ -452,7 +452,7 @@ export default function OperatorConsole() {
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="font-semibold text-slate-100">Run {run.id}</span>
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATUS_STYLE[run.status]}`}
+                  className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_STYLE[run.status]}`}
                 >
                   {run.status}
                 </span>
