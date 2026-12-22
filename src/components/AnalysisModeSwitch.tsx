@@ -25,8 +25,9 @@ export const ANALYSIS_MODES: Record<
     active: 'bg-amber-500/20 text-amber-200',
   },
   assessment: {
-    label: 'Post-disaster Assessment',
-    question: 'Post-event: what damage and loss occurred?',
+    // "(modelled)": the figures are a model's estimate of the damage, not damage that was observed
+    label: 'Post-disaster (modelled)',
+    question: 'After the event: what damage and loss does the model estimate?',
     status: 'Post-event impact',
     active: 'bg-emerald-500/20 text-emerald-200',
   },
