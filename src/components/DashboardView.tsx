@@ -439,7 +439,8 @@ export default function DashboardView({
   // entry, so the browser's Back button returns to the previous view instead of leaving the app.
   // Defaults the page settles on itself still replace the address.
   const userNavigatedRef = useRef(false);
-  const initialShowMapControls = urlState.showMapControls ?? true;
+  // A link that opens Filters (they share the left column) starts with map controls closed
+  const initialShowMapControls = urlState.showMapControls ?? !urlState.showFilters;
   const [showFilters, setShowFilters] = useState(
     initialShowMapControls ? false : (urlState.showFilters ?? false)
   );
@@ -800,7 +801,7 @@ export default function DashboardView({
     }
 
     // Restore map view if present in URL
-    if (urlState.center && urlState.zoom) {
+    if (urlState.center && urlState.zoom !== undefined) {
       mapInstance.jumpTo({
         center: [urlState.center.lng, urlState.center.lat],
         zoom: urlState.zoom,
@@ -2010,6 +2011,11 @@ export default function DashboardView({
       ? 'forecast'
       : 'assessment';
 
+  // A forecast has no damage to extrude buildings by
+  useEffect(() => {
+    if (analysisMode === 'forecast' && extrusionMode === 'loss') setExtrusionMode('none');
+  }, [analysisMode, extrusionMode]);
+
   // The guided tour: its steps depend on the mode, so they come after it
   const tourSteps = useMemo<GuidedTourStep[]>(() => {
     const baseSteps: GuidedTourStep[] = [
@@ -2272,7 +2278,7 @@ export default function DashboardView({
   // away from the storm, which reads as "no storm on the map". A shared link
   // that names a view keeps it, and a run is framed once so panning is never undone.
   const framedForecastRef = useRef<string | null>(null);
-  const respectUrlViewRef = useRef(Boolean(urlState.center && urlState.zoom));
+  const respectUrlViewRef = useRef(Boolean(urlState.center && urlState.zoom !== undefined));
   // Every other mode is about the islands themselves: back to the country's own view when one
   // is chosen. Coming from Forecast the map would otherwise stay on the storm, where scenario
   // layers are too small to draw and the map opens blank.
@@ -4313,7 +4319,9 @@ export default function DashboardView({
                 <span className="rounded-full border border-slate-600/60 bg-slate-800/60 px-2.5 py-1">
                   Source: {devDataSourceLabel || 'Pacific Disaster Impact & Exposure local dataset'}
                 </span>
-                {(analysisMode === 'forecast' || analysisMode === 'assessment') && (
+                {/* An assessment names the agency only when it has one: most have no forecast track behind them */}
+                {(analysisMode === 'forecast' ||
+                  (analysisMode === 'assessment' && !!activeEventRecord?.trackAgency)) && (
                   // The agency, not the API it came through, is what says whose forecast this is (TC03)
                   <span
                     className="rounded-full border border-slate-600/60 bg-slate-800/60 px-2.5 py-1"
@@ -4494,6 +4502,7 @@ export default function DashboardView({
               on3DViewToggle={setIs3DView}
               extrusionMode={extrusionMode}
               onExtrusionModeChange={setExtrusionMode}
+              hideLossExtrusion={analysisMode === 'forecast'}
               extrusionExaggeration={extrusionExaggeration}
               onExtrusionExaggerationChange={setExtrusionExaggeration}
               // Forecast mode gets only the cyclone row (the animation); the other overlays
@@ -4816,36 +4825,53 @@ export default function DashboardView({
             />
           )}
           {showAnalytics && (modeUnresolved || figuresStale) && <LoadingDataWorkspace />}
-          {showAnalytics && !modeUnresolved && (isPlanningMode || !forecastExposure) && (
-            <BottomTabs
-              events={countryEvents}
-              hazards={hazards}
-              sectors={sectors}
-              exposureData={exposureData}
-              economicDamageData={economicDamageData}
-              sectorEconomicData={scopedRisk.sectorEconomicData}
-              assetEconomicData={scopedRisk.assetEconomicData}
-              filters={filters}
-              districts={resolvedDistricts}
-              provinces={resolvedProvinces}
-              selectedRegion={selectedRegion}
-              impactByAssetType={scopedRisk.impactByAssetType}
-              impactBySector={scopedRisk.impactBySector}
-              regionalSummary={scopedRisk.regionalSummary}
-              regionalSummaryBySector={scopedRisk.regionalSummaryBySector}
-              regionalImpacts={scopedRisk.regionalImpactsGeoJSON}
-              hazardLossScope={hazardLossScope}
-              hazardLossScopeComplete={scopedRisk.complete}
-              damagedRoads={damagedRoads}
-              onZoomToAsset={handleZoomToAsset}
-              onRequestDamageData={handleRequestDamageData}
-              countryCode={selectedCountry}
-              hazardScenario={isPlanningMode ? effectiveHazardScenario : null}
-              scenarioRiskSummary={isPlanningMode ? hazardScenarioRiskSummary : null}
-              scenarioBreakdown={isPlanningMode ? hazardScenarioBreakdown : null}
-              viewMode={viewMode}
-            />
-          )}
+          {showAnalytics &&
+            !modeUnresolved &&
+            !figuresStale &&
+            !isPlanningMode &&
+            analysisMode === 'forecast' &&
+            !forecastExposure && (
+              <div
+                className="flex-shrink-0 border-t border-white/10 px-4 py-3 text-xs text-slate-300"
+                data-testid="forecast-no-tables"
+              >
+                No exposure tables for this advisory: its forecast results are not available. Damage
+                tables belong to Post-disaster (modelled).
+              </div>
+            )}
+          {/* An advisory without results is still a forecast: it must not fall through to damage tables */}
+          {showAnalytics &&
+            !modeUnresolved &&
+            (isPlanningMode || analysisMode === 'assessment') && (
+              <BottomTabs
+                events={countryEvents}
+                hazards={hazards}
+                sectors={sectors}
+                exposureData={exposureData}
+                economicDamageData={economicDamageData}
+                sectorEconomicData={scopedRisk.sectorEconomicData}
+                assetEconomicData={scopedRisk.assetEconomicData}
+                filters={filters}
+                districts={resolvedDistricts}
+                provinces={resolvedProvinces}
+                selectedRegion={selectedRegion}
+                impactByAssetType={scopedRisk.impactByAssetType}
+                impactBySector={scopedRisk.impactBySector}
+                regionalSummary={scopedRisk.regionalSummary}
+                regionalSummaryBySector={scopedRisk.regionalSummaryBySector}
+                regionalImpacts={scopedRisk.regionalImpactsGeoJSON}
+                hazardLossScope={hazardLossScope}
+                hazardLossScopeComplete={scopedRisk.complete}
+                damagedRoads={damagedRoads}
+                onZoomToAsset={handleZoomToAsset}
+                onRequestDamageData={handleRequestDamageData}
+                countryCode={selectedCountry}
+                hazardScenario={isPlanningMode ? effectiveHazardScenario : null}
+                scenarioRiskSummary={isPlanningMode ? hazardScenarioRiskSummary : null}
+                scenarioBreakdown={isPlanningMode ? hazardScenarioBreakdown : null}
+                viewMode={viewMode}
+              />
+            )}
         </div>
 
         {/* Right Summary Panel */}

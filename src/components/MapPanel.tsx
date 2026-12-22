@@ -158,6 +158,8 @@ interface MapPanelProps {
   on3DViewToggle?: (enabled: boolean) => void;
   extrusionMode?: 'none' | 'loss' | 'wind';
   onExtrusionModeChange?: (mode: 'none' | 'loss' | 'wind') => void;
+  /** Hide the Damage source where the view shows no damage (a forecast is exposure, not damage) */
+  hideLossExtrusion?: boolean;
   extrusionExaggeration?: number;
   onExtrusionExaggerationChange?: (value: number) => void;
 
@@ -223,6 +225,7 @@ const MapPanel = memo(function MapPanel({
   on3DViewToggle,
   extrusionMode = 'none',
   onExtrusionModeChange,
+  hideLossExtrusion = false,
   extrusionExaggeration = 1,
   onExtrusionExaggerationChange,
   legendSettings,
@@ -1313,29 +1316,33 @@ const MapPanel = memo(function MapPanel({
                         <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-400">
                           Extrusion Source
                         </span>
-                        <div className="grid grid-cols-3 gap-2">
+                        <div
+                          className={`grid gap-2 ${hideLossExtrusion ? 'grid-cols-2' : 'grid-cols-3'}`}
+                        >
                           {[
                             { value: 'none', label: 'None' },
                             { value: 'loss', label: 'Damage' },
                             { value: 'wind', label: 'Wind' },
-                          ].map(option => (
-                            <button
-                              key={option.value}
-                              type="button"
-                              disabled={extrusionControlsDisabled}
-                              aria-pressed={extrusionMode === option.value}
-                              onClick={() =>
-                                onExtrusionModeChange(option.value as 'none' | 'loss' | 'wind')
-                              }
-                              className={`rounded-lg px-2 py-1.5 text-xs font-semibold transition-all ${
-                                extrusionMode === option.value
-                                  ? 'border border-purple-500/35 bg-purple-500/12 text-purple-200'
-                                  : 'border border-slate-700/60 text-slate-300 hover:bg-slate-800/40 hover:text-white'
-                              } ${extrusionControlsDisabled ? 'cursor-not-allowed opacity-50' : ''}`}
-                            >
-                              {option.label}
-                            </button>
-                          ))}
+                          ]
+                            .filter(option => !(hideLossExtrusion && option.value === 'loss'))
+                            .map(option => (
+                              <button
+                                key={option.value}
+                                type="button"
+                                disabled={extrusionControlsDisabled}
+                                aria-pressed={extrusionMode === option.value}
+                                onClick={() =>
+                                  onExtrusionModeChange(option.value as 'none' | 'loss' | 'wind')
+                                }
+                                className={`rounded-lg px-2 py-1.5 text-xs font-semibold transition-all ${
+                                  extrusionMode === option.value
+                                    ? 'border border-purple-500/35 bg-purple-500/12 text-purple-200'
+                                    : 'border border-slate-700/60 text-slate-300 hover:bg-slate-800/40 hover:text-white'
+                                } ${extrusionControlsDisabled ? 'cursor-not-allowed opacity-50' : ''}`}
+                              >
+                                {option.label}
+                              </button>
+                            ))}
                         </div>
                         {!is3DView && (
                           <p className="mt-1.5 text-xs text-slate-400">

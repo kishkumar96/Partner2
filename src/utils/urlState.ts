@@ -150,7 +150,10 @@ export function serializeMapState(
   }
   if (state.storyMode) params.set('story', 'true');
   if (state.showFilters) params.set('filters', 'true');
-  if (state.showMapControls) params.set('map', 'true');
+  // Both states are written: a link without "map" opens map controls unless it opens Filters, which share
+  // their column, so a closed panel must be said explicitly
+  if (state.showMapControls === false) params.set('map', 'off');
+  else if (state.showMapControls) params.set('map', 'true');
   // The summary is open by default, so only closing it is written (TC14); "summary=true" is still read
   if (state.showSummary === false) params.set('summary', 'off');
   if (state.viewMode) params.set('mode', state.viewMode);
@@ -203,7 +206,7 @@ const ZOOM_RANGE = { min: 0, max: 22 } as const;
  *   lat -90..90, lng -180..180 (both needed)   zoom 0..22            plain decimals only (no 1e2, 12abc, NaN)
  *   cyclone, hazRp: whole numbers              hazSlr 0..10 m        advisory: letters, digits, _ and -, not first -
  *   agg, style, mode, panel: known words       map, filters, summary, story: only "true" turns them on
- *                                               summary=off closes the summary (the default is open)
+ *                                               summary=off and map=off close them (both open by default)
  *   dateStart, dateEnd: real YYYY-MM-DD        lists: up to 50 plain items of up to 100 characters
  *   basemap: a known name, or an https:// style address
  *   hazProduct: a known product (the scenario is ignored whole if it is not)
@@ -367,7 +370,8 @@ export function inspectMapState(params: URLSearchParams): {
 
   if (flag('story')) state.storyMode = true;
   if (flag('filters')) state.showFilters = true;
-  if (flag('map')) state.showMapControls = true;
+  if (single('map') === 'off') state.showMapControls = false;
+  else if (flag('map')) state.showMapControls = true;
   if (single('summary') === 'off') state.showSummary = false;
   else if (flag('summary')) state.showSummary = true;
   const panel = word('panel', SHARED_MOBILE_PANELS as readonly SharedMobilePanel[]);
