@@ -94,6 +94,31 @@ describe('Rapid Exposure Forecast framing', () => {
     );
   });
 
+  it('keeps a tab its parent holds, so a reload of the tables does not reset it', () => {
+    const onTabChange = jest.fn();
+    const { unmount } = render(
+      <ForecastExposureTables
+        exposure={exposure}
+        areaLabel="Province"
+        tab="wind"
+        onTabChange={onTabChange}
+      />
+    );
+    expect(screen.getByRole('tab', { name: 'By forecast wind' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'By distance from track' }));
+    expect(onTabChange).toHaveBeenCalledWith('distance');
+    unmount();
+    // Mounted again (as after a reload), the parent's tab is back
+    render(<ForecastExposureTables exposure={exposure} areaLabel="Province" tab="wind" />);
+    expect(screen.getByRole('tab', { name: 'By forecast wind' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+  });
+
   it('repeats the framing above the tables', () => {
     render(<ForecastExposureTables exposure={exposure} areaLabel="Province" />);
     expect(screen.getByTestId('forecast-signal')).toHaveTextContent(

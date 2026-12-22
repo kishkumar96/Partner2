@@ -812,7 +812,7 @@ function DangerBar({ band, share }: { band: ExposureBand; share: number }) {
   );
 }
 
-type ForecastTab = 'regions' | 'wind' | 'distance' | 'facilities';
+export type ForecastTab = 'regions' | 'wind' | 'distance' | 'facilities';
 
 const COLUMNS: Array<{
   key: keyof ExposureTotals;
@@ -858,14 +858,27 @@ export function ForecastExposureTables({
   areaLabel,
   selectedRegion,
   onRegionSelect,
+  tab: tabProp,
+  onTabChange,
 }: {
   exposure: ForecastExposure;
   areaLabel: string;
   selectedRegion?: string | null;
   onRegionSelect?: (region: string) => void;
+  /**
+   * The tab, when the parent keeps it: the tables are swapped for a loading state while another advisory
+   * loads, and a tab kept here would be lost each time (a review: stepping back an advisory reset it)
+   */
+  tab?: ForecastTab;
+  onTabChange?: (tab: ForecastTab) => void;
 }) {
   const t = useT();
-  const [tab, setTab] = useState<ForecastTab>('regions');
+  const [ownTab, setOwnTab] = useState<ForecastTab>('regions');
+  const tab = tabProp ?? ownTab;
+  const setTab = (next: ForecastTab) => {
+    setOwnTab(next);
+    onTabChange?.(next);
+  };
   const [showUnexposed, setShowUnexposed] = useState(false);
   // Areas with nothing under forecast winds are not counted: "(6)" read as six provinces exposed
   const exposedAreaCount = exposure.regions.filter(area => !nothingExposed(area.exposed)).length;
