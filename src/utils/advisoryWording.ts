@@ -1,5 +1,5 @@
 import { STALE_AFTER_HOURS } from '@/utils/forecastBriefing';
-import { STORM_ACTIVE_WITHIN_HOURS } from '@/utils/forecastRuns';
+import { stormActiveWithinHours } from '@/utils/forecastRuns';
 import type { AdvisoryStatus } from '@/utils/forecastInsight';
 import { utcStamp } from '@/utils/forecastInsight';
 import { defaultThresholds } from '@/utils/responsePriority';
@@ -18,6 +18,8 @@ import { defaultThresholds } from '@/utils/responsePriority';
  *   12 h to 48 h      overdue  still the newest, but nothing newer has come in
  *   over 48 h         quiet    "No active cyclone": the storm is a past one, its advisory "Last received" (TC12)
  *
+ * 48 h is the default; a country's `stormActiveWithinHours` in config/countries replaces it.
+ *
  * Separate rule, not changed here: priorities are greyed out after 24 h (responsePriority staleAfterHours).
  */
 export type NewestAdvisoryState = 'current' | 'overdue' | 'quiet';
@@ -27,10 +29,11 @@ export const NO_ACTIVE_CYCLONE = 'No active cyclone';
 
 export function newestAdvisoryState(
   hours: number | null | undefined,
-  staleAfterHours: number = STALE_AFTER_HOURS
+  staleAfterHours: number = STALE_AFTER_HOURS,
+  activeWithinHours: number = stormActiveWithinHours()
 ): NewestAdvisoryState {
   if (hours === null || hours === undefined || !Number.isFinite(hours)) return 'overdue';
-  if (hours > STORM_ACTIVE_WITHIN_HOURS) return 'quiet';
+  if (hours > activeWithinHours) return 'quiet';
   return hours > staleAfterHours ? 'overdue' : 'current';
 }
 

@@ -75,6 +75,12 @@ It shows as "no data yet" (`dataAvailable: false`) until it has data. To give it
 themselves are provisioned on the THREDDS server, not here). Its areas (districts, provinces) and its hazard and
 sector lists still live in `src/data/countryConfigs.ts` and are the next piece to move.
 
+## Settings a country agrees
+
+- **`stormActiveWithinHours`** (TC12): how long after a storm's newest advisory it still counts as active, 12 to 168
+  hours. After that the dashboard says "No active cyclone" and calls the advisory "Last received". Left out, it is the
+  provisional 48 h. Set it when the country's focal point confirms a value, e.g. `"stormActiveWithinHours": 72`.
+
 ## Notes on individual countries
 
 - **Cook Islands** (`cook-islands.json`): the map opens centred on Rarotonga at zoom 11, because Rarotonga is the only

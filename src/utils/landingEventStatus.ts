@@ -3,6 +3,7 @@ import {
   newestAdvisoryState,
   type NewestAdvisoryState,
 } from '@/utils/advisoryWording';
+import { stormActiveWithinHours } from '@/utils/forecastRuns';
 
 const DAY_MS = 24 * 3600 * 1000;
 
@@ -39,7 +40,9 @@ export function ageLabel(date: string, now: number): string | null {
  */
 export function landingEventStatus(
   event: { date: string; eventKind?: string; isForecast?: boolean; trackIssuedTime?: string },
-  now: number = Date.now()
+  now: number = Date.now(),
+  /** The landing page shows every country, so each card says whose limit applies */
+  countryCode?: string
 ): LandingEventStatus {
   const isForecast = event.eventKind === 'forecast' || (!event.eventKind && event.isForecast);
   if (!isForecast) {
@@ -62,7 +65,11 @@ export function landingEventStatus(
       headline: null,
     };
   }
-  const state = newestAdvisoryState((now - ms) / 3_600_000);
+  const state = newestAdvisoryState(
+    (now - ms) / 3_600_000,
+    undefined,
+    stormActiveWithinHours(countryCode)
+  );
   if (state === 'quiet') {
     return {
       dateLabel: 'Last advisory issued',

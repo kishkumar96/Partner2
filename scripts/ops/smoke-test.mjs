@@ -9,6 +9,11 @@
  * INSECURE=1 (ignore TLS errors; for a machine whose browser lacks the site's CA; leave it off for a real check:
  * the point of running over normal TLS is to prove the basemap and the hazard store load for a real user).
  *
+ * Behind a TLS-inspecting proxy (Zscaler re-signs every site), the test browser has its own certificate store and
+ * rejects the proxy's certificates, though the machine trusts them. When NODE_EXTRA_CA_CERTS names the proxy's
+ * root (as on the SPC laptops), the browser's requests are made by Node instead, which trusts that root as well
+ * as the public ones and still refuses a bad certificate, so INSECURE=1 is not needed. NODE_TRUST=0 turns it off.
+ *
  * It exits 0 when every check passes, 1 when any fails. A WARN does not fail the run; it names something to look at.
  * It reads the site only: no uploads, no clicks that change data. Exports are checked from the on-screen preview and
  * a download that is discarded.
@@ -35,6 +40,27 @@ const context = await browser.newContext({
   ignoreHTTPSErrors: process.env.INSECURE === '1',
   acceptDownloads: true,
 });
+const failedTls = [];
+const viaNode =
+  process.env.INSECURE !== '1' &&
+  !!process.env.NODE_EXTRA_CA_CERTS &&
+  process.env.NODE_TRUST !== '0';
+if (viaNode) {
+  console.log(
+    `TLS: requests made by Node, trusting ${process.env.NODE_EXTRA_CA_CERTS} and the public roots`
+  );
+  await context.route('**/*', async route => {
+    try {
+      await route.fulfill({ response: await route.fetch() });
+    } catch (error) {
+      // A refused certificate or an unreachable host: fail the request as the browser would
+      await route.abort('failed').catch(() => {});
+      failedTls.push(
+        `${route.request().url().replace(/\?.*/, '')}: ${String(error).split('\n')[0]}`
+      );
+    }
+  });
+}
 const page = await context.newPage();
 const failedRequests = new Map();
 const consoleErrors = [];
@@ -219,6 +245,10 @@ try {
   await browser.close();
 }
 
+if (failedTls.length) {
+  console.log(`\nRequests Node refused (${failedTls.length}), first few:`);
+  for (const line of [...new Set(failedTls)].slice(0, 5)) console.log(`  ${line}`);
+}
 const failed = results.filter(r => r.status === 'FAIL').length;
 const warned = results.filter(r => r.status === 'WARN').length;
 console.log(`\n${results.length - failed - warned} passed, ${failed} failed, ${warned} warnings`);
