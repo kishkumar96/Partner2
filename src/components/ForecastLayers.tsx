@@ -18,6 +18,7 @@ import {
   FLOODPLAIN_COLOR,
   PRIORITY_COLORS,
   ORIGIN_COLORS,
+  OTHER_AGENCY_COLOR,
   TRACK_COLOR,
   WIND_RADIUS_COLORS,
 } from '@/utils/forecastColors';
@@ -44,7 +45,8 @@ type OverlayId =
   | 'path'
   | 'releases'
   | 'times'
-  | 'radii';
+  | 'radii'
+  | 'agencies';
 
 const SOURCES: Record<OverlayId, string> = {
   track: 'forecast-cyclone-track',
@@ -58,6 +60,7 @@ const SOURCES: Record<OverlayId, string> = {
   releases: 'forecast-advisory-tracks',
   times: 'forecast-track-times',
   radii: 'forecast-wind-radii',
+  agencies: 'forecast-other-agency-track',
 };
 
 function escapeHtml(value: unknown): string {
@@ -290,6 +293,47 @@ function addOverlay(
       },
       getBeforeLayerId(map, 'forecast-advisory-tracks')
     );
+  }
+
+  if (id === 'agencies') {
+    // Another agency's forecast of the same storm (TC03): as strong as the track on screen, in its own colour
+    // and dashed, so the two read as two forecasts rather than one track and its history
+    map.addLayer(
+      {
+        id: 'forecast-other-agency-track-casing',
+        type: 'line',
+        source,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#ffffff', 'line-width': 5, 'line-opacity': 0.8 },
+      },
+      getBeforeLayerId(map, 'forecast-other-agency-track-casing')
+    );
+    map.addLayer(
+      {
+        id: 'forecast-other-agency-track',
+        type: 'line',
+        source,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': OTHER_AGENCY_COLOR,
+          'line-width': 3,
+          'line-dasharray': [3, 1.5],
+        } as maplibregl.LineLayerSpecification['paint'],
+      },
+      getBeforeLayerId(map, 'forecast-other-agency-track')
+    );
+    onClick('forecast-other-agency-track', e => {
+      const props = (e.features?.[0]?.properties ?? {}) as Record<string, unknown>;
+      new maplibregl.Popup({ maxWidth: '280px' })
+        .setLngLat(e.lngLat)
+        .setHTML(
+          popupHtml(`Track from ${String(props.agency ?? 'another agency')}`, [
+            ['Issued', String(props.label ?? props.issuedAt ?? 'not recorded')],
+            ['Figures', 'Not shown: the figures are for the track on screen'],
+          ])
+        )
+        .addTo(map);
+    });
   }
 
   if (id === 'path') {
@@ -622,6 +666,7 @@ function removeOverlay(map: MapLibreMap, id: OverlayId) {
     releases: ['forecast-advisory-tracks'],
     times: ['forecast-track-times-label', 'forecast-track-times-dot'],
     radii: ['forecast-wind-radii-line', 'forecast-wind-radii-fill'],
+    agencies: ['forecast-other-agency-track', 'forecast-other-agency-track-casing'],
   };
   try {
     for (const layer of layers[id]) if (map.getLayer(layer)) map.removeLayer(layer);
@@ -709,6 +754,16 @@ export default function ForecastLayers({
       )}
       <ForecastLegend
         active={active}
+        otherAgencies={
+          data.agencies
+            ? data.agencies.features
+                .map(f => {
+                  const p = (f.properties ?? {}) as { agency?: string; label?: string };
+                  return `${p.agency ?? 'Other agency'} track, issued ${p.label ?? 'time not recorded'}`;
+                })
+                .join('; ')
+            : null
+        }
         timeZone={controls.timeZoneName}
         period={controls.period}
         status={status}
@@ -737,7 +792,10 @@ export function ForecastLegend({
   period,
   status,
   facilitiesNeedZoom = false,
+  otherAgencies = null,
 }: {
+  /** The other agencies' tracks drawn, as "RSMC Nadi track, issued 18 Nov 10Z" (TC03) */
+  otherAgencies?: string | null;
   /** Facilities are switched on but too many to draw at this scale */
   facilitiesNeedZoom?: boolean;
   /** Which advisory this is, e.g. "Latest received advisory · issued ... · priorities may be out of date" */
@@ -836,6 +894,7 @@ export function ForecastLegend({
             active.path ||
             active.releases ||
             active.radii ||
+            active.agencies ||
             active.times) && (
             <ul className="space-y-1">
               {active.facilities && !facilitiesNeedZoom && (
@@ -926,6 +985,16 @@ export function ForecastLegend({
                     aria-hidden="true"
                   />
                   Path through the advisory starts (oldest to newest)
+                </li>
+              )}
+              {active.agencies && otherAgencies && (
+                <li className="flex items-center gap-1.5">
+                  <span
+                    className="w-3 flex-shrink-0 border-t-2 border-dashed"
+                    style={{ borderColor: OTHER_AGENCY_COLOR }}
+                    aria-hidden="true"
+                  />
+                  {otherAgencies}
                 </li>
               )}
               {active.releases && (

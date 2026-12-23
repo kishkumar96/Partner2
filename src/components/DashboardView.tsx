@@ -185,6 +185,7 @@ import NewAdvisoryBanner from '@/components/NewAdvisoryBanner';
 import { useNewAdvisory } from '@/utils/useNewAdvisory';
 import { hazardEventDisplay } from '@/data/hazardEventNames';
 import { useIsMobile } from '@/utils/useIsMobile';
+import { trackSourcePolicy } from '@/utils/trackSource';
 
 function haveSameItems(left: string[], right: string[]): boolean {
   if (left.length !== right.length) return false;
@@ -1879,7 +1880,8 @@ export default function DashboardView({
       defaultForecastRecord(
         countryEventRecords.filter(
           record => record.countryCode === selectedCountry && record.isForecast
-        )
+        ),
+        trackSourcePolicy(selectedCountry)
       ),
     [countryEventRecords, selectedCountry]
   );
