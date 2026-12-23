@@ -76,6 +76,9 @@ export const LAYER_ORDER = {
   'cyclone-category-labels': 42,
   'cyclone-category-hit': 42,
   'cyclone-historical-track': 42,
+  // Another agency's track: above the earlier advisories, under the track on screen
+  'forecast-other-agency-track-casing': 42.5,
+  'forecast-other-agency-track': 42.6,
   'forecast-cyclone-track-casing': 43,
   'forecast-cyclone-track-line': 44,
   'forecast-advisory-path-casing': 44.2,

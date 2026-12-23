@@ -57,7 +57,7 @@ describe('shared overlay layers', () => {
   });
 
   it('round-trips forecast overlays, including one switched off', () => {
-    const on = new Set(['track', 'floodplain', 'rings']);
+    const on = new Set(['track', 'floodplain', 'rings', 'agencies']);
     const tokens = layerTokensToWrite(FORECAST_LAYER_IDS, on, FORECAST_DEFAULT_LAYERS);
     expect(tokens).toEqual(['rings', 'floodplain', '-swaths', '-facilities']);
     expect([...applyLayerTokens(FORECAST_DEFAULT_LAYERS, readBack(tokens))].sort()).toEqual(

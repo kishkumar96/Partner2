@@ -1,6 +1,7 @@
 import type { EventRecord } from '@/data/eventRecords';
 import { getCountryByCode } from '@/config/registry';
 import { useDisplayPrefsStore } from '@/stores/displayPrefsStore';
+import { isNationalAgency, type TrackSourcePolicy } from '@/utils/trackSource';
 
 export interface ForecastRun {
   id: string;
@@ -147,21 +148,38 @@ const issuedMs = (record: EventRecord) => issueTimeMs(record) ?? -Infinity;
  * The forecast to open by default: the newest advisory, by valid issue time, whose run produced results. A newer
  * run that is still pending or failed never replaces a good one, so someone opening the dashboard lands on usable
  * figures (the run picker still lists the newer one and says what happened to it). Runs without a valid issue
- * time are never chosen over one that has it. When issue times tie, or none is valid, a fixed id order picks one
- * so the choice does not depend on the order the API returned the runs; that is a default, not a claim that it
- * is the latest (see `advisoryOrderingNotes`).
+ * time are never chosen over one that has it. When issue times tie, the country's own met service's track comes
+ * first (TC03), then a fixed id order picks one so the choice does not depend on the order the API returned the
+ * runs; that is a default, not a claim that it is the latest (see `advisoryOrderingNotes`).
+ *
+ * With a country's `trackSource.default` of "national", the country's newest usable track of that storm opens
+ * instead whenever it has one, even when the regional centre's is more recent (see trackSource.ts).
  */
-export function defaultForecastRecord(records: EventRecord[]): EventRecord | undefined {
+export function defaultForecastRecord(
+  records: EventRecord[],
+  policy?: TrackSourcePolicy
+): EventRecord | undefined {
+  const national = (record: EventRecord) =>
+    policy ? isNationalAgency(record.trackAgency, policy) : false;
   const newestFirst = [...records].sort((a, b) => {
     const ta = issuedMs(a);
     const tb = issuedMs(b);
-    if (ta === tb) return stableIdOrder(a.id, b.id);
-    return tb > ta ? 1 : -1;
+    if (ta !== tb) return tb > ta ? 1 : -1;
+    const na = national(a);
+    if (na !== national(b)) return na ? -1 : 1;
+    return stableIdOrder(a.id, b.id);
   });
-  const usable = newestFirst.find(
-    record => !record.modelRunStatus || record.modelRunStatus === 'complete'
-  );
-  return usable ?? newestFirst[0];
+  const usable = (record: EventRecord) =>
+    !record.modelRunStatus || record.modelRunStatus === 'complete';
+  const pick = newestFirst.find(usable) ?? newestFirst[0];
+  if (pick && policy?.default === 'national' && !national(pick)) {
+    const storm = stormNameOf(pick).toLowerCase();
+    const own = newestFirst.find(
+      record => usable(record) && national(record) && stormNameOf(record).toLowerCase() === storm
+    );
+    if (own) return own;
+  }
+  return pick;
 }
 
 /**

@@ -29,6 +29,8 @@ export interface AdvisoryOriginProperties {
   isLatest: boolean;
   /** The run's status (a pending or failed run still has a track) */
   status: string | null;
+  /** Who issued the track (RSMC Nadi, a national met service), when recorded (TC03) */
+  agency?: string | null;
   /** Set by `selectAdvisoryOrigins` for the advisory on screen */
   selected?: boolean;
 }
@@ -136,6 +138,7 @@ export function buildAdvisoryReleases(
       windKt: first && Number.isFinite(first.meanWind) ? first.meanWind : null,
       isLatest: run.isLatest,
       status: run.status ?? null,
+      agency: run.agency ?? null,
     };
     origins.push({
       type: 'Feature',
@@ -204,6 +207,63 @@ export function selectAdvisoryReleases(
           properties: { ...f.properties, age: age.get(f.properties.runId) ?? 0 },
         })),
     },
+  };
+}
+
+const agencyKey = (agency: string | null | undefined) => (agency ?? '').trim().toLowerCase();
+
+/**
+ * The other agencies' tracks of the storm on screen (TC03): when the regional centre and the country's met service
+ * both issue tracks, both are drawn, the one on screen as the forecast track and the other with this.
+ *
+ * On the newest advisory of its agency, each other agency's newest track is shown, older or newer, so the two
+ * current forecasts sit side by side. On an earlier advisory, each other agency's newest track issued no later
+ * than it, so stepping back in time does not mix in a forecast that did not exist yet. Null when the advisory's
+ * agency is not recorded (there is no telling which track is "other") or no other agency has a track.
+ */
+export function otherAgencyTracks(
+  releases: AdvisoryReleases | null,
+  activeRunId: string | null
+): AdvisoryTrackCollection | null {
+  if (!releases || !activeRunId) return null;
+  const active = releases.origins.features.find(f => f.properties.runId === activeRunId);
+  const own = agencyKey(active?.properties.agency);
+  if (!active || !own) return null;
+  const storm = active.properties.storm.toLowerCase();
+  const time = (f: { properties: AdvisoryOriginProperties }) => Date.parse(f.properties.issuedAt);
+  const sameStorm = releases.origins.features.filter(
+    f => f.properties.storm.toLowerCase() === storm
+  );
+  const newestOfOwn = !sameStorm.some(
+    f => agencyKey(f.properties.agency) === own && time(f) > time(active)
+  );
+  const cutoff = newestOfOwn ? Infinity : time(active);
+
+  const newestByAgency = new Map<
+    string,
+    GeoJSON.Feature<GeoJSON.LineString, AdvisoryTrackProperties>
+  >();
+  for (const track of releases.tracks.features) {
+    const agency = agencyKey(track.properties.agency);
+    if (!agency || agency === own || track.properties.storm.toLowerCase() !== storm) continue;
+    if (!(time(track) <= cutoff)) continue;
+    const kept = newestByAgency.get(agency);
+    if (!kept || time(track) > time(kept)) newestByAgency.set(agency, track);
+  }
+  if (newestByAgency.size === 0) return null;
+  // Labelled in the time now shown, like the advisory starts (TC08)
+  const stamp = showsLocalTime() ? formatDisplayStamp : formatUtcStamp;
+  return {
+    type: 'FeatureCollection',
+    features: [...newestByAgency.values()]
+      .sort((a, b) => agencyKey(a.properties.agency).localeCompare(agencyKey(b.properties.agency)))
+      .map(track => ({
+        ...track,
+        properties: {
+          ...track.properties,
+          label: stamp(track.properties.issuedAt) || track.properties.label,
+        },
+      })),
   };
 }
 

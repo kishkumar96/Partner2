@@ -25,6 +25,9 @@ export const WIND_RADIUS_COLORS = {
 };
 
 /** Advisory start points and the day markers on a track */
+/** Another agency's track of the same storm (TC03): teal, apart from the purple tracks and amber advisory starts */
+export const OTHER_AGENCY_COLOR = '#0f766e';
+
 export const ORIGIN_COLORS = {
   selected: '#f59e0b',
   other: '#a78bfa',

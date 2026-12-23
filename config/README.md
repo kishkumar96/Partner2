@@ -18,11 +18,11 @@ Unknown fields are errors, so a typo or a pasted secret fails validation instead
 
 ## Commands
 
-| | |
-|---|---|
-| `npm run config:validate` | check the files against the schema and the rules that span files |
+|                           |                                                                              |
+| ------------------------- | ---------------------------------------------------------------------------- |
+| `npm run config:validate` | check the files against the schema and the rules that span files             |
 | `npm run config:generate` | validate, then write `src/generated/config-registry.ts` and the JSON Schemas |
-| `npm run config:check` | fail if the generated files are not what `config:generate` would write |
+| `npm run config:check`    | fail if the generated files are not what `config:generate` would write       |
 
 `config:check` runs in `npm run type-check` (so in the commit hook), before every build, and in CI.
 Commit the generated files with the config change.
@@ -34,11 +34,11 @@ The app reads configuration only through `src/config/registry.ts` (`listCountrie
 
 ## What belongs in events and layers, and what does not
 
-- **`events/`** holds *fallback* events: the curated historical storm a country shows when the Partner API has
+- **`events/`** holds _fallback_ events: the curated historical storm a country shows when the Partner API has
   no event of its own. **Live storms and their advisories are never here.** They come from the Partner API, which
   stays authoritative for anything operational (status, runs, issue times, which advisory is newest). A fallback
   event cannot pin a stale default over a live one.
-- **`layers/`** holds *static* hazard layers: a THREDDS dataset file under the country's `datasetBasePath`, with its
+- **`layers/`** holds _static_ hazard layers: a THREDDS dataset file under the country's `datasetBasePath`, with its
   bounding box and map style. A layer names its event with `eventId`; an event's layers are found from that link
   (there is no hand-kept list on the event to go stale). Scenario catalogues (sea level x return period) come from
   the Partner API, not from here.
@@ -80,6 +80,17 @@ sector lists still live in `src/data/countryConfigs.ts` and are the next piece t
 - **`stormActiveWithinHours`** (TC12): how long after a storm's newest advisory it still counts as active, 12 to 168
   hours. After that the dashboard says "No active cyclone" and calls the advisory "Last received". Left out, it is the
   provisional 48 h. Set it when the country's focal point confirms a value, e.g. `"stormActiveWithinHours": 72`.
+
+- **`trackSource`** (TC03): which agency's forecast track a storm opens on. Until a country's met service is
+  connected every track is the regional centre's (RSMC Nadi), and nothing needs setting. Once it is:
+  ```json
+  "trackSource": { "nationalAgencies": ["Vanuatu Meteorology and Geo-Hazards Department", "VMGD"], "default": "newest" }
+  ```
+  `nationalAgencies` are the names the met service's tracks carry in `issued_agency` (any case). `default` is
+  `"newest"` (the most recent advisory, whoever issued it; the country's own on the same issue time; this is
+  also what applies when `trackSource` is left out) or `"national"` (the country's newest track whenever it has
+  one, even when the regional centre's is more recent). Either way, when both agencies have a track of the storm
+  the map draws the other one beside it (Map Controls, "Track from ...", on by default).
 
 ## Notes on individual countries
 

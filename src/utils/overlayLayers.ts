@@ -20,11 +20,20 @@ export const FORECAST_LAYER_IDS = [
   'releases',
   'times',
   'radii',
+  'agencies',
 ] as const;
 export const MAP_LAYER_IDS: readonly string[] = [...ASSESSMENT_LAYER_IDS, ...FORECAST_LAYER_IDS];
 
-/** A Rapid Exposure Forecast starts with its track, wind swaths and facilities */
-export const FORECAST_DEFAULT_LAYERS: readonly string[] = ['track', 'swaths', 'facilities'];
+/**
+ * A Rapid Exposure Forecast starts with its track, wind swaths and facilities, and with the other agency's track
+ * when a storm has tracks from both the regional centre and the country's met service (TC03)
+ */
+export const FORECAST_DEFAULT_LAYERS: readonly string[] = [
+  'track',
+  'swaths',
+  'facilities',
+  'agencies',
+];
 
 const isLayerId = (value: string): boolean => MAP_LAYER_IDS.includes(value);
 

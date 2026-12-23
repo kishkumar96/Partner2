@@ -12,6 +12,7 @@ import {
   type AdvisoryReleases,
   type ReleaseStep,
   buildAdvisoryPath,
+  otherAgencyTracks,
 } from '@/utils/advisoryReleases';
 import {
   buildWindRadiiAt,
@@ -39,7 +40,8 @@ export type ForecastOverlayId =
   | 'path'
   | 'releases'
   | 'times'
-  | 'radii';
+  | 'radii'
+  | 'agencies';
 
 /** Shown beside a layer that arrived but cannot be drawn (e.g. its coordinates are in metres) */
 function notDrawn(reason: string | undefined): string | undefined {
@@ -114,6 +116,8 @@ const DEFAULT_SHOWN: Record<ForecastOverlayId, boolean> = {
   releases: false,
   times: false,
   radii: false,
+  // Both agencies' tracks are shown when both exist (TC03)
+  agencies: true,
 };
 
 /** Which overlays start on: the page's defaults, changed by what a shared link asked for */
@@ -162,6 +166,12 @@ export function useForecastLayers(
     [extras?.advisoryReleases, extras?.activeRunId, timeZoneMode, countryCode]
   );
   const advisoryPath = useMemo(() => buildAdvisoryPath(releases?.origins), [releases]);
+  const agencyTracks = useMemo(
+    () => otherAgencyTracks(extras?.advisoryReleases ?? null, extras?.activeRunId ?? null),
+    // The labels follow the time zone shown (TC08)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [extras?.advisoryReleases, extras?.activeRunId, timeZoneMode, countryCode]
+  );
   const timeLabels = useMemo(
     () => buildTrackTimeLabels(extras?.trackPoints, { mode: timeZoneMode, countryCode }),
     [extras?.trackPoints, timeZoneMode, countryCode]
@@ -320,6 +330,19 @@ export function useForecastLayers(
         note: 'Each earlier advisory’s whole track, fainter the older it is.',
       },
       {
+        id: 'agencies',
+        label: agencyTracks
+          ? `Track from ${agencyTracks.features.map(f => f.properties.agency).join(' and ')}`
+          : 'Track from the other agency',
+        short: 'Other agency',
+        available: !!agencyTracks,
+        note: agencyTracks
+          ? `The same storm forecast by another agency, issued ${agencyTracks.features
+              .map(f => f.properties.label)
+              .join(' and ')}. The figures are for the track on screen only.`
+          : undefined,
+      },
+      {
         id: 'times',
         label: 'Dates and times along the track',
         short: 'Track times',
@@ -357,6 +380,7 @@ export function useForecastLayers(
         releases: releases && releases.tracks.features.length > 0 ? releases.tracks : null,
         times: timeLabels,
         radii: windRadii,
+        agencies: agencyTracks,
       },
       floodplainState,
       activeCount: active.length,
@@ -385,6 +409,7 @@ export function useForecastLayers(
     priorityFeatures,
     releases,
     advisoryPath,
+    agencyTracks,
     timeLabels,
     windRadii,
     radiiPoints,

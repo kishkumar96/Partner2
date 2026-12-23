@@ -96,6 +96,21 @@ export const countrySchema = z
      */
     stormActiveWithinHours: z.number().int().min(12).max(168).optional(),
     /**
+     * Which agency's forecast track a storm opens on (TC03). Tracks come from the regional centre (RSMC Nadi)
+     * and, once connected, the country's own met service; when both exist the map draws both.
+     * `nationalAgencies`: how the country's met service is named in the track rows' `issued_agency`
+     * (matched ignoring case). `default`: "newest" (the most recent advisory, whoever issued it; on a tie
+     * the country's own) or "national" (the country's newest track whenever it has one, else the newest).
+     * Left out: "newest", and every track counts as regional.
+     */
+    trackSource: z
+      .object({
+        nationalAgencies: z.array(text).min(1),
+        default: z.enum(['newest', 'national']).optional(),
+      })
+      .strict()
+      .optional(),
+    /**
      * The country's consumer price index, for showing past events' money in a later year's prices (TC09).
      * `values` maps a year to the index; the latest year is the one figures are adjusted to.
      */
