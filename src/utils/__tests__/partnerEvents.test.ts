@@ -76,6 +76,36 @@ describe('normalizePartnerEventRecords', () => {
     ],
   };
 
+  it('keeps the storm’s forecast advisories once its post-disaster run is published (TC01)', () => {
+    // The Event now shows the best-track (PDIE) run; its forecast runs are still listed
+    const assessed = {
+      ...event,
+      data_source: 'post_event_assessment',
+      is_forecast: false,
+      cyclone_track: 140,
+      model_run: 30,
+      risks: [100, 101],
+    };
+    const records = normalizePartnerEventRecords('CK', assessed);
+    const [base, ...forecasts] = records;
+    expect(base).toMatchObject({ id: '12', isForecast: false, backendRiskIds: ['100', '101'] });
+    expect(forecasts.map(r => r.id)).toEqual(['12-run-22', '12-run-21', '12-run-23']);
+    expect(forecasts.every(r => r.isForecast && r.eventKind === 'forecast')).toBe(true);
+    expect(forecasts[1]).toMatchObject({
+      forecastRunId: '21',
+      backendModelRunIds: ['21'],
+      backendCycloneTrackId: '132',
+      backendRiskIds: ['80', '81'],
+      trackIssuedTime: '2026-10-17T12:00:00Z',
+    });
+    // The advisory list still has the storm, with its newest advisory first
+    expect(listForecastRuns(records, 'CK').map(run => run.id)).toEqual([
+      '12-run-23',
+      '12-run-22',
+      '12-run-21',
+    ]);
+  });
+
   it('makes one record per advisory run, each with its own outputs and track', () => {
     const records = normalizePartnerEventRecords('CK', event);
     expect(records).toHaveLength(3);
@@ -497,6 +527,98 @@ describe('prepareEventRows', () => {
       risks: ['35'],
       cyclone_track: 41,
       event_type_name: 'Tropical Cyclone - PDIE',
+    });
+  });
+
+  describe('reading many runs', () => {
+    const run = (id: number, track: number) => ({
+      id,
+      model_run_time: `2026-11-18T${String(id % 24).padStart(2, '0')}:00:00Z`,
+      tc_track: track,
+      risks: [id * 10],
+    });
+
+    it('reads a run’s track as soon as the run is read, without waiting for the other runs', async () => {
+      const finished: string[] = [];
+      // Run 2 is slow, but "slow" is counted in event-loop turns, not milliseconds: a promise chain finishes
+      // the same turns however busy the machine is, whereas a 20 ms timer raced the other reads and failed
+      // under CPU load (TD-011). If tracks waited for every run, track/101 would start after run/2 ends.
+      const turns = async (n: number) => {
+        for (let i = 0; i < n; i++) await Promise.resolve();
+      };
+      const slowRun = async (url: string): Promise<Record<string, unknown> | null> => {
+        if (url === 'run/2/') await turns(500);
+        finished.push(url);
+        const id = Number(url.split('/')[1]);
+        return url.startsWith('run/') ? run(id, 100 + id) : { id, cyclone_name: `t${id}` };
+      };
+      const started: string[] = [];
+      const readInOrder = jest.fn(async (url: string) => {
+        started.push(url);
+        return slowRun(url);
+      });
+      await prepareEventRows(
+        [{ id: 1, title: 'X', event_type: 1, country: 3, model_runs: [1, 2] }],
+        [],
+        async () => types,
+        readInOrder,
+        urls
+      );
+      expect(started.indexOf('track/101/')).toBeGreaterThan(-1);
+      expect(started.indexOf('track/101/')).toBeLessThan(finished.indexOf('run/2/') + 1);
+      expect(finished.indexOf('track/101/')).toBeLessThan(finished.indexOf('run/2/'));
+    });
+
+    it('reads a track shared by several runs once', async () => {
+      const readShared = jest.fn(async (url: string) =>
+        url.startsWith('run/') ? run(Number(url.split('/')[1]), 7) : { id: 7, cyclone_name: 'one' }
+      );
+      const out = await prepareEventRows(
+        [{ id: 1, title: 'X', event_type: 1, country: 3, model_runs: [1, 2, 3] }],
+        [],
+        async () => types,
+        readShared,
+        urls
+      );
+      expect(readShared.mock.calls.filter(([url]) => url === 'track/7/')).toHaveLength(1);
+      expect(out.trackRows.map(t => t.id)).toEqual([7]);
+    });
+
+    it('does not read a track the track list already has', async () => {
+      const readKnown = jest.fn(async (url: string) =>
+        url.startsWith('run/') ? run(Number(url.split('/')[1]), 7) : null
+      );
+      const out = await prepareEventRows(
+        [{ id: 1, title: 'X', event_type: 1, country: 3, model_runs: [1] }],
+        [{ id: 7, cyclone_name: 'listed' }],
+        async () => types,
+        readKnown,
+        urls
+      );
+      expect(readKnown.mock.calls.map(([url]) => url)).toEqual(['run/1/']);
+      expect(out.trackRows.map(t => t.id)).toEqual([7]);
+    });
+
+    it('returns the extra tracks in run order, whichever finished first', async () => {
+      const readOrder = jest.fn(
+        (url: string) =>
+          new Promise<Record<string, unknown> | null>(resolve => {
+            const id = Number(url.split('/')[1]);
+            // Run 1's track is the slowest to arrive
+            setTimeout(
+              () => resolve(url.startsWith('run/') ? run(id, 100 + id) : { id, cyclone_name: 't' }),
+              url === 'track/101/' ? 15 : 0
+            );
+          })
+      );
+      const out = await prepareEventRows(
+        [{ id: 1, title: 'X', event_type: 1, country: 3, model_runs: [1, 2, 3] }],
+        [],
+        async () => types,
+        readOrder,
+        urls
+      );
+      expect(out.trackRows.map(t => t.id)).toEqual([101, 102, 103]);
     });
   });
 

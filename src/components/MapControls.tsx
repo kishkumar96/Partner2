@@ -229,7 +229,7 @@ export function MapControls({
 
       {hazardZoomBlocked && (
         <div className="glass-panel rounded-lg px-3 py-2 shadow-lg border border-amber-500/30">
-          <p className="text-[11px] text-amber-200">
+          <p className="text-xs text-amber-200">
             Hazard layers load at zoom {hazardMinZoom}+.
             {typeof currentZoom === 'number' ? ` Current: ${currentZoom.toFixed(1)}` : ''}
           </p>
@@ -239,10 +239,10 @@ export function MapControls({
       {hasMapStyleControls && (
         <div className="glass-panel rounded-lg p-3 shadow-lg">
           <div className="flex items-center justify-between gap-2 mb-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
               Quick Controls
             </span>
-            <span className="text-[10px] text-slate-400">High-frequency actions</span>
+            <span className="text-xs text-slate-400">High-frequency actions</span>
           </div>
 
           {hasMapStyleControls && (
@@ -278,7 +278,7 @@ export function MapControls({
             </div>
           )}
 
-          <p className="text-[11px] text-slate-400 mt-2">
+          <p className="text-xs text-slate-400 mt-2">
             Regional shading is independent from overlays and filter selections.
           </p>
         </div>
@@ -296,7 +296,7 @@ export function MapControls({
       >
         <Settings2 className="w-4 h-4" />
         <span className="flex-1 text-left">Map Tools</span>
-        <span className="text-[10px] font-semibold text-slate-300">
+        <span className="text-xs font-semibold text-slate-300">
           {isControlsOpen ? 'On' : 'Off'}
         </span>
         <span className="text-xs text-slate-400">{isControlsOpen ? '▼' : '▶'}</span>
@@ -325,7 +325,7 @@ export function MapControls({
                         Enable 3D Buildings
                       </span>
                       <div className="flex items-center gap-2">
-                        <span className="text-[11px] font-semibold text-slate-400">
+                        <span className="text-xs font-semibold text-slate-400">
                           {is3DView ? 'On' : 'Off'}
                         </span>
                         <input
@@ -349,7 +349,7 @@ export function MapControls({
 
                     {onExtrusionModeChange && (
                       <div className="mt-3 space-y-1.5">
-                        <div className="text-[11px] text-slate-400">Extrusion Source</div>
+                        <div className="text-xs text-slate-400">Extrusion Source</div>
                         <div className="grid grid-cols-3 gap-1.5">
                           <button
                             type="button"
@@ -357,7 +357,7 @@ export function MapControls({
                             aria-pressed={extrusionMode === 'none'}
                             aria-label="No extrusion"
                             onClick={() => onExtrusionModeChange('none')}
-                            className={`px-2 py-1.5 rounded text-[11px] font-semibold transition-all ${
+                            className={`px-2 py-1.5 rounded text-xs font-semibold transition-all ${
                               extrusionMode === 'none'
                                 ? 'bg-slate-600/40 text-slate-100 border border-slate-400/40'
                                 : 'text-slate-300 hover:text-white hover:bg-slate-700/50'
@@ -371,7 +371,7 @@ export function MapControls({
                             aria-pressed={extrusionMode === 'loss'}
                             aria-label="Economic Da extrusion"
                             onClick={() => onExtrusionModeChange('loss')}
-                            className={`px-2 py-1.5 rounded text-[11px] font-semibold transition-all ${
+                            className={`px-2 py-1.5 rounded text-xs font-semibold transition-all ${
                               extrusionMode === 'loss'
                                 ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
                                 : 'text-slate-300 hover:text-white hover:bg-slate-700/50'
@@ -385,7 +385,7 @@ export function MapControls({
                             aria-pressed={extrusionMode === 'wind'}
                             aria-label="Wind extrusion"
                             onClick={() => onExtrusionModeChange('wind')}
-                            className={`px-2 py-1.5 rounded text-[11px] font-semibold transition-all ${
+                            className={`px-2 py-1.5 rounded text-xs font-semibold transition-all ${
                               extrusionMode === 'wind'
                                 ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
                                 : 'text-slate-300 hover:text-white hover:bg-slate-700/50'
@@ -406,7 +406,7 @@ export function MapControls({
                     <div className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-2">
                       Map Overlays
                     </div>
-                    <p className="text-[11px] text-slate-400 mb-2">
+                    <p className="text-xs text-slate-400 mb-2">
                       Overlay visibility only. Open a layer when you need its details.
                     </p>
                     <div className="space-y-2">
@@ -432,7 +432,7 @@ export function MapControls({
                             >
                               <Icon className={`w-4 h-4 ${section.colorClass}`} />
                               <span className="text-sm text-slate-200 flex-1">{section.title}</span>
-                              <span className="text-[10px] font-semibold text-slate-400">
+                              <span className="text-xs font-semibold text-slate-400">
                                 {section.checked ? 'Visible' : 'Hidden'}
                               </span>
                               <ChevronDown
@@ -447,13 +447,13 @@ export function MapControls({
                                 id={`${section.id}-overlay-panel`}
                                 className="border-t border-slate-700/70 px-3 py-3 space-y-2 animate-in slide-in-from-top-2 duration-200"
                               >
-                                <p className="text-[11px] text-slate-400">{section.description}</p>
+                                <p className="text-xs text-slate-400">{section.description}</p>
                                 <label className="flex items-center justify-between gap-3 cursor-pointer group">
                                   <span className="text-sm text-slate-300 group-hover:text-white transition-colors">
                                     Show layer
                                   </span>
                                   <div className="flex items-center gap-2">
-                                    <span className="text-[11px] font-semibold text-slate-400">
+                                    <span className="text-xs font-semibold text-slate-400">
                                       {section.checked ? 'On' : 'Off'}
                                     </span>
                                     <input
@@ -505,7 +505,7 @@ export function MapControls({
                         aria-valuemax={100}
                         aria-valuenow={layerOpacity}
                       />
-                      <div className="flex justify-between text-[10px] text-slate-600">
+                      <div className="flex justify-between text-xs text-slate-600">
                         <span>Hidden</span>
                         <span>100%</span>
                       </div>

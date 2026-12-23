@@ -97,8 +97,19 @@ def resolve_advisory(track_data: dict, csv_bytes: bytes, storm: str | None = Non
     )
 
 
-def find_track(advisory: Advisory, country) -> CycloneTrack | None:
-    return CycloneTrack.objects.filter(cyclone_name=advisory.name, country=country).first()
+def track_agency(track_data: dict) -> str:
+    """Who issued the track; "RSMC" when the track does not say."""
+    return (track_data.get("issued_agency") or "").strip() or "RSMC"
+
+
+def find_track(advisory: Advisory, country, agency: str | None = None) -> CycloneTrack | None:
+    """The track already stored for this advisory. Two agencies (the RSMC and a national met service) can
+    issue a track for the same storm and time, which share the advisory name, so the agency tells them
+    apart (TC03). Without an agency, any track of that name."""
+    tracks = CycloneTrack.objects.filter(cyclone_name=advisory.name, country=country)
+    if agency:
+        tracks = tracks.filter(issued_agency__iexact=agency)
+    return tracks.first()
 
 
 def imported_run(track: CycloneTrack | None) -> ModelRun | None:
@@ -112,7 +123,7 @@ def create_track(advisory: Advisory, country, track_data: dict, csv_bytes: bytes
     track = CycloneTrack(
         cyclone_name=advisory.name,
         issued_time=advisory.base_time,
-        issued_agency=track_data.get("issued_agency") or "RSMC",
+        issued_agency=track_agency(track_data),
         country=country,
         cyclone_track_type=CycloneTrackType.objects.filter(name__icontains="forecast").first(),
         notify=False,  # a track made here must not send mail or queue runs

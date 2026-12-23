@@ -66,7 +66,7 @@ const TopInsightsCards = memo(function TopInsightsCards({
                 <div className="rounded-full bg-slate-800/55 p-1 text-slate-300/85">
                   <IconComponent className="h-3 w-3" aria-hidden="true" />
                 </div>
-                <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-100/60">
+                <span className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-100/60">
                   {insight.label}
                 </span>
               </div>
@@ -76,13 +76,11 @@ const TopInsightsCards = memo(function TopInsightsCards({
               </span>
 
               {insight.subtitle && (
-                <span className="text-[10px] font-medium text-slate-100/45">
-                  {insight.subtitle}
-                </span>
+                <span className="text-xs font-medium text-slate-100/45">{insight.subtitle}</span>
               )}
 
               {isClickable && (
-                <div className="flex items-center gap-1 text-[10px] text-slate-100/50">
+                <div className="flex items-center gap-1 text-xs text-slate-100/50">
                   <span>View details</span>
                   <ChevronRight className="h-3 w-3" />
                 </div>
@@ -90,7 +88,7 @@ const TopInsightsCards = memo(function TopInsightsCards({
 
               {insight.trend && (
                 <div
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                  className={`rounded-full px-1.5 py-0.5 text-xs font-semibold ${
                     insight.trend === 'up'
                       ? 'bg-red-500/20 text-red-100/80'
                       : insight.trend === 'down'

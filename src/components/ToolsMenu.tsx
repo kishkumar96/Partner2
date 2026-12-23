@@ -1,5 +1,6 @@
 'use client';
 
+import T from '@/i18n/T';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { menuPlacement } from '@/utils/menuPlacement';
@@ -74,7 +75,9 @@ export default function ToolsMenu({ items, className = '' }: ToolsMenuProps) {
         className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-600/60 bg-slate-700/35 px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-700/55 sm:text-sm"
       >
         <Wrench className="h-4 w-4" aria-hidden="true" />
-        <span className="hidden 2xl:inline">Tools</span>
+        <span className="hidden 2xl:inline">
+          <T k="header.tools" />
+        </span>
         <ChevronDown
           className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`}
           aria-hidden="true"
@@ -109,9 +112,7 @@ export default function ToolsMenu({ items, className = '' }: ToolsMenuProps) {
                 {item.icon && <span className="mt-0.5 shrink-0 text-slate-300">{item.icon}</span>}
                 <span className="min-w-0">
                   <span className="block font-medium">{item.label}</span>
-                  {item.hint && (
-                    <span className="block text-[11px] text-slate-400">{item.hint}</span>
-                  )}
+                  {item.hint && <span className="block text-xs text-slate-400">{item.hint}</span>}
                 </span>
               </button>
             ))}

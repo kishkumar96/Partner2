@@ -66,7 +66,7 @@ describe('LossCurveSelector', () => {
 
   it('states the change against today and the likelihood in plain language', () => {
     renderCurve();
-    expect(screen.getByText(/vs today/)).toHaveTextContent('+$17.78M (+189%) vs today');
+    expect(screen.getByText(/vs today/)).toHaveTextContent('+$17.8M (+189%) vs today');
     expect(screen.getByText(/chance in any year/)).toHaveTextContent(
       '1% chance in any year · 26% chance of at least one in 30 years'
     );

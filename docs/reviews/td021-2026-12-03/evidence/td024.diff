@@ -1,0 +1,77 @@
+diff --git a/WORKING.md b/WORKING.md
+index 60a4c1e..03a87d8 100644
+--- a/WORKING.md
++++ b/WORKING.md
+@@ -27,6 +27,7 @@ The one place that says what is current. Agents and people: read this first, upd
+ | (nobody) | | | |
+ 
+ ## Completed work
++- 2026-12-03: **TD-024 opened: API security and access-control audit (P0, security).** Found while auditing TD-021: `/partner2/api/stats` has no authentication or country scope and puts `group_by` into SQL text; `/partner2/api/regions` has neither authentication nor country scope (its values are parameterised); neither has a caller in `src`. Same code in RC2 `2ac5f64` and the live `8006218`. Whether production has a reachable database behind them is not in the repository. Not an accepted risk: containment at the reverse proxy (two `^~` rules, no rebuild) is a condition for deploying RC2, with log review for external users and for abuse, port 3112 bypass check, and database privilege check; the server operator performs it. Procedure and permanent remediation (preferably remove the routes): `docs/API_SECURITY_CONTAINMENT.md`. Nothing applied or sent; no SQL executed. Ticket numbers checked: TD-024 was unused.
+ - 2026-12-03: **Release candidate 2 (`2ac5f64`, build id `jGKMKa9KCGvKzwarvJEEU`): the P0 correctness batch, built and verified, NOT deployed.** A separate candidate: the frozen `47bf68b` (build `sG3eLf-xSkRfX9CW6XRyE`) is unchanged and still verifies against its `SHA256SUMS-47bf68b`. Source commit `2ac5f64` is local (the batch is not pushed); it contains everything in `47bf68b` plus the event-picker keyboard fixes, "Earlier cyclone events", and TD-013 to TD-019. Artifacts in `~/Partner2-release/`, commit-named and read-only: `partner2-dashboard-2ac5f64.tar.gz` (80 MB, sha256 `f2a4eefa9c200a01bfe3b3850ce5b8fb4ea4ba2bc9e2bf4c2754865b3cdb7a53`), `dashboard-source-2ac5f64.tar.gz` (md5 `aeba08ef707d29df7cd01fb70a5812b7`), image id `sha256:5f1a639c41ac5c002db2a8b2226a1740f25763c3c3c7f6ad1eca1c1ddaa88906`, `release-manifest-2ac5f64.json`, `SHA256SUMS-2ac5f64`; local image tag `partner2-partner2:2ac5f64`. Verification: gate at the commit (type-check, ESLint 0 errors, Prettier, Jest 1,831 passed, coverage floors unchanged); the deploy script's six required strings plus ten strings new in this release are in the image and three removed behaviours are absent; container serves 200 with the right titles; post-deploy smoke test with `INSECURE=1` and the build id: 17 passed, 0 failed, 0 warnings (the hazard-store check now passes because the Zarr groups are complete); in the production build, TD-015 (24 h and 12 h transitions with no reload), TD-016 (incomplete API data shown with dashes, a note, blank CSV cells with reasons, PDF dashes, "cannot be classified" for the affected region), TD-017 (a corrupted saved config produces the warning naming the rule) and TD-018 (invalid and unknown advisory ids announced). Production builds strip `data-testid` (`reactRemoveProperties`), so production browser checks read visible text, not test ids. **Not run:** the server-side `CHECK_ONLY`, a live smoke test over normal TLS, CARTO over normal TLS in production, and a review of the exposure contract by the REF authors. **Release decision for the project:** the currently deployed build and `47bf68b` both carry TD-015, TD-016 and TD-017; `47bf68b` is a net safety improvement over what is live, and `2ac5f64` is a further one. Do not deploy automatically; the switch and rollback commands are in the manifest.
+ - 2026-12-03: **P0 correctness batch (TD-013 to TD-019)**, branch `agent/claude/p0-correctness`, 5 commits on top of `8e8c639`. Not deployed; the frozen `47bf68b` candidate and its image are untouched. Each ticket was approved by the project reviewer with the rules quoted in its commit; scientific behaviour changes are listed explicitly below, none is a refactor.
+   - **Release risk, established before any fix (reviewer's question):** TD-015, TD-016 and TD-017 are present in **both** the currently deployed code (`8006218`, the 23 Nov build) and the frozen candidate `47bf68b`, and `8006218` is an ancestor of `47bf68b`. So `47bf68b` adds no new exposure to them, and adds safeguards on top (export freshness and "superseded", hidden-control and dropdown fixes). Real-data check: none of the 22 REF tables audited (Cook Islands and Samoa Xavier runs, 2,985 exposure cells) has a blank, negative or non-numeric exposure measure, so TD-016 and TD-017 are latent, not firing in today's data. TD-015 is not latent: any dashboard left open past the 24 h limit showed stale priorities as current. Deploying `47bf68b` is therefore a net safety improvement over what is live; deploying a P0 release candidate is a safer one. That is the project's decision.
+diff --git a/docs/API_SECURITY_CONTAINMENT.md b/docs/API_SECURITY_CONTAINMENT.md
+new file mode 100644
+index 0000000..4225009
+--- /dev/null
++++ b/docs/API_SECURITY_CONTAINMENT.md
+@@ -0,0 +1,59 @@
++# TD-024: API security and access-control (containment, then remediation)
++
++Status: containment procedure prepared for review. **Nothing has been applied, no request was sent to any server, and no SQL was executed.** The routes were read in the source only. Exploitability and data exposure on the production server are unverified.
++
++## What the source shows (RC2 `2ac5f64`, same code in `8006218`)
++
++| Route | Authentication | Country scope | Input to SQL | Caller in `src` |
++|---|---|---|---|---|
++| `GET /partner2/api/stats` | none | none (sums every country in the tables) | **`group_by` is interpolated into `SELECT ${groupBy}` and `GROUP BY ${groupBy}`** (type `regional`); `type` is a switch | none |
++| `GET /partner2/api/regions` | none | none | `region_id` and `min_damage_ratio` are parameterised (`$1`, `$2`) | none |
++| `/api/buildings`, `/api/roads`, `/api/regional-summary`, `/api/regional-summary-by-sector` | yes (`ensureCountryApiAccessEnhanced`) and listed in `proxy.ts` `COUNTRY_SCOPED_API_PATHS` | yes | parameterised | `buildings` and `roads` from `realDataLoader` (keep) |
++
++- `/api/stats` caches by `type` and `group_by` (`lib/cache`), so a crafted value is also stored and replayed.
++- The pool comes from `DATABASE_URL` only (`lib/databaseUrl.ts`: no default; without it the routes answer 500 and `/api/health` reports "not configured"). Whether the production container has `DATABASE_URL` in its `.env.production` is **not in the repository** and is for the server operator to check (below). The tables these routes read (`national_summary`, `regional_summary`, `regional_summary_geo`, `impact_by_sector`, `damaged_buildings`) come from `scripts/db/*.sql`, which is the dashboard's own optional database, not the Django middleware's. If that database does not exist in production the routes fail harmlessly; that does not make the SQL construction safe, and it is treated as a potential injection until proven otherwise.
++- The proxy matcher covers every path, but only the four listed paths are country-gated.
++
++## Immediate containment (server operator; no rebuild, RC2 image unchanged)
++
++1. **Check for external users first.** In the reverse proxy's access log, count requests to the two routes over the retention period:
++   `grep -E '/partner2/api/(stats|regions)' access.log* | awk '{print $1, $4, $7, $9}' | sort | uniq -c | sort -rn | head`
++   If a client other than your own checks appears, stop and tell the project before blocking.
++2. **Look for abuse (read only).** Any `group_by=` containing a space, `;`, `--`, `/*`, `select`, `union`, `pg_`, `%20`, `%3B`, a quote, or a parenthesis:
++   `grep -iE '/api/stats[^ ]*group_by=[^ &]*(%20|%27|%3B|;|--|select|union|pg_|\()' access.log*`
++   Also note high-volume or odd-user-agent sources. A hit is a reason to treat this as an incident (rotate the database credential, check database logs), not only a configuration change.
++3. **Block at the proxy.** Place these in the server block that serves `/partner2/`, so they win over the broader proxy location. They use `^~`, which stops regex locations from overriding and also covers a trailing slash and any sub-path. (The reviewer's four-block version is equivalent; this is shorter.) Adjust to the existing config and reload only after `nginx -t`:
++
++   ```
++   location ^~ /partner2/api/stats   { return 404; }
++   location ^~ /partner2/api/regions { return 404; }
++   ```
++
++   If the proxy is not nginx, or the app is also published on another prefix, give the equivalent rule there. Next.js routes are case-sensitive and live only under the base path `/partner2`, so a differently-cased path reaches no route.
++4. **Verify (public URL and any other exposure).** Each of these must return 404 (not 200, 400, 401, 500):
++   - `/partner2/api/stats`, `/partner2/api/stats/`, `/partner2/api/stats?type=sector`, `/partner2/api/stats?type=regional&group_by=region_name`, `/partner2/api/stats/x`
++   - `/partner2/api/regions`, `/partner2/api/regions/`, `/partner2/api/regions?region_id=x`
++   - `//partner2/api/stats`, `/partner2/api/./stats`, `/partner2/api/%73tats` (nginx decodes and normalises these before matching, so the same rule should apply; confirm)
++   Do not send SQL metacharacters to verify. A 404 on the plain paths above is the test.
++   Then confirm the app still works: `/partner2/` loads, `/partner2/api/health` answers, and the dashboard's data load (buildings and roads) is unaffected.
++5. **Check the bypass.** The container listens on port 3112. Confirm the port is bound to localhost or firewalled so the proxy cannot be bypassed (`ss -ltnp | grep 3112`; from outside the host, `curl -m 5 http://<host>:3112/partner2/api/stats` must not connect). If it is reachable, the proxy rule alone does not contain the risk.
++6. **Find out whether a database is behind it (names and counts only; do not print secrets).** `docker exec <container> sh -c 'test -n "$DATABASE_URL" && echo set || echo unset'`, and the output of `/partner2/api/health` (it reports `not configured`, `unhealthy` or `healthy`). If `healthy`, record the database role's privileges (`\du`, and grants on the tables above); a login with write or superuser rights raises the severity.
++
++Record in `WORKING.md`: the date and time, the rule applied, the verification results, the log findings. Do not describe the route as "not deployed".
++
++## Permanent remediation (TD-024, after RC2; a code change, so a later release)
++
++Preferred: **remove both routes** (and their cache keys) after step 1 shows no external user. If one is needed:
++- authenticate and authorise like `buildings` (`ensureCountryApiAccessEnhanced`) and add it to `COUNTRY_SCOPED_API_PATHS`;
++- scope every query by country (the tables have a country column or need one); never sum across countries;
++- allowlist `group_by` against a fixed set of column names (reject anything else with 400); no identifier from the request in SQL text;
++- keep data values parameterised;
++- use a least-privilege read-only database role limited to the needed tables and, where possible, row-level or view-level country limits;
++- add route tests: unauthenticated 401/403, wrong country 403, `group_by` outside the allowlist 400, SQL metacharacters rejected;
++- search the history of the database and proxy logs for the period the routes were exposed.
++
++Not a control: hiding the routes from the frontend.
++
++## Release condition (project decision)
++
++Containment (steps 3 to 5) before RC2 is deployed; the remediation after. The route code is unchanged in RC2, so RC2 itself does not need to be rebuilt for containment.

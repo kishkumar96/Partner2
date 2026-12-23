@@ -1,0 +1,11 @@
+{
+  "health": {
+    "http_request_exit": 0,
+    "database_status": "not configured"
+  },
+  "direct_port_3112": {
+    "exit": 56,
+    "http": "000",
+    "error": "curl: (56) Recv failure: Connection reset by peer"
+  }
+}

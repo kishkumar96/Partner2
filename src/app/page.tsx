@@ -43,7 +43,6 @@ export default function RootPage() {
                   />
                 </div>
                 <div className="mt-2 text-lg font-semibold">{country.name}</div>
-                <div className="text-sm text-slate-400">{country.fullName}</div>
                 <CountryLatestEvent countryCode={country.code} />
               </Link>
             );

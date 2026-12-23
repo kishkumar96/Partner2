@@ -1,5 +1,10 @@
 import type { EventRecord } from '@/data/eventRecords';
-import { WIND_DANGER_ORDER, type ExposureArea, type ForecastExposure } from './forecastExposure';
+import {
+  isKnown,
+  windDangerRank,
+  type ExposureArea,
+  type ForecastExposure,
+} from './forecastExposure';
 import { stormNameOf } from './forecastRuns';
 
 /**
@@ -33,9 +38,10 @@ export function previousAdvisory(
 }
 
 export interface ForecastChange {
-  people: number;
-  buildings: number;
-  buildingValue: number;
+  /** The change since the earlier advisory; null when either advisory has no value to compare (never a made-up 0) */
+  people: number | null;
+  buildings: number | null;
+  buildingValue: number | null;
   /** Areas exposed now that were not before, and the reverse */
   newlyExposed: string[];
   noLongerExposed: string[];
@@ -50,10 +56,22 @@ export interface ForecastChange {
 /** A change smaller than this is forecast noise, not a change worth reporting */
 const SPEED_CHANGE_KMPH = 5;
 
-const rank = (band: string | null | undefined) =>
-  band ? (WIND_DANGER_ORDER as readonly string[]).indexOf(band) : -1;
+const rank = (band: string | null | undefined) => windDangerRank(band);
 
-const isExposed = (area: ExposureArea) => area.exposed.population > 0 || area.exposed.buildings > 0;
+/**
+ * Whether an area is known to be exposed, known not to be, or cannot be told because its figures are
+ * unavailable. "Not exposed" needs both counts known and zero; an unavailable count is never read as none.
+ */
+function exposureState(area: ExposureArea): 'exposed' | 'not-exposed' | 'unknown' {
+  const { population, buildings } = area.exposed;
+  if ((isKnown(population) && population > 0) || (isKnown(buildings) && buildings > 0))
+    return 'exposed';
+  return isKnown(population) && isKnown(buildings) ? 'not-exposed' : 'unknown';
+}
+
+/** A difference of two known values, or null */
+const change = (now: number | null | undefined, before: number | null | undefined) =>
+  isKnown(now) && isKnown(before) ? now - before : null;
 
 /** What moved between two advisories of the same storm. */
 export function compareForecasts(
@@ -62,19 +80,27 @@ export function compareForecasts(
 ): ForecastChange {
   const now = current.national?.exposed;
   const before = previous.national?.exposed;
-  const people = (now?.population ?? 0) - (before?.population ?? 0);
-  const buildings = (now?.buildings ?? 0) - (before?.buildings ?? 0);
-  const buildingValue = (now?.buildingValue ?? 0) - (before?.buildingValue ?? 0);
+  const people = change(now?.population, before?.population);
+  const buildings = change(now?.buildings, before?.buildings);
+  const buildingValue = change(now?.buildingValue, before?.buildingValue);
 
   const previousByName = new Map(previous.regions.map(area => [area.name, area]));
-  const currentNames = new Set(current.regions.map(area => area.name));
   const newlyExposed: string[] = [];
   const windChanges: ForecastChange['windChanges'] = [];
   const speedChanges: ForecastChange['speedChanges'] = [];
   for (const area of current.regions) {
     const was = previousByName.get(area.name);
-    if (isExposed(area) && !(was && isExposed(was))) newlyExposed.push(area.name);
-    if (was && isExposed(area) && isExposed(was) && area.overallWinds && was.overallWinds) {
+    // Newly exposed: known exposed now, and not an area that was exposed or unknowable before
+    if (exposureState(area) === 'exposed' && (!was || exposureState(was) === 'not-exposed')) {
+      newlyExposed.push(area.name);
+    }
+    if (
+      was &&
+      exposureState(area) === 'exposed' &&
+      exposureState(was) === 'exposed' &&
+      area.overallWinds &&
+      was.overallWinds
+    ) {
       if (rank(area.overallWinds) !== rank(was.overallWinds)) {
         windChanges.push({
           area: area.name,
@@ -96,13 +122,12 @@ export function compareForecasts(
     }
   }
   const noLongerExposed = previous.regions
-    .filter(
-      area =>
-        isExposed(area) &&
-        !(
-          currentNames.has(area.name) && isExposed(current.regions.find(a => a.name === area.name)!)
-        )
-    )
+    .filter(area => {
+      if (exposureState(area) !== 'exposed') return false;
+      const now = current.regions.find(a => a.name === area.name);
+      // No longer exposed: gone from this advisory, or known not to be exposed in it (never from "unknown")
+      return !now || exposureState(now) === 'not-exposed';
+    })
     .map(area => area.name);
 
   return {
@@ -113,6 +138,7 @@ export function compareForecasts(
     noLongerExposed,
     windChanges,
     speedChanges,
+    // Only "unchanged" when every figure was compared and none differs: an unavailable figure is not "no change"
     unchanged:
       people === 0 &&
       buildings === 0 &&

@@ -152,7 +152,8 @@ describe('ExportButtons Component', () => {
 
     getContextSpy = jest
       .spyOn(HTMLCanvasElement.prototype, 'getContext')
-      .mockImplementation(() => mockCanvasContext as unknown as CanvasRenderingContext2D);
+      // `never`: with the WebGPU types loaded, getContext has a "webgpu" overload a 2D mock cannot match
+      .mockImplementation((() => mockCanvasContext) as never);
 
     HTMLCanvasElement.prototype.toDataURL = jest.fn(
       () => `data:image/png;base64,asset-${++assetCounter}`

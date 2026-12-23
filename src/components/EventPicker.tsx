@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Search } from 'lucide-react';
-import type { StormGroup } from '@/utils/forecastRuns';
+import { distinctAgencies, type StormGroup } from '@/utils/forecastRuns';
 import { utcStamp } from '@/utils/forecastInsight';
+import { NO_ACTIVE_CYCLONE } from '@/utils/advisoryWording';
 
 export interface ObservedEventOption {
   id: string;
@@ -33,6 +35,28 @@ function eventDate(date: string): string {
     year: 'numeric',
     timeZone: 'UTC',
   });
+}
+
+/**
+ * After a pick the dashboard swaps the picker for a loading line while the new advisory loads, so the button
+ * that had focus is gone and a ref to it is useless. The pick leaves a short-lived note here, and the picker that
+ * appears next takes focus if (and only if) focus was left on the page body in the meantime.
+ */
+const FOCUS_RESTORE_WINDOW_MS = 20_000;
+let focusRestoreUntil = 0;
+
+function markFocusRestore() {
+  focusRestoreUntil = Date.now() + FOCUS_RESTORE_WINDOW_MS;
+}
+
+/** True once per pick, while the note is fresh and focus is on the body (nothing else has it) */
+function takeFocusRestore(): boolean {
+  const lost = !document.activeElement || document.activeElement === document.body;
+  if (Date.now() < focusRestoreUntil && lost) {
+    focusRestoreUntil = 0;
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -65,7 +89,6 @@ export default function EventPicker({
       if (rect) setPosition({ top: rect.bottom + 6, left: Math.max(8, rect.left) });
     };
     place();
-    searchRef.current?.focus();
     const onPointerDown = (event: MouseEvent) => {
       const target = event.target as Node;
       if (!triggerRef.current?.contains(target) && !popupRef.current?.contains(target)) {
@@ -88,6 +111,18 @@ export default function EventPicker({
       document.removeEventListener('keydown', onKeyDown, true);
     };
   }, [open]);
+
+  // A pick leaves a note (see `markFocusRestore`): a picker that appears while it is fresh takes focus
+  useEffect(() => {
+    if (takeFocusRestore()) triggerRef.current?.focus();
+  }, []);
+
+  // The popup is drawn once its position is known, a render after `open` turns true, so the search box does
+  // not exist yet when `open` changes: focus it when the popup itself has mounted
+  const popupMounted = open && position !== null;
+  useEffect(() => {
+    if (popupMounted) searchRef.current?.focus();
+  }, [popupMounted]);
 
   const wanted = query.trim().toLowerCase();
   const storms = useMemo(
@@ -113,6 +148,23 @@ export default function EventPicker({
     setOpen(false);
     setQuery('');
     if (id !== activeId) onPick(id);
+    // The item that had focus is gone: give focus back to the button that opened the list, or to the
+    // picker that replaces it once the choice has loaded
+    triggerRef.current?.focus();
+    markFocusRestore();
+  };
+
+  // Up and Down move through the search box and the items, so a long list does not need a Tab per row
+  const onPopupKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const stops = Array.from(
+      popupRef.current?.querySelectorAll<HTMLElement>('input, button:not([disabled])') ?? []
+    );
+    if (stops.length === 0) return;
+    event.preventDefault();
+    const at = stops.indexOf(document.activeElement as HTMLElement);
+    const next = event.key === 'ArrowDown' ? at + 1 : at - 1;
+    stops[Math.min(stops.length - 1, Math.max(0, next))]?.focus();
   };
 
   const itemClass = (active: boolean) =>
@@ -135,7 +187,7 @@ export default function EventPicker({
         // and nobody found that it opens the list
         className="mt-1 inline-flex max-w-full items-center gap-1.5 rounded-md border border-sky-400/40 bg-sky-500/10 px-2 py-0.5 text-left text-xs leading-snug text-slate-100 transition-colors hover:border-sky-300/70 hover:bg-sky-500/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 disabled:cursor-default disabled:border-slate-600/50 disabled:bg-transparent"
       >
-        <span className="flex-shrink-0 text-[10px] font-semibold uppercase tracking-wide text-sky-300">
+        <span className="flex-shrink-0 text-xs font-semibold uppercase tracking-wide text-sky-300">
           Event
         </span>
         <span className="min-w-0 truncate font-semibold">{label}</span>
@@ -154,6 +206,7 @@ export default function EventPicker({
             id={listId}
             role="dialog"
             aria-label="Choose an event"
+            onKeyDown={onPopupKeyDown}
             style={{ position: 'fixed', top: position.top, left: position.left }}
             className="z-[70] flex max-h-[min(70vh,32rem)] w-80 max-w-[calc(100vw-1rem)] flex-col rounded-xl border border-slate-700/70 bg-slate-900/95 shadow-2xl backdrop-blur"
           >
@@ -171,8 +224,13 @@ export default function EventPicker({
             <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-2">
               {storms.length > 0 && (
                 <section aria-label="Forecast storms">
-                  <h3 className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-amber-300/90">
-                    Forecast (REF)
+                  <h3 className="px-2.5 pb-1 text-xs font-semibold uppercase tracking-wide text-amber-300/90">
+                    Forecast
+                    {stormGroups.every(group => !group.active) && (
+                      <span className="ml-1.5 font-normal normal-case tracking-normal text-slate-400">
+                        · {NO_ACTIVE_CYCLONE}
+                      </span>
+                    )}
                   </h3>
                   {storms.map(group => (
                     <div key={group.storm} className="mb-1">
@@ -181,6 +239,10 @@ export default function EventPicker({
                         <span className="ml-1.5 font-normal text-slate-500">
                           {group.active ? 'active' : 'past'} · {group.runs.length}{' '}
                           {group.runs.length === 1 ? 'advisory' : 'advisories'}
+                          {/* Whose tracks (TC03): one agency for the storm, or each run says its own */}
+                          {distinctAgencies(group.runs).length === 0 &&
+                            group.runs[0]?.agency &&
+                            ` · ${group.runs[0].agency}`}
                         </span>
                       </p>
                       {group.runs.map(run => (
@@ -191,14 +253,22 @@ export default function EventPicker({
                           aria-current={run.id === activeId ? 'true' : undefined}
                           className={itemClass(run.id === activeId)}
                         >
-                          <span>Issued {utcStamp(run.issuedAt)}</span>
+                          {/* No recorded issue time read as "Issued an earlier advisory" */}
+                          <span>
+                            {run.issuedAt && !Number.isNaN(new Date(run.issuedAt).getTime())
+                              ? `Issued ${utcStamp(run.issuedAt)}`
+                              : 'Advisory (issue time not recorded)'}
+                            {run.agency && distinctAgencies(group.runs).length > 0
+                              ? ` · ${run.agency}`
+                              : ''}
+                          </span>
                           {run.isLatest && (
-                            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-200">
-                              Latest
+                            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-200">
+                              {group.active ? 'Latest' : 'Last received'}
                             </span>
                           )}
                           {run.status && run.status !== 'complete' && (
-                            <span className="text-[11px] text-slate-400">{run.status}</span>
+                            <span className="text-xs text-slate-400">{run.status}</span>
                           )}
                         </button>
                       ))}
@@ -208,7 +278,7 @@ export default function EventPicker({
               )}
               {observed.length > 0 && (
                 <section aria-label="Observed events">
-                  <h3 className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-emerald-300/90">
+                  <h3 className="px-2.5 pb-1 text-xs font-semibold uppercase tracking-wide text-emerald-300/90">
                     Post disaster (observed)
                   </h3>
                   {observed.map(event => (

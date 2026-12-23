@@ -17,7 +17,7 @@ describe('depthScaleGradient', () => {
   it('is painted at the opacity the map draws it with, over a pale backdrop', () => {
     const gradient = depthScaleGradient();
     const alpha = Number(/, ([\d.]+)\) 0%/.exec(gradient)?.[1]);
-    expect(alpha).toBeCloseTo((DEPTH_ALPHA / 255) * 0.85, 3);
+    expect(alpha).toBeCloseTo((DEPTH_ALPHA / 255) * 0.95, 3);
     expect(gradient.endsWith(', #e2e8f0')).toBe(true);
     expect(gradient.startsWith('linear-gradient(to right,')).toBe(true);
   });
@@ -56,5 +56,24 @@ describe('ZarrDepthLegend', () => {
     expect(screen.getByText('No colour: no flooding modelled.')).toBeInTheDocument();
     expect(screen.getByText(/Click the map to read the depth at a point/)).toBeInTheDocument();
     expect(screen.getByText(/press Enter to read the depth at its centre/)).toBeInTheDocument();
+  });
+
+  it('says that shallow water is not painted for the flood-depth products', () => {
+    render(
+      <ZarrDepthLegend
+        layer={{
+          name: 'Tonga coastal flood depth',
+          hazardScenario: {
+            product: 'coastal_flood',
+            slrScenarioM: 1,
+            returnPeriodYears: 100,
+            eventLabel: null,
+          },
+        }}
+      />
+    );
+    expect(
+      screen.getByText('No colour: no flooding modelled, or shallower than 0.1 m.')
+    ).toBeInTheDocument();
   });
 });

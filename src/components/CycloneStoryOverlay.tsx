@@ -551,7 +551,7 @@ export default function CycloneStoryOverlay({
                         })()}
                         {beat.title}
                       </div>
-                      <div className="text-[10px] text-slate-400 truncate">
+                      <div className="text-xs text-slate-400 truncate">
                         {beat.time.toLocaleString()}
                       </div>
                     </button>

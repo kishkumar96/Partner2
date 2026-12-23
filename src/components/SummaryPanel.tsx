@@ -64,10 +64,32 @@ import {
 } from '@/types';
 import { CountryCode, COUNTRIES } from '@/types/thredds';
 import { formatCurrency, formatNumber } from '@/utils/formatters';
+import { useT } from '@/i18n';
+import {
+  moneyPrefix,
+  pricesLabel,
+  toDisplayAmount,
+  useDisplayCurrency,
+} from '@/utils/displayCurrency';
+import {
+  csvTotalsOf,
+  formatPercent,
+  formatSummaryCurrency,
+  formatSummaryNumber,
+  formatSummaryPercent,
+  knownNumber,
+  knownTotal,
+  scenarioTotalsOf,
+} from '@/utils/lossFigures';
 import { getFilteredData } from '../stores/filteredDataStore';
+import { addKnownPopulation } from '@/utils/filterUtils';
 import { COUNTRY_CONFIGS } from '@/data/countryConfigs';
 import { HAZARD_LOSS_SCOPE_LABEL, type HazardLossScope } from '@/utils/hazardLossScope';
-import { describeHazardScenario, type HazardScenarioSelection } from '@/data/realThreddsLayers';
+import {
+  describeHazardScenario,
+  HAZARD_MODELLED_AREA,
+  type HazardScenarioSelection,
+} from '@/data/realThreddsLayers';
 import {
   areaMatchesSelection,
   normalizeEventAreaRows,
@@ -75,6 +97,10 @@ import {
 } from '@/utils/adminNormalization';
 import AdvancedCharts from './AdvancedCharts';
 import HeroMetric from './HeroMetric';
+import AssessmentHeadline from './AssessmentHeadline';
+import SectorClassificationNote, { sectorSplitTooThin } from './SectorClassificationNote';
+import UnmappedRecordsNote from './UnmappedRecordsNote';
+import SectorMapCoverageNote from './SectorMapCoverageNote';
 import TopInsightsCards, { createDistrictInsights } from './TopInsightsCards';
 import RankedDistrictsChart from './RankedDistrictsChart';
 import { SECTOR_COLORS, UI_COLORS } from '@/theme/colors';
@@ -90,92 +116,25 @@ ChartJS.register(
   Filler
 );
 
-function formatSummaryNumber(value: number | string | undefined | null): string {
-  const numericValue = Number(value);
-  if (!Number.isFinite(numericValue)) {
-    return '0';
-  }
-
-  // For whole numbers (counts, integers), don't show decimal places
-  // For decimals, show up to 2 decimal places
-  const isWholeNumber = Number.isInteger(numericValue);
-
-  return numericValue.toLocaleString('en-US', {
-    minimumFractionDigits: isWholeNumber ? 0 : 0,
-    maximumFractionDigits: isWholeNumber ? 0 : 2,
-  });
+/** The areas that have a loss figure (a known zero is one); the others cannot be ranked or shared */
+function areasWithKnownLoss<T extends { totalEconomicDamage: number | null }>(
+  areas: T[]
+): Array<T & { totalEconomicDamage: number }> {
+  return areas.filter(
+    (area): area is T & { totalEconomicDamage: number } => area.totalEconomicDamage !== null
+  );
 }
 
 /**
- * Rounded, with the currency named. To the dollar ("$45,786,904") the figures claimed a precision
- * the model does not have, and the cards did not say which dollar.
+ * True when the road figures cannot mean anything: no road inventory (total missing or 0) and no
+ * damaged length above 0. A "0 km damaged" there is not an assessed zero, so the card shows a dash.
  */
-function formatSummaryCurrency(value: number | string | undefined | null): string {
-  const amount = Number(value);
-  if (!Number.isFinite(amount)) return 'US$0';
-  const size = Math.abs(amount);
-  const [divisor, suffix, digits] =
-    size >= 1e9
-      ? [1e9, 'B', 2]
-      : size >= 1e6
-        ? [1e6, 'M', 1]
-        : size >= 1e3
-          ? [1e3, 'K', 0]
-          : [1, '', 0];
-  return `US$${(amount / divisor).toLocaleString('en-US', {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  })}${suffix}`;
-}
-
-function formatSummaryPercent(
-  numerator: number | string | undefined | null,
-  denominator: number | string | undefined | null
-): string {
-  const numeratorValue = Number(numerator);
-  const denominatorValue = Number(denominator);
-
-  if (
-    !Number.isFinite(numeratorValue) ||
-    !Number.isFinite(denominatorValue) ||
-    denominatorValue === 0
-  ) {
-    return '0%';
-  }
-
-  return `${formatPercent((numeratorValue / denominatorValue) * 100)}%`;
-}
-
-// Format number with at least 2 decimal places
-function formatDecimal(value: number, minDecimals: number = 1, maxDecimals: number = 2): string {
-  if (!Number.isFinite(value)) {
-    return '0.00';
-  }
-  return value.toLocaleString('en-US', {
-    minimumFractionDigits: minDecimals,
-    maximumFractionDigits: maxDecimals,
-  });
-}
-
-// Format percentages for UI display without overwhelming precision.
-function formatPercent(value: number): string {
-  if (!Number.isFinite(value)) {
-    return '0';
-  }
-
-  const absoluteValue = Math.abs(value);
-  let maximumFractionDigits = 2;
-
-  if (absoluteValue > 0 && absoluteValue < 0.1) {
-    maximumFractionDigits = 4;
-  } else if (absoluteValue < 1) {
-    maximumFractionDigits = 3;
-  }
-
-  return value.toLocaleString('en-US', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits,
-  });
+function roadsWithoutInventory(
+  row: { Damaged_Road_km?: unknown; Total_Road_km?: unknown } | undefined
+) {
+  const total = knownNumber(row?.Total_Road_km);
+  const damaged = knownNumber(row?.Damaged_Road_km);
+  return (total === null || total === 0) && (damaged === null || damaged === 0);
 }
 
 interface SummaryPanelProps {
@@ -222,6 +181,8 @@ interface SummaryPanelProps {
   hazardScenario?: HazardScenarioSelection | null;
   /** Shown in planning mode when no scenario loss figures exist */
   eventName?: string;
+  /** The area map data: records in it without geometry are reported, not silently dropped */
+  regionalImpacts?: GeoJSON.FeatureCollection | null;
 }
 
 function PopoutVisualization({
@@ -311,7 +272,9 @@ export default function SummaryPanel({
   viewMode = 'event',
   hazardScenario = null,
   eventName,
+  regionalImpacts,
 }: SummaryPanelProps) {
+  const t = useT();
   const geographyUi = selectedCountry
     ? COUNTRY_CONFIGS[selectedCountry].ui
     : {
@@ -459,33 +422,7 @@ export default function SummaryPanel({
 
   // Calculate CSV-based totals (for when CSV data is available)
   const csvTotals = useMemo(() => {
-    // If region is selected, sum from filtered regional data
-    if (selectedRegion && regionFilteredData.length > 0) {
-      return {
-        totalLoss: regionFilteredData.reduce((sum, row) => sum + (Number(row.Total_Loss) || 0), 0),
-        totalPopulation: regionFilteredData.reduce(
-          (sum, row) => sum + (Number(row.Total_Population) || 0),
-          0
-        ),
-        affectedPopulation: regionFilteredData.reduce(
-          (sum, row) => sum + (Number(row.Population_Exposed_To_Any_Hazard) || 0),
-          0
-        ),
-        districtCount: regionFilteredData.length,
-      };
-    }
-
-    // Otherwise use national summary
-    if (nationalSummary && nationalSummary.length > 0) {
-      return {
-        totalLoss: Number(nationalSummary[0]?.Total_Loss) || 0,
-        totalPopulation: Number(nationalSummary[0]?.Total_Population) || 0,
-        affectedPopulation: Number(nationalSummary[0]?.Population_Exposed_To_Any_Hazard) || 0,
-        districtCount: regionalSummary?.length || 0,
-      };
-    }
-
-    return null;
+    return csvTotalsOf({ selectedRegion, regionFilteredData, nationalSummary, regionalSummary });
   }, [selectedRegion, regionFilteredData, nationalSummary, regionalSummary]);
 
   // National totals for the currently-selected hazard scenario (SLR x
@@ -494,17 +431,21 @@ export default function SummaryPanel({
   // national-only (no per-region breakdown), so it's ignored once a
   // specific region is selected, where the regional csvTotals is more
   // relevant than one fixed national number.
+  // The damage-by-sector chart is not drawn when nearly all damage has no recognised sector
+  const sectorLossRows = useMemo(
+    () =>
+      (filteredImpactBySector ?? []).map((row: any) => ({
+        sector: row.Sector,
+        loss: row.Total_Loss,
+      })),
+    [filteredImpactBySector]
+  );
+  const sectorSplitHidden = sectorSplitTooThin(sectorLossRows);
+
   const scenarioTotals = useMemo(() => {
     // Scenario losses are national. With an area selected this returned nothing, and the panel
     // said no figures were modelled next to the scenario's loss chart and sector table.
-    if (!scenarioRiskSummary) return null;
-    const totalLoss = Number(scenarioRiskSummary.total_loss);
-    const affectedPopulation = Number(scenarioRiskSummary.exposed_population);
-    if (!Number.isFinite(totalLoss) && !Number.isFinite(affectedPopulation)) return null;
-    return {
-      totalLoss: Number.isFinite(totalLoss) ? totalLoss : 0,
-      affectedPopulation: Number.isFinite(affectedPopulation) ? affectedPopulation : 0,
-    };
+    return scenarioTotalsOf(scenarioRiskSummary);
   }, [scenarioRiskSummary]);
 
   // Check if filters are active (Tier 3)
@@ -529,11 +470,14 @@ export default function SummaryPanel({
   const stats: SummaryStats = useMemo(
     () => ({
       totalEvents: filteredEvents.length,
-      totalAffectedPopulation: filteredEvents.reduce(
-        (sum, e) => sum + (e.totalAffectedPopulation || 0),
-        0
+      totalAffectedPopulation: filteredEvents.reduce<number | null>(
+        (sum, e) => addKnownPopulation(sum, e.totalAffectedPopulation),
+        null
       ),
-      totalEconomicDamage: filteredEvents.reduce((sum, e) => sum + (e.totalEconomicDamage || 0), 0),
+      totalEconomicDamage: filteredEvents.reduce<number | null>(
+        (sum, e) => addKnownPopulation(sum, e.totalEconomicDamage),
+        null
+      ),
     }),
     [filteredEvents]
   );
@@ -542,6 +486,7 @@ export default function SummaryPanel({
     () => new Set(filteredEvents.map(e => e.districtId || e.provinceId || e.id)).size,
     [filteredEvents]
   );
+  const populationAreaCount = csvTotals?.districtCount ?? filteredAreaCount;
 
   // Define sector colors using the centralized theme system
   // These colors complement the application's blue/purple/slate aesthetic
@@ -607,6 +552,7 @@ export default function SummaryPanel({
     [sectorColors]
   );
 
+  const displayCurrency = useDisplayCurrency();
   const realSectorChartData = useMemo(() => {
     if (!filteredImpactBySector || filteredImpactBySector.length === 0) {
       return null;
@@ -622,14 +568,16 @@ export default function SummaryPanel({
       labels: sortedSectors.map(s => sectorLabel(s.Sector)),
       datasets: [
         {
-          label: 'Economic Loss (Millions USD)',
-          data: sortedSectors.map(s => (s.Total_Loss || 0) / 1000000),
+          label: `Economic Loss (Millions ${displayCurrency.code})`,
+          data: sortedSectors.map(
+            s => toDisplayAmount(s.Total_Loss || 0, displayCurrency) / 1000000
+          ),
           backgroundColor: sortedSectors.map(s => sectorColors[s.Sector] || UI_COLORS.textMuted),
           borderRadius: 6,
         },
       ],
     };
-  }, [filteredImpactBySector, sectorColors]);
+  }, [filteredImpactBySector, sectorColors, displayCurrency]);
 
   // Doughnut chart data for Total Exposed Value by Sector
   const exposureDoughnutData = useMemo(
@@ -739,8 +687,10 @@ export default function SummaryPanel({
       labels: sortedRegions.map((r: RegionalSummary) => r.Region || 'Unknown'),
       datasets: [
         {
-          label: 'Economic Loss (Millions USD)',
-          data: sortedRegions.map((r: RegionalSummary) => (r.Total_Loss || 0) / 1000000),
+          label: `Economic Loss (Millions ${displayCurrency.code})`,
+          data: sortedRegions.map(
+            (r: RegionalSummary) => toDisplayAmount(r.Total_Loss || 0, displayCurrency) / 1000000
+          ),
           backgroundColor: [
             SECTOR_COLORS.residential,
             SECTOR_COLORS.infrastructure,
@@ -753,7 +703,7 @@ export default function SummaryPanel({
         },
       ],
     };
-  }, [derivedRegionalSummary]);
+  }, [derivedRegionalSummary, displayCurrency]);
 
   const chartOptions = {
     responsive: true,
@@ -789,6 +739,7 @@ export default function SummaryPanel({
   // event analysis -- so nothing here can disagree with the map.
   if (viewMode === 'planning') {
     const countryName = selectedCountry ? COUNTRIES[selectedCountry].name : 'this country';
+    const modelledArea = selectedCountry ? HAZARD_MODELLED_AREA[selectedCountry] : undefined;
     return (
       <div
         className="w-full max-w-full h-full min-h-0 glass-panel border-l border-white/10 flex flex-col flex-shrink-0 overflow-hidden z-50 md:w-80 md:max-w-[min(320px,calc(100vw-40px))]"
@@ -806,25 +757,40 @@ export default function SummaryPanel({
           {scenarioTotals ? (
             <>
               <HeroMetric
-                label="Total Economic Damage"
-                value={formatSummaryCurrency(scenarioTotals.totalLoss)}
-                subtitle="National loss for this scenario"
+                label={t('summary.damage')}
+                value={formatSummaryCurrency(scenarioTotals.totalLoss, displayCurrency)}
+                subtitle={
+                  modelledArea
+                    ? `Loss on ${modelledArea}, the only island modelled`
+                    : 'National loss for this scenario'
+                }
                 icon={DollarSign}
                 color="red"
               />
               {selectedRegion && (
                 <p role="note" className="text-xs leading-snug text-amber-200/90">
-                  These are national figures: scenario losses are not split by area, so they do not
-                  change with the area you selected.
+                  {modelledArea
+                    ? `These figures are for ${modelledArea} as a whole: scenario losses are not split by area, so they do not change with the area you selected.`
+                    : 'These are national figures: scenario losses are not split by area, so they do not change with the area you selected.'}
                 </p>
               )}
               <HeroMetric
-                label="Affected Population"
+                label={t('summary.population')}
                 value={formatSummaryNumber(scenarioTotals.affectedPopulation)}
                 subtitle="People exposed in this scenario"
                 icon={Users}
                 color="orange"
               />
+              {modelledArea && (
+                <p
+                  role="note"
+                  className="text-xs leading-snug text-slate-300"
+                  data-testid="scenario-modelled-area"
+                >
+                  Flood depths are modelled for {modelledArea} only, so the map opens there and the
+                  other islands have no scenario figures.
+                </p>
+              )}
               <p className="text-xs text-slate-400 leading-snug">
                 Loss by sector and asset type for this scenario is in the Data tabs.
               </p>
@@ -842,7 +808,7 @@ export default function SummaryPanel({
                 {countryName.endsWith('s') ? `${countryName}’` : `${countryName}’s`} planning
                 scenarios, so there are no loss or exposure figures for it.
                 {eventName
-                  ? ` Switch to Post Disaster Analysis to see the modelled impact of ${eventName}.`
+                  ? ` Switch to Post-disaster (modelled) to see the modelled impact of ${eventName}.`
                   : ''}
               </p>
             </div>
@@ -898,7 +864,7 @@ export default function SummaryPanel({
       {/* Header */}
       <div className="p-4 space-y-3 border-b border-borderGlow bg-surface/95 backdrop-blur-sm flex-shrink-0">
         <div>
-          <h2 className="text-lg font-semibold text-slate-100">Summary Dashboard</h2>
+          <h2 className="text-lg font-semibold text-slate-100">{t('summary.title')}</h2>
           <p className="text-xs text-slate-400 mt-1">
             {csvTotals
               ? `${csvTotals.districtCount} ${csvTotals.districtCount === 1 ? areaLabelSingular : areaLabelPlural}`
@@ -978,11 +944,11 @@ export default function SummaryPanel({
                   className={`w-2 h-2 rounded-full ${hasActiveFilters ? 'bg-blue-400 animate-pulse' : 'bg-slate-400'}`}
                 />
                 <span className="text-xs font-semibold text-slate-200">
-                  {hasActiveFilters ? 'FILTERED DATA' : 'ALL DATA'}
+                  {hasActiveFilters ? t('summary.filteredData') : t('summary.allData')}
                 </span>
               </div>
               {hasActiveFilters && (
-                <span className="text-[10px] text-blue-300 font-medium">
+                <span className="text-xs text-blue-300 font-medium">
                   {csvTotals
                     ? `${csvTotals.districtCount} of ${regionalSummary?.length || 0} ${areaLabelPlural.toLowerCase()}`
                     : `${filteredEvents.length} of ${events.length} ${areaLabelPlural.toLowerCase()}`}
@@ -990,19 +956,40 @@ export default function SummaryPanel({
               )}
             </div>
 
+            {!scenarioTotals && displayAggregatedData.length > 0 && (
+              <AssessmentHeadline
+                areas={displayAggregatedData}
+                sectorRows={(filteredImpactBySector ?? []).map((s: any) => ({
+                  sector: s.Sector,
+                  loss: s.Total_Loss,
+                }))}
+                areaSingular={areaLabelSingular}
+                areaPlural={areaLabelPlural}
+              />
+            )}
+
             {/* Hero Metrics */}
             <div className="space-y-3">
-              {/* Total Economic Damage */}
+              {/* Total Economic Damage, with the year whose prices it is in (TC09) */}
               <HeroMetric
-                label="Total Economic Damage"
+                label={`${t('summary.damage')}${
+                  !scenarioTotals && pricesLabel(displayCurrency)
+                    ? ` (${pricesLabel(displayCurrency)})`
+                    : ''
+                }`}
                 value={formatSummaryCurrency(
-                  scenarioTotals?.totalLoss ?? csvTotals?.totalLoss ?? stats.totalEconomicDamage
+                  scenarioTotals
+                    ? scenarioTotals.totalLoss
+                    : (csvTotals?.totalLoss ?? stats.totalEconomicDamage),
+                  displayCurrency
                 )}
                 subtitle={
                   scenarioTotals
-                    ? 'For the selected hazard scenario'
+                    ? scenarioTotals.totalLoss === null
+                      ? 'Results unavailable for this scenario'
+                      : 'For the selected hazard scenario'
                     : csvTotals
-                      ? `${scopePrefix}Across ${csvTotals.districtCount} ${csvTotals.districtCount !== 1 ? areaLabelPlural.toLowerCase() : areaLabelSingular.toLowerCase()}`
+                      ? `${scopePrefix}Across ${csvTotals.districtCount} ${csvTotals.districtCount !== 1 ? areaLabelPlural.toLowerCase() : areaLabelSingular.toLowerCase()}${csvTotals.lossCoverage ? ` · partial: ${csvTotals.lossCoverage} have a loss figure` : ''}`
                       : `Across ${filteredAreaCount} ${filteredAreaCount !== 1 ? areaLabelPlural.toLowerCase() : areaLabelSingular.toLowerCase()}`
                 }
                 icon={DollarSign}
@@ -1011,23 +998,41 @@ export default function SummaryPanel({
 
               {/* Affected Population */}
               <HeroMetric
-                label="Affected Population"
+                label={t('summary.population')}
                 value={formatSummaryNumber(
-                  scenarioTotals?.affectedPopulation ??
-                    csvTotals?.affectedPopulation ??
-                    stats.totalAffectedPopulation
+                  scenarioTotals
+                    ? scenarioTotals.affectedPopulation
+                    : (csvTotals?.affectedPopulation ?? stats.totalAffectedPopulation)
                 )}
                 subtitle={
                   scenarioTotals
-                    ? 'For the selected hazard scenario'
-                    : csvTotals && csvTotals.totalPopulation > 0
-                      ? `${scopePopulationPrefix}${formatSummaryPercent(csvTotals.affectedPopulation, csvTotals.totalPopulation)} of total population`
-                      : `${filteredEvents.length} ${filteredEvents.length !== 1 ? areaLabelPlural.toLowerCase() : areaLabelSingular.toLowerCase()} affected`
+                    ? scenarioTotals.affectedPopulation === null
+                      ? 'Results unavailable for this scenario'
+                      : 'For the selected hazard scenario'
+                    : csvTotals?.populationCoverage
+                      ? `${scopePopulationPrefix}Partial: ${csvTotals.populationCoverage} have a population figure`
+                      : csvTotals && (csvTotals.totalPopulation ?? 0) > 0
+                        ? `${scopePopulationPrefix}${formatSummaryPercent(csvTotals.affectedPopulation, csvTotals.totalPopulation)} of total population`
+                        : // The same areas as the damage card above: counting rows (one per area and sector)
+                          // said "31 provinces affected" beside "Across 6 provinces"
+                          `${scopePopulationPrefix}Across ${populationAreaCount} ${populationAreaCount !== 1 ? areaLabelPlural.toLowerCase() : areaLabelSingular.toLowerCase()}`
                 }
                 icon={Users}
                 color="orange"
               />
             </div>
+            {filters.selectedSectors.length > 0 && !scenarioTotals && csvTotals && (
+              <p role="note" className="text-xs text-slate-300">
+                The two totals above cover all sectors: the sector filter does not change them.
+              </p>
+            )}
+            <UnmappedRecordsNote regionalImpacts={regionalImpacts} />
+            {filters.selectedSectors.length > 0 && !selectedRegion && (
+              <SectorMapCoverageNote
+                sectorEvents={events.filter(e => e.parentEventId && e.sectorId)}
+                nationalLoss={csvTotals?.totalLoss ?? null}
+              />
+            )}
 
             {!scenarioTotals && hazardLossScope !== 'all' && (
               <div
@@ -1035,7 +1040,7 @@ export default function SummaryPanel({
                 className="flex items-start gap-2 px-3 py-2 bg-cyan-500/10 border border-cyan-500/30 rounded-lg"
               >
                 <Info className="w-3.5 h-3.5 text-cyan-300 flex-shrink-0 mt-0.5" />
-                <p className="text-[11px] leading-snug text-cyan-100">
+                <p className="text-xs leading-snug text-cyan-100">
                   {hazardLossScopeComplete
                     ? `Figures show ${HAZARD_LOSS_SCOPE_LABEL[hazardLossScope]} only. Clear the Hazards filter to see all hazards.`
                     : `Some of this data isn't split by hazard, so parts of it still cover all hazards.`}
@@ -1048,7 +1053,7 @@ export default function SummaryPanel({
             {hazardScenarioMapActive && !scenarioRiskSummary && (
               <div className="flex items-start gap-2 px-3 py-2 bg-amber-500/10 border border-amber-500/30 rounded-lg">
                 <Hourglass className="w-3.5 h-3.5 text-amber-300 flex-shrink-0 mt-0.5" />
-                <p className="text-[11px] leading-snug text-amber-200">
+                <p className="text-xs leading-snug text-amber-200">
                   The map&apos;s hazard scenario selector (sea level rise / return period) changes
                   which flood layer is shown, but the figures above don&apos;t follow it yet for
                   this country -that needs loss modeling that hasn&apos;t been done here.
@@ -1066,6 +1071,10 @@ export default function SummaryPanel({
                   </svg>
                   Sector Distribution
                 </h3>
+                <SectorClassificationNote
+                  rows={sectorLossRows}
+                  chartHidden={!!damageDoughnutData && sectorSplitHidden}
+                />
                 <div className="space-y-3">
                   {/* Exposure by Sector */}
                   {exposureDoughnutData && (
@@ -1077,6 +1086,7 @@ export default function SummaryPanel({
                       >
                         <div className="relative" style={{ height: '220px' }}>
                           <Doughnut
+                            aria-label="Doughnut chart: exposure by sector. The same figures are in the tables."
                             data={{
                               labels: exposureDoughnutData.labels,
                               datasets: exposureDoughnutData.datasets,
@@ -1095,7 +1105,7 @@ export default function SummaryPanel({
                                       const total = exposureDoughnutData.total;
                                       const percentage =
                                         total > 0 ? formatPercent((value / total) * 100) : '0.00';
-                                      return `${label}: $${formatDecimal(value)}M (${percentage}%)`;
+                                      return `${label}: ${formatCurrency(value * 1e6, displayCurrency)} (${percentage}%)`;
                                     },
                                   },
                                 },
@@ -1104,7 +1114,7 @@ export default function SummaryPanel({
                           />
                           <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                             <span className="text-3xl font-bold text-white">
-                              ${formatDecimal(exposureDoughnutData.total)}M
+                              {formatCurrency(exposureDoughnutData.total * 1e6, displayCurrency)}
                             </span>
                             <span className="text-xs text-slate-400 mt-1">Total Exposed</span>
                           </div>
@@ -1133,9 +1143,9 @@ export default function SummaryPanel({
                                   </div>
                                   <div className="flex items-baseline gap-1.5">
                                     <span className="text-slate-300 font-semibold">
-                                      ${formatDecimal(value)}M
+                                      {formatCurrency(value * 1e6, displayCurrency)}
                                     </span>
-                                    <span className="text-slate-400 text-[10px]">•</span>
+                                    <span className="text-slate-400 text-xs">•</span>
                                     <span className="text-cyan-400 font-bold">{percentage}%</span>
                                   </div>
                                 </div>
@@ -1158,7 +1168,7 @@ export default function SummaryPanel({
                   )}
 
                   {/* Economic Damage by Sector */}
-                  {damageDoughnutData && (
+                  {damageDoughnutData && !sectorSplitHidden && (
                     <div className="bg-slate-800/40 rounded-lg p-4 border border-slate-700/50">
                       <h4 className="text-xs font-medium text-slate-300">
                         Economic Damage by Sector
@@ -1169,6 +1179,7 @@ export default function SummaryPanel({
                       >
                         <div className="relative" style={{ height: '220px' }}>
                           <Doughnut
+                            aria-label="Doughnut chart: economic damage by sector. The same figures are in the tables."
                             data={{
                               labels: damageDoughnutData.labels,
                               datasets: damageDoughnutData.datasets,
@@ -1187,7 +1198,7 @@ export default function SummaryPanel({
                                       const total = damageDoughnutData.total;
                                       const percentage =
                                         total > 0 ? formatPercent((value / total) * 100) : '0.00';
-                                      return `${label}: $${formatDecimal(value)}M (${percentage}%)`;
+                                      return `${label}: ${formatCurrency(value * 1e6, displayCurrency)} (${percentage}%)`;
                                     },
                                   },
                                 },
@@ -1196,7 +1207,7 @@ export default function SummaryPanel({
                           />
                           <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                             <span className="text-3xl font-bold text-white">
-                              ${formatDecimal(damageDoughnutData.total)}M
+                              {formatCurrency(damageDoughnutData.total * 1e6, displayCurrency)}
                             </span>
                             <span className="text-xs text-slate-400 mt-1">Total Damage</span>
                           </div>
@@ -1225,9 +1236,9 @@ export default function SummaryPanel({
                                   </div>
                                   <div className="flex items-baseline gap-1.5">
                                     <span className="text-slate-300 font-semibold">
-                                      ${formatDecimal(value)}M
+                                      {formatCurrency(value * 1e6, displayCurrency)}
                                     </span>
-                                    <span className="text-slate-400 text-[10px]">•</span>
+                                    <span className="text-slate-400 text-xs">•</span>
                                     <span className="text-cyan-400 font-bold">{percentage}%</span>
                                   </div>
                                 </div>
@@ -1280,10 +1291,10 @@ export default function SummaryPanel({
                     <div className="flex items-center gap-2 mb-3">
                       <Target className="w-4 h-4 text-amber-300" aria-hidden="true" />
                       <h3 className="text-xs font-semibold text-slate-300 uppercase tracking-wide">
-                        Key Insights
+                        {t('summary.keyInsights')}
                       </h3>
                       {hasActiveFilters && (
-                        <span className="ml-auto px-2 py-0.5 bg-blue-500/20 text-blue-300 text-[10px] font-bold rounded-full">
+                        <span className="ml-auto px-2 py-0.5 bg-blue-500/20 text-blue-300 text-xs font-bold rounded-full">
                           FILTERED
                         </span>
                       )}
@@ -1291,10 +1302,30 @@ export default function SummaryPanel({
 
                     <div className="space-y-3 text-xs">
                       {(() => {
-                        const topDistrict = [...displayAggregatedData].sort(
+                        // Only areas with a known loss can be ranked, shared or averaged
+                        const knownAreas = areasWithKnownLoss(displayAggregatedData);
+                        const missingAreas = displayAggregatedData.length - knownAreas.length;
+                        if (knownAreas.length === 0) {
+                          return (
+                            <p className="text-slate-300">
+                              Loss figures are unavailable for this view. This is not a finding of
+                              no damage.
+                            </p>
+                          );
+                        }
+                        if (knownAreas.every(d => d.totalEconomicDamage === 0)) {
+                          return (
+                            <p className="text-slate-300">
+                              {missingAreas === 0
+                                ? 'No damage recorded in this view'
+                                : `No damage recorded in the areas with a loss figure; ${missingAreas} without one`}
+                            </p>
+                          );
+                        }
+                        const topDistrict = [...knownAreas].sort(
                           (a, b) => b.totalEconomicDamage - a.totalEconomicDamage
                         )[0];
-                        const totalDamage = displayAggregatedData.reduce(
+                        const totalDamage = knownAreas.reduce(
                           (sum, d) => sum + d.totalEconomicDamage,
                           0
                         );
@@ -1302,20 +1333,22 @@ export default function SummaryPanel({
                           totalDamage > 0
                             ? (topDistrict.totalEconomicDamage / totalDamage) * 100
                             : 0;
-                        const avgDamagePerArea = totalDamage / displayAggregatedData.length;
-                        const highImpactAreas = displayAggregatedData.filter(
-                          d => d.totalEconomicDamage > avgDamagePerArea * 1.5
-                        ).length;
                         const hasEconomicDamage = totalDamage > 0;
                         // How few areas hold most of the damage. An average hides that: one
                         // island with 87% of the loss sets it far above every other area.
                         const areasForMostDamage = areasHoldingShare(
-                          displayAggregatedData.map(d => d.totalEconomicDamage),
+                          knownAreas.map(d => d.totalEconomicDamage),
                           0.9
                         );
 
                         return (
                           <>
+                            {missingAreas > 0 && (
+                              <p className="text-amber-200">
+                                {missingAreas} of {displayAggregatedData.length} areas have no loss
+                                figure and are left out below.
+                              </p>
+                            )}
                             <div className="flex items-start gap-2 p-2 bg-slate-800/50 rounded-lg">
                               <div className="w-1.5 h-1.5 rounded-full bg-red-400 mt-1.5 flex-shrink-0" />
                               <div>
@@ -1336,50 +1369,33 @@ export default function SummaryPanel({
                               </div>
                             </div>
 
-                            <div className="flex items-start gap-2 p-2 bg-slate-800/50 rounded-lg">
-                              <div className="w-1.5 h-1.5 rounded-full bg-orange-400 mt-1.5 flex-shrink-0" />
-                              <div>
-                                <span className="text-orange-400 font-bold">
-                                  {highImpactAreas}{' '}
-                                  {highImpactAreas === 1
-                                    ? areaLabelSingular.toLowerCase()
-                                    : areaLabelPlural.toLowerCase()}
-                                </span>
-                                <span className="text-slate-400">
-                                  {highImpactAreas === 1 ? ' exceeds ' : ' exceed '}
-                                </span>
-                                <span className="text-slate-300">150% of average</span>
-                                <span className="text-slate-400">
-                                  {' '}
-                                  damage: a concentrated impact pattern
-                                </span>
-                              </div>
-                            </div>
-
-                            <div className="flex items-start gap-2 p-2 bg-slate-800/50 rounded-lg">
-                              <div className="w-1.5 h-1.5 rounded-full bg-cyan-400 mt-1.5 flex-shrink-0" />
-                              <div>
-                                {hasEconomicDamage ? (
-                                  <>
-                                    <span className="text-cyan-400 font-bold">
-                                      {areasForMostDamage} of {displayAggregatedData.length}{' '}
-                                      {displayAggregatedData.length === 1
-                                        ? areaLabelSingular.toLowerCase()
-                                        : areaLabelPlural.toLowerCase()}
-                                    </span>
+                            {/* With one area holding 90%, this only repeats the line above */}
+                            {(!hasEconomicDamage || areasForMostDamage > 1) && (
+                              <div className="flex items-start gap-2 p-2 bg-slate-800/50 rounded-lg">
+                                <div className="w-1.5 h-1.5 rounded-full bg-cyan-400 mt-1.5 flex-shrink-0" />
+                                <div>
+                                  {hasEconomicDamage ? (
+                                    <>
+                                      <span className="text-cyan-400 font-bold">
+                                        {areasForMostDamage} of {knownAreas.length}{' '}
+                                        {knownAreas.length === 1
+                                          ? areaLabelSingular.toLowerCase()
+                                          : areaLabelPlural.toLowerCase()}
+                                      </span>
+                                      <span className="text-slate-400">
+                                        {' '}
+                                        {areasForMostDamage === 1 ? 'holds' : 'hold'} 90% of the
+                                        damage
+                                      </span>
+                                    </>
+                                  ) : (
                                     <span className="text-slate-400">
-                                      {' '}
-                                      {areasForMostDamage === 1 ? 'holds' : 'hold'} 90% of the
-                                      damage
+                                      No damage recorded in this view
                                     </span>
-                                  </>
-                                ) : (
-                                  <span className="text-slate-400">
-                                    No damage recorded in this view
-                                  </span>
-                                )}
+                                  )}
+                                </div>
                               </div>
-                            </div>
+                            )}
                           </>
                         );
                       })()}
@@ -1391,10 +1407,10 @@ export default function SummaryPanel({
                   <div>
                     <div className="flex items-center gap-2 mb-3">
                       <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wide">
-                        Impact Highlights
+                        {t('summary.highlights')}
                       </h4>
                       {hasActiveFilters && (
-                        <span className="px-2 py-0.5 bg-blue-500/20 text-blue-300 text-[10px] font-bold rounded-full">
+                        <span className="px-2 py-0.5 bg-blue-500/20 text-blue-300 text-xs font-bold rounded-full">
                           FILTERED
                         </span>
                       )}
@@ -1421,38 +1437,50 @@ export default function SummaryPanel({
                       </div>
                       <span className="text-xs text-slate-400 ml-auto">
                         {hazardLossScope === 'all'
-                          ? 'All sectors • Complete dataset'
+                          ? nationalSummary[0]?.Data_Gaps
+                            ? 'All sectors • Some areas have no figure'
+                            : 'All sectors'
                           : 'All sectors • Not split by hazard'}
                       </span>
                     </div>
                     <div className="grid grid-cols-1 gap-3">
-                      <div className="glass-panel rounded-xl p-3 border border-slate-700/50">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                              Households Affected
-                            </p>
-                            <p className="text-2xl font-bold text-blue-400 mt-1 tabular-nums">
-                              {formatSummaryNumber(nationalSummary[0]?.Exposed_Households || 0)}
-                            </p>
-                            <p className="text-xs text-slate-400 mt-1">
-                              of {formatSummaryNumber(nationalSummary[0]?.Total_Households || 0)}{' '}
-                              total
-                              <span className="text-blue-400 font-semibold ml-1">
-                                (
-                                {formatSummaryPercent(
-                                  nationalSummary[0]?.Exposed_Households,
-                                  nationalSummary[0]?.Total_Households
+                      {/* A card only for a figure the dataset has: "— of — total (—)" said nothing */}
+                      {knownNumber(nationalSummary[0]?.Exposed_Households) !== null && (
+                        <div className="glass-panel rounded-xl p-3 border border-slate-700/50">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                Households Affected
+                              </p>
+                              <p className="text-2xl font-bold text-blue-400 mt-1 tabular-nums">
+                                {formatSummaryNumber(
+                                  knownNumber(nationalSummary[0]?.Exposed_Households)
                                 )}
-                                )
-                              </span>
-                            </p>
-                          </div>
-                          <div className="w-9 h-9 rounded-lg bg-blue-400/10 text-blue-400 flex items-center justify-center flex-shrink-0">
-                            <Home className="w-4 h-4" />
+                              </p>
+                              {knownNumber(nationalSummary[0]?.Total_Households) !== null && (
+                                <p className="text-xs text-slate-400 mt-1">
+                                  of{' '}
+                                  {formatSummaryNumber(
+                                    knownNumber(nationalSummary[0]?.Total_Households)
+                                  )}{' '}
+                                  total
+                                  <span className="text-blue-400 font-semibold ml-1">
+                                    (
+                                    {formatSummaryPercent(
+                                      nationalSummary[0]?.Exposed_Households,
+                                      nationalSummary[0]?.Total_Households
+                                    )}
+                                    )
+                                  </span>
+                                </p>
+                              )}
+                            </div>
+                            <div className="w-9 h-9 rounded-lg bg-blue-400/10 text-blue-400 flex items-center justify-center flex-shrink-0">
+                              <Home className="w-4 h-4" />
+                            </div>
                           </div>
                         </div>
-                      </div>
+                      )}
 
                       <div className="glass-panel rounded-xl p-3 border border-slate-700/50">
                         <div className="flex items-start justify-between gap-2">
@@ -1460,21 +1488,43 @@ export default function SummaryPanel({
                             <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
                               Roads Damaged
                             </p>
-                            <p className="text-2xl font-bold text-orange-400 mt-1 tabular-nums">
-                              {formatSummaryNumber(nationalSummary[0]?.Damaged_Road_km || 0)} km
-                            </p>
-                            <p className="text-xs text-slate-400 mt-1">
-                              of {formatSummaryNumber(nationalSummary[0]?.Total_Road_km || 0)} km
-                              total
-                              <span className="text-orange-400 font-semibold ml-1">
-                                (
-                                {formatSummaryPercent(
-                                  nationalSummary[0]?.Damaged_Road_km,
-                                  nationalSummary[0]?.Total_Road_km
+                            {roadsWithoutInventory(nationalSummary[0]) ? (
+                              <>
+                                <p className="text-2xl font-bold text-orange-400 mt-1 tabular-nums">
+                                  —
+                                </p>
+                                <p className="text-xs text-slate-400 mt-1">
+                                  Not assessed: this dataset has no road network, so a 0 here would
+                                  not mean no damage
+                                </p>
+                              </>
+                            ) : (
+                              <>
+                                <p className="text-2xl font-bold text-orange-400 mt-1 tabular-nums">
+                                  {formatSummaryNumber(
+                                    knownNumber(nationalSummary[0]?.Damaged_Road_km)
+                                  )}{' '}
+                                  km
+                                </p>
+                                {knownNumber(nationalSummary[0]?.Total_Road_km) !== null && (
+                                  <p className="text-xs text-slate-400 mt-1">
+                                    of{' '}
+                                    {formatSummaryNumber(
+                                      knownNumber(nationalSummary[0]?.Total_Road_km)
+                                    )}{' '}
+                                    km total
+                                    <span className="text-orange-400 font-semibold ml-1">
+                                      (
+                                      {formatSummaryPercent(
+                                        nationalSummary[0]?.Damaged_Road_km,
+                                        nationalSummary[0]?.Total_Road_km
+                                      )}
+                                      )
+                                    </span>
+                                  </p>
                                 )}
-                                )
-                              </span>
-                            </p>
+                              </>
+                            )}
                           </div>
                           <div className="w-9 h-9 rounded-lg bg-orange-400/10 text-orange-400 flex items-center justify-center flex-shrink-0">
                             <Navigation className="w-4 h-4" />
@@ -1482,65 +1532,84 @@ export default function SummaryPanel({
                         </div>
                       </div>
 
-                      <div className="glass-panel rounded-xl p-3 border border-slate-700/50">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                              Agricultural Damage
-                            </p>
-                            <p className="text-2xl font-bold text-green-400 mt-1 tabular-nums">
-                              {nationalSummary[0]?.Crop_Loss == null
-                                ? '—'
-                                : formatSummaryCurrency(nationalSummary[0].Crop_Loss)}
-                            </p>
-                            <p className="text-xs text-slate-400 mt-1">
-                              of {formatSummaryCurrency(nationalSummary[0]?.Total_Crop_Value || 0)}{' '}
-                              value
-                              <span className="text-green-400 font-semibold ml-1">
-                                (
-                                {formatSummaryPercent(
-                                  nationalSummary[0]?.Crop_Loss,
-                                  nationalSummary[0]?.Total_Crop_Value
-                                )}
-                                )
-                              </span>
-                            </p>
-                          </div>
-                          <div className="w-9 h-9 rounded-lg bg-green-400/10 text-green-400 flex items-center justify-center flex-shrink-0">
-                            <Wheat className="w-4 h-4" />
+                      {knownNumber(nationalSummary[0]?.Crop_Loss) !== null && (
+                        <div className="glass-panel rounded-xl p-3 border border-slate-700/50">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                Agricultural Damage
+                              </p>
+                              <p className="text-2xl font-bold text-green-400 mt-1 tabular-nums">
+                                {nationalSummary[0]?.Crop_Loss == null
+                                  ? '—'
+                                  : formatSummaryCurrency(
+                                      nationalSummary[0].Crop_Loss,
+                                      displayCurrency
+                                    )}
+                              </p>
+                              {knownNumber(nationalSummary[0]?.Total_Crop_Value) !== null && (
+                                <p className="text-xs text-slate-400 mt-1">
+                                  of{' '}
+                                  {formatSummaryCurrency(
+                                    knownNumber(nationalSummary[0]?.Total_Crop_Value),
+                                    displayCurrency
+                                  )}{' '}
+                                  value
+                                  <span className="text-green-400 font-semibold ml-1">
+                                    (
+                                    {formatSummaryPercent(
+                                      nationalSummary[0]?.Crop_Loss,
+                                      nationalSummary[0]?.Total_Crop_Value
+                                    )}
+                                    )
+                                  </span>
+                                </p>
+                              )}
+                            </div>
+                            <div className="w-9 h-9 rounded-lg bg-green-400/10 text-green-400 flex items-center justify-center flex-shrink-0">
+                              <Wheat className="w-4 h-4" />
+                            </div>
                           </div>
                         </div>
-                      </div>
+                      )}
 
-                      <div className="glass-panel rounded-xl p-3 border border-slate-700/50">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                              Peak Wind Gust
-                            </p>
-                            <p className="text-2xl font-bold text-cyan-400 mt-1 tabular-nums">
-                              {formatSummaryNumber(nationalSummary[0]?.Max_Wind_Gusts || 0)} km/h
-                            </p>
-                            <p className="text-xs text-slate-400 mt-1">Maximum modelled gusts</p>
-                          </div>
-                          <div className="w-9 h-9 rounded-lg bg-cyan-400/10 text-cyan-400 flex items-center justify-center flex-shrink-0">
-                            <Wind className="w-4 h-4" />
+                      {knownNumber(nationalSummary[0]?.Max_Wind_Gusts) !== null && (
+                        <div className="glass-panel rounded-xl p-3 border border-slate-700/50">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                Peak Wind Gust
+                              </p>
+                              <p className="text-2xl font-bold text-cyan-400 mt-1 tabular-nums">
+                                {formatSummaryNumber(
+                                  knownNumber(nationalSummary[0]?.Max_Wind_Gusts)
+                                )}{' '}
+                                km/h
+                              </p>
+                              <p className="text-xs text-slate-400 mt-1">Maximum modelled gusts</p>
+                            </div>
+                            <div className="w-9 h-9 rounded-lg bg-cyan-400/10 text-cyan-400 flex items-center justify-center flex-shrink-0">
+                              <Wind className="w-4 h-4" />
+                            </div>
                           </div>
                         </div>
-                      </div>
+                      )}
                     </div>
                   </>
                 )}
 
                 {/* Top 5 Impacted Districts */}
                 {displayAggregatedData &&
-                  displayAggregatedData.length > 0 &&
+                  areasWithKnownLoss(displayAggregatedData).length > 0 &&
                   (() => {
-                    const nationalTotal = displayAggregatedData.reduce(
+                    const knownAreas = areasWithKnownLoss(displayAggregatedData);
+                    const nationalTotal = knownAreas.reduce(
                       (sum, d) => sum + d.totalEconomicDamage,
                       0
                     );
-                    const top5Districts = [...displayAggregatedData]
+                    // Only areas with damage above zero: a ranked zero reads like a finding
+                    const top5Districts = knownAreas
+                      .filter(d => d.totalEconomicDamage > 0)
                       .sort((a, b) => b.totalEconomicDamage - a.totalEconomicDamage)
                       .slice(0, 5);
                     const top5Total = top5Districts.reduce(
@@ -1549,23 +1618,25 @@ export default function SummaryPanel({
                     );
                     const top5Share =
                       nationalTotal > 0 ? formatPercent((top5Total / nationalTotal) * 100) : '0.00';
+                    // No area with damage: the Key Insights card already says so
+                    if (top5Districts.length === 0) return null;
 
                     return (
                       <div className="glass-panel rounded-xl p-3 border border-slate-700/50 animate-fadeSlide">
                         <div className="flex items-center gap-2 mb-3">
                           <Target className="w-4 h-4 text-amber-400" />
                           <h4 className="text-xs font-semibold text-slate-300 uppercase tracking-wide">
-                            Top 5 Impacted {areaLabelPlural}
+                            {areaLabelPlural} with Estimated Damage
                           </h4>
                           {hasActiveFilters && (
-                            <span className="px-2 py-0.5 bg-blue-500/20 text-blue-300 text-[10px] font-bold rounded-full">
+                            <span className="px-2 py-0.5 bg-blue-500/20 text-blue-300 text-xs font-bold rounded-full">
                               FILTERED
                             </span>
                           )}
                         </div>
 
                         {/* Table Header */}
-                        <div className="flex items-center justify-between text-[11px] font-semibold text-slate-400 uppercase tracking-wider pb-2 border-b border-slate-700">
+                        <div className="flex items-center justify-between text-xs font-semibold text-slate-400 uppercase tracking-wider pb-2 border-b border-slate-700">
                           <span>#</span>
                           <span className="ml-2">{areaLabelSingular}</span>
                           <span className="ml-auto">Damage</span>
@@ -1597,12 +1668,13 @@ export default function SummaryPanel({
                                     {district.name}
                                   </span>
                                   <span className="ml-auto text-red-400 font-bold text-sm whitespace-nowrap">
-                                    {formatCurrency(district.totalEconomicDamage)}
+                                    {formatCurrency(district.totalEconomicDamage, displayCurrency)}
                                   </span>
                                 </div>
                                 <div className="mt-1 flex items-center justify-between text-xs">
                                   <span className="text-blue-400">
-                                    Pop. {formatNumber(district.totalAffectedPopulation)}
+                                    {/* People affected, not the area's population (a review read "Pop. 0" that way) */}
+                                    {formatNumber(district.totalAffectedPopulation)} people affected
                                   </span>
                                   <span
                                     className={`font-bold ${
@@ -1627,18 +1699,22 @@ export default function SummaryPanel({
                         <div className="mt-2 pt-2 border-t border-slate-600">
                           <div className="p-2 bg-slate-700/50 rounded-lg">
                             <div className="flex items-center justify-between text-xs">
-                              <span className="text-slate-300 font-bold">Top 5 Total</span>
+                              <span className="text-slate-300 font-bold">
+                                {top5Districts.length === 1
+                                  ? 'Total'
+                                  : `Top ${top5Districts.length} total`}
+                              </span>
                               <span className="text-white font-bold">
-                                {formatCurrency(top5Total)}
+                                {formatCurrency(top5Total, displayCurrency)}
                               </span>
                             </div>
                             <div className="mt-1 flex items-center justify-between text-xs text-slate-400">
                               <span>
                                 Pop.{' '}
                                 {formatNumber(
-                                  top5Districts.reduce(
-                                    (sum, d) => sum + d.totalAffectedPopulation,
-                                    0
+                                  top5Districts.reduce<number | null>(
+                                    (sum, d) => addKnownPopulation(sum, d.totalAffectedPopulation),
+                                    null
                                   )
                                 )}
                               </span>
@@ -1653,6 +1729,8 @@ export default function SummaryPanel({
                             <div>
                               <span className="font-semibold">% Share:</span> Portion of national
                               damage
+                              {knownAreas.length < displayAggregatedData.length &&
+                                ` in the ${knownAreas.length} areas with a loss figure (of ${displayAggregatedData.length})`}
                             </div>
                             {nationalTotal <= 0 && (
                               <div>
@@ -1663,7 +1741,10 @@ export default function SummaryPanel({
                             )}
                             <div>
                               <span className="text-amber-400 font-semibold">
-                                Top 5 = {top5Share}% of total impact
+                                {top5Districts.length === 1
+                                  ? 'Shown'
+                                  : `Top ${top5Districts.length}`}{' '}
+                                = {top5Share}% of estimated damage
                               </span>
                             </div>
                           </div>
@@ -1685,11 +1766,11 @@ export default function SummaryPanel({
                 className={`w-2 h-2 rounded-full ${hasActiveFilters ? 'bg-blue-400 animate-pulse' : 'bg-slate-400'}`}
               />
               <span className="text-xs font-semibold text-slate-200">
-                {hasActiveFilters ? 'FILTERED DATA' : 'ALL DATA'}
+                {hasActiveFilters ? t('summary.filteredData') : t('summary.allData')}
               </span>
             </div>
             {hasActiveFilters && (
-              <span className="text-[10px] text-blue-300 font-medium">
+              <span className="text-xs text-blue-300 font-medium">
                 {filteredEvents.length} of {events.length} {areaLabelPlural.toLowerCase()}
               </span>
             )}
@@ -1699,17 +1780,18 @@ export default function SummaryPanel({
           {regionalComparisonData && (
             <div>
               <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-3">
-                Most Affected Regions
+                Regions with Highest Estimated Damage
               </h4>
               <div className="text-xs text-slate-400 mb-2">
                 Economic loss by administrative region
               </div>
               <PopoutVisualization
-                title="Most Affected Regions"
+                title="Regions with Highest Estimated Damage"
                 subtitle="Economic loss by administrative region"
               >
                 <div className="h-48">
                   <Bar
+                    aria-label="Bar chart: economic loss by administrative region. The same figures are in the tables."
                     data={regionalComparisonData}
                     options={{
                       responsive: true,
@@ -1726,12 +1808,12 @@ export default function SummaryPanel({
                           ticks: {
                             font: { size: 9 },
                             callback: function (value) {
-                              return '$' + value + 'M';
+                              return moneyPrefix(displayCurrency) + value + 'M';
                             },
                           },
                           title: {
                             display: true,
-                            text: 'Economic Damage (USD)',
+                            text: `Economic Damage (${displayCurrency.code})`,
                             font: { size: 10 },
                             color: UI_COLORS.textTertiary,
                           },
@@ -1763,6 +1845,7 @@ export default function SummaryPanel({
               >
                 <div className="h-40">
                   <Bar
+                    aria-label="Bar chart: exposed assets by type. The same figures are in the tables."
                     data={assetTypeChartData}
                     options={{
                       responsive: true,
@@ -1882,6 +1965,7 @@ export default function SummaryPanel({
               >
                 <div className="h-56">
                   <Bar
+                    aria-label="Bar chart: population by wind speed. The same figures are in the tables."
                     data={windIntensityData}
                     options={{
                       responsive: true,
@@ -1932,11 +2016,11 @@ export default function SummaryPanel({
                 className={`w-2 h-2 rounded-full ${hasActiveFilters ? 'bg-blue-400 animate-pulse' : 'bg-slate-400'}`}
               />
               <span className="text-xs font-semibold text-slate-200">
-                {hasActiveFilters ? 'FILTERED DATA' : 'ALL DATA'}
+                {hasActiveFilters ? t('summary.filteredData') : t('summary.allData')}
               </span>
             </div>
             {hasActiveFilters && (
-              <span className="text-[10px] text-blue-300 font-medium">
+              <span className="text-xs text-blue-300 font-medium">
                 {filteredEvents.length} of {events.length} {areaLabelPlural.toLowerCase()}
               </span>
             )}
@@ -1944,7 +2028,7 @@ export default function SummaryPanel({
           {(filters.selectedHazards.length > 0 ||
             filters.dateRange.start ||
             filters.dateRange.end) && (
-            <div className="text-[10px] text-slate-400">
+            <div className="text-xs text-slate-400">
               Pre-aggregated CSV damage metrics may remain broader than the active hazard/date
               filters when the source data has no matching event-level breakdown.
             </div>
@@ -1958,7 +2042,11 @@ export default function SummaryPanel({
               </h4>
               <PopoutVisualization title="Impact by Sector" subtitle="Sector damage comparison">
                 <div className="h-40 mb-4">
-                  <Bar data={realSectorChartData} options={chartOptions} />
+                  <Bar
+                    aria-label="Bar chart: damage by sector. The same figures are in the tables."
+                    data={realSectorChartData}
+                    options={chartOptions}
+                  />
                 </div>
               </PopoutVisualization>
             </div>
@@ -1967,6 +2055,11 @@ export default function SummaryPanel({
           {/* Building Damage Distribution by Loss Range */}
           {filteredImpactBySector &&
             filteredImpactBySector.length > 0 &&
+            // The 2026 PDIE outputs have no loss-range columns: drawing them gave an empty 0-1 chart
+            // beside thousands of damaged buildings, so the chart shows only when the source has them
+            filteredImpactBySector.some((sector: any) =>
+              Object.keys(sector ?? {}).some(key => key.startsWith('By_Loss.'))
+            ) &&
             (() => {
               const totalData = filteredImpactBySector.reduce(
                 (acc: any, sector: any) => {
@@ -1988,7 +2081,13 @@ export default function SummaryPanel({
               );
 
               const lossRangeData = {
-                labels: ['$1-100', '$100-1K', '$1K-10K', '$10K-100K', '$100K+'],
+                labels: [
+                  `${formatCurrency(1, displayCurrency)}-${formatCurrency(100, displayCurrency)}`,
+                  `${formatCurrency(100, displayCurrency)}-${formatCurrency(1000, displayCurrency)}`,
+                  `${formatCurrency(1000, displayCurrency)}-${formatCurrency(10000, displayCurrency)}`,
+                  `${formatCurrency(10000, displayCurrency)}-${formatCurrency(100000, displayCurrency)}`,
+                  `${formatCurrency(100000, displayCurrency)}+`,
+                ],
                 datasets: [
                   {
                     label: 'Buildings',
@@ -2022,6 +2121,7 @@ export default function SummaryPanel({
                   >
                     <div className="h-40 mb-4">
                       <Bar
+                        aria-label="Bar chart: buildings grouped by loss range. The same figures are in the tables."
                         data={lossRangeData}
                         options={{
                           ...chartOptions,
@@ -2049,29 +2149,33 @@ export default function SummaryPanel({
           {filteredImpactBySector &&
             filteredImpactBySector.length > 0 &&
             (() => {
-              const totalBuildings = filteredImpactBySector.reduce(
-                (sum: number, s: any) => sum + (Number(s.Total_Number_Buildings) || 0),
-                0
+              // Unknown figures are left out, never read as 0 (TD-021). Without a building inventory the
+              // shares cannot be worked out: they read "—", not 0%, and the total is "—", not 0.
+              const inventory = knownTotal(
+                filteredImpactBySector.map((s: any) => s.Total_Number_Buildings)
               );
-              const exposedBuildings = filteredImpactBySector.reduce(
-                (sum: number, s: any) => sum + (Number(s.Number_Exposed_Buildings) || 0),
-                0
-              );
-              const damagedBuildings = filteredImpactBySector.reduce(
-                (sum: number, s: any) => sum + (Number(s.Number_Damaged_Buildings) || 0),
-                0
-              );
-              const unaffectedBuildings = totalBuildings - exposedBuildings;
+              const totalBuildings = inventory !== null && inventory > 0 ? inventory : null;
+              const exposedBuildings =
+                knownTotal(filteredImpactBySector.map((s: any) => s.Number_Exposed_Buildings)) ?? 0;
+              const damagedBuildings =
+                knownTotal(filteredImpactBySector.map((s: any) => s.Number_Damaged_Buildings)) ?? 0;
+              const shareOfBuildings = (part: number) =>
+                totalBuildings === null ? '—' : `${formatPercent((part / totalBuildings) * 100)}%`;
+              const unaffectedBuildings =
+                totalBuildings === null ? null : Math.max(0, totalBuildings - exposedBuildings);
 
               const exposureData = {
-                labels: ['Damaged', 'Exposed (Undamaged)', 'Unaffected'],
+                labels:
+                  unaffectedBuildings === null
+                    ? ['Damaged', 'Exposed (Undamaged)']
+                    : ['Damaged', 'Exposed (Undamaged)', 'Unaffected'],
                 datasets: [
                   {
                     label: 'Buildings',
                     data: [
                       damagedBuildings,
-                      exposedBuildings - damagedBuildings,
-                      unaffectedBuildings,
+                      Math.max(0, exposedBuildings - damagedBuildings),
+                      ...(unaffectedBuildings === null ? [] : [unaffectedBuildings]),
                     ],
                     backgroundColor: [
                       SECTOR_COLORS.residential, // Red for damaged
@@ -2095,7 +2199,7 @@ export default function SummaryPanel({
                         {formatNumber(damagedBuildings)}
                       </div>
                       <div className="text-xs text-slate-400">
-                        {formatPercent((damagedBuildings / totalBuildings) * 100)}%
+                        {shareOfBuildings(damagedBuildings)}
                       </div>
                     </div>
                     <div className="bg-slate-800/50 rounded-lg p-3 border border-slate-700/50">
@@ -2104,23 +2208,35 @@ export default function SummaryPanel({
                         {formatNumber(exposedBuildings)}
                       </div>
                       <div className="text-xs text-slate-400">
-                        {formatPercent((exposedBuildings / totalBuildings) * 100)}%
+                        {shareOfBuildings(exposedBuildings)}
                       </div>
                     </div>
                     <div className="bg-slate-800/50 rounded-lg p-3 border border-slate-700/50">
-                      <div className="text-xs text-slate-400 mb-1">Total</div>
+                      <div className="text-xs text-slate-400 mb-1">Total inventory</div>
                       <div className="text-lg font-bold text-slate-300">
-                        {formatNumber(totalBuildings)}
+                        {totalBuildings === null ? '—' : formatNumber(totalBuildings)}
                       </div>
-                      <div className="text-xs text-slate-400">100%</div>
+                      <div className="text-xs text-slate-400">
+                        {totalBuildings === null ? 'not in the data' : '100%'}
+                      </div>
                     </div>
                   </div>
+                  {totalBuildings === null && (
+                    <p className="text-xs text-slate-400 mb-3">
+                      Shares of the building stock need the total inventory, which this data does
+                      not include.
+                    </p>
+                  )}
                   <PopoutVisualization
                     title="Building Exposure Status"
                     subtitle="Damaged, exposed, and unaffected buildings"
                   >
                     <div className="h-40">
-                      <Bar data={exposureData} options={chartOptions} />
+                      <Bar
+                        aria-label="Bar chart: damaged, exposed and unaffected buildings. The same figures are in the tables."
+                        data={exposureData}
+                        options={chartOptions}
+                      />
                     </div>
                   </PopoutVisualization>
                 </div>
@@ -2131,30 +2247,40 @@ export default function SummaryPanel({
           {filteredImpactBySector &&
             filteredImpactBySector.length > 0 &&
             (() => {
-              const totalValue = filteredImpactBySector.reduce(
-                (sum: number, s: any) => sum + (Number(s.Total_Value) || 0),
-                0
+              // Unknown figures are left out, never read as 0 (TD-021). A share of a zero or unknown
+              // total is undefined: it reads "—", not 0%.
+              const knownValue = knownTotal(filteredImpactBySector.map((s: any) => s.Total_Value));
+              const totalValue = knownValue !== null && knownValue > 0 ? knownValue : null;
+              const exposedValue = knownTotal(
+                filteredImpactBySector.map((s: any) => s.Total_Exposed_Value)
               );
-              const exposedValue = filteredImpactBySector.reduce(
-                (sum: number, s: any) => sum + (Number(s.Total_Exposed_Value) || 0),
-                0
-              );
-              const totalLoss = filteredImpactBySector.reduce(
-                (sum: number, s: any) => sum + (Number(s.Total_Loss) || 0),
-                0
-              );
+              const totalLoss = knownTotal(filteredImpactBySector.map((s: any) => s.Total_Loss));
+              const shareText = (part: number | null, whole: number | null) =>
+                part === null || whole === null || whole <= 0
+                  ? '—'
+                  : `${formatPercent((part / whole) * 100)}%`;
+              const barWidth = (part: number | null, whole: number | null) =>
+                part === null || whole === null || whole <= 0
+                  ? '0%'
+                  : `${Math.min(100, (part / whole) * 100)}%`;
 
               return (
                 <div>
                   <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-3">
                     Asset Value Analysis
                   </h4>
+                  {totalValue === null && (
+                    <p className="text-xs text-slate-400 mb-3">
+                      The total value of all assets is not in this data, so shares of it cannot be
+                      worked out.
+                    </p>
+                  )}
                   <div className="space-y-3">
                     <div className="bg-slate-800/50 rounded-lg p-3 border border-slate-700/50">
                       <div className="flex items-center justify-between mb-2">
                         <span className="text-xs text-slate-400">Total Asset Value</span>
                         <span className="text-sm font-bold text-slate-200">
-                          {formatCurrency(totalValue)}
+                          {formatCurrency(totalValue, displayCurrency)}
                         </span>
                       </div>
                       <div className="w-full bg-slate-700 rounded-full h-2">
@@ -2169,16 +2295,16 @@ export default function SummaryPanel({
                       <div className="flex items-center justify-between mb-2">
                         <span className="text-xs text-amber-400">Exposed Value</span>
                         <span className="text-sm font-bold text-amber-300">
-                          {formatCurrency(exposedValue)}
+                          {formatCurrency(exposedValue, displayCurrency)}
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
-                        <span>{formatPercent((exposedValue / totalValue) * 100)}% of total</span>
+                        <span>{shareText(exposedValue, totalValue)} of total</span>
                       </div>
                       <div className="w-full bg-slate-700 rounded-full h-2">
                         <div
                           className="bg-amber-500 h-2 rounded-full transition-all"
-                          style={{ width: `${(exposedValue / totalValue) * 100}%` }}
+                          style={{ width: barWidth(exposedValue, totalValue) }}
                         ></div>
                       </div>
                     </div>
@@ -2187,17 +2313,17 @@ export default function SummaryPanel({
                       <div className="flex items-center justify-between mb-2">
                         <span className="text-xs text-red-400">Total Loss</span>
                         <span className="text-sm font-bold text-red-300">
-                          {formatCurrency(totalLoss)}
+                          {formatCurrency(totalLoss, displayCurrency)}
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
-                        <span>{formatPercent((totalLoss / totalValue) * 100)}% of total</span>
-                        <span>{formatPercent((totalLoss / exposedValue) * 100)}% of exposed</span>
+                        <span>{shareText(totalLoss, totalValue)} of total</span>
+                        <span>{shareText(totalLoss, exposedValue)} of exposed</span>
                       </div>
                       <div className="w-full bg-slate-700 rounded-full h-2">
                         <div
                           className="bg-red-500 h-2 rounded-full transition-all"
-                          style={{ width: `${(totalLoss / totalValue) * 100}%` }}
+                          style={{ width: barWidth(totalLoss, totalValue) }}
                         ></div>
                       </div>
                     </div>
@@ -2216,11 +2342,11 @@ export default function SummaryPanel({
                 className={`w-2 h-2 rounded-full ${hasActiveFilters ? 'bg-blue-400 animate-pulse' : 'bg-slate-400'}`}
               />
               <span className="text-xs font-semibold text-slate-200">
-                {hasActiveFilters ? 'FILTERED DATA' : 'ALL DATA'}
+                {hasActiveFilters ? t('summary.filteredData') : t('summary.allData')}
               </span>
             </div>
             {hasActiveFilters && (
-              <span className="text-[10px] text-blue-300 font-medium">
+              <span className="text-xs text-blue-300 font-medium">
                 {filteredEvents.length} of {events.length} {areaLabelPlural.toLowerCase()}
               </span>
             )}

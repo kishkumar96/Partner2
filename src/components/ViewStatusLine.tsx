@@ -1,5 +1,7 @@
 'use client';
 
+import { formatDisplayDateTime } from '@/utils/displayTime';
+
 interface ViewStatusLineProps {
   /** Planning mode: opens the scenario selector so it can be changed from here */
   onChangeScenario?: () => void;
@@ -12,6 +14,8 @@ interface ViewStatusLineProps {
   isForecast?: boolean;
   /** When the forecast track was issued (ISO string) */
   issuedAt?: string;
+  /** Who issued it (TC03), when recorded */
+  trackAgency?: string;
   /** Observed storm name (event mode) */
   eventName?: string;
   /** Scenario description parts, e.g. ["Coastal Flood", "SLR 0 m", "5-yr return period"] (planning mode) */
@@ -30,6 +34,7 @@ export function buildViewStatusSegments({
   modeLabel,
   isForecast,
   issuedAt,
+  trackAgency,
   eventName,
   scenarioParts,
   aggregationLabel,
@@ -45,7 +50,9 @@ export function buildViewStatusSegments({
     if (eventName) segments.push(eventName.replace(/^Tropical Cyclone\s+/i, 'TC '));
     const issued = issuedAt ? new Date(issuedAt) : null;
     if (isForecast && issued && !Number.isNaN(issued.getTime())) {
-      segments.push(`track issued ${issued.toISOString().slice(0, 16).replace('T', ' ')} UTC`);
+      segments.push(
+        `track issued ${formatDisplayDateTime(issued)}${trackAgency ? ` by ${trackAgency}` : ''}`
+      );
     }
   }
   if (aggregationLabel) segments.push(`by ${aggregationLabel.toLowerCase()}`);

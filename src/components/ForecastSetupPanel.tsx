@@ -36,7 +36,7 @@ export default function ForecastSetupPanel({
           <h2 aria-label="Forecast setup" className="text-sm font-bold text-white tracking-tight">
             Forecast setup
           </h2>
-          <p className="mt-1 text-[10px] text-slate-400">
+          <p className="mt-1 text-xs text-slate-400">
             A forecast is one model run. Hazard, sector, area-level and date filters apply to
             observed events and scenarios, so they are not shown here.
           </p>
@@ -50,9 +50,14 @@ export default function ForecastSetupPanel({
           <div className="space-y-2 border-t border-slate-700/40 bg-slate-900/35 px-4 pb-3 pt-2">
             {runs.length > 0 ? (
               <>
-                <p className="text-[10px] text-slate-400">
+                <p className="text-xs text-slate-400">
                   Each advisory is a separate model run. Choosing one changes every figure and the
                   map.
+                </p>
+                <p className="text-xs text-slate-400" data-testid="advisory-list-scope">
+                  An advisory is listed here only when the model found results for this country, so
+                  a country the storm has not reached yet, or has passed, lists fewer advisories
+                  than a neighbour. A gap is not a missing forecast.
                 </p>
                 <ForecastRunSelector
                   runs={runs}
@@ -62,7 +67,7 @@ export default function ForecastSetupPanel({
                 />
               </>
             ) : (
-              <p className="text-[11px] text-slate-400" data-testid="forecast-no-advisories">
+              <p className="text-xs text-slate-400" data-testid="forecast-no-advisories">
                 No forecast advisories are available for this country yet.
               </p>
             )}
@@ -78,8 +83,8 @@ export default function ForecastSetupPanel({
             >
               <Layers className="w-3.5 h-3.5 text-sky-300 flex-shrink-0" aria-hidden="true" />
               Forecast layers
-              <span className="ml-auto text-[10px] font-normal text-slate-400">
-                track, wind swaths, distance
+              <span className="ml-auto text-xs font-normal text-slate-400">
+                choose what is drawn
               </span>
             </button>
           </div>

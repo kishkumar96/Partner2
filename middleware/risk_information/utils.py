@@ -5,6 +5,8 @@ import logging
 import os
 from typing import Any
 
+from .lonlat import make_continuous, to_lonlat
+
 
 SUPPORTED_EXTENSIONS = {"geojson", "csv", "gpkg"}
 
@@ -14,9 +16,13 @@ logger = logging.getLogger(__name__)
 def _lonlat_geojson(gdf) -> dict:
     """A layer as GeoJSON in lon/lat. RiskScape writes some layers in EPSG:3857 or 3832
     (the 2026 PDIE road and population maps), which the map would draw in the wrong place."""
-    if gdf.crs is not None and gdf.crs.to_epsg() != 4326:
+    reprojected = gdf.crs is not None and gdf.crs.to_epsg() != 4326
+    if reprojected:
         gdf = gdf.to_crs(4326)
-    return json.loads(gdf.to_json())
+    data = json.loads(gdf.to_json())
+    # Reprojecting returns every vertex in [-180, 180]; a shape that crosses 180 degrees would be left
+    # with an edge across the world. Keep it whole (longitudes past 180) instead.
+    return make_continuous(data) if reprojected else data
 
 
 def convert_uploaded_file_to_geometry(
@@ -42,7 +48,9 @@ def convert_uploaded_file_to_geometry(
         raw = file_obj.read()
         if isinstance(raw, bytes):
             raw = raw.decode("utf-8")
-        return json.loads(raw)
+        # A file that names another coordinate system (the model's EPSG:3832, in metres) is reprojected;
+        # one that names none is lon/lat. An unreadable name raises, so nothing in metres is stored.
+        return to_lonlat(json.loads(raw))
 
     if ext == "csv":
         if hasattr(file_obj, "seek"):

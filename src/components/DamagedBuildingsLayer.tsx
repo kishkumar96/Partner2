@@ -1,5 +1,12 @@
 'use client';
 
+import { useCurrencyPopup } from '@/utils/useCurrencyPopup';
+import { tidy } from '@/utils/classificationLabels';
+import { asPointFeatures } from '@/utils/asPointFeatures';
+import { whenStyleReady } from '@/utils/whenStyleReady';
+import { formatLoss, readLossColumn } from '@/utils/lossValue';
+import { formatCurrency } from '@/utils/formatters';
+import { knownLossValue, whenLossKnown } from '@/utils/lossPaint';
 import { useEffect } from 'react';
 import maplibregl, { Map as MapLibreMap, MapMouseEvent } from 'maplibre-gl';
 import { LegendThreshold } from '@/data/realThreddsLayers';
@@ -36,6 +43,7 @@ export default function DamagedBuildingsLayer({
 
   // Effect 1: Initial setup - add sources, layers, and event handlers
   // Only runs on mount/unmount or when style changes
+  const currencyPopup = useCurrencyPopup();
   useEffect(() => {
     if (!map) return;
 
@@ -57,10 +65,12 @@ export default function DamagedBuildingsLayer({
       const damageP = document.createElement('p');
       damageP.className = 'text-xs';
       const damageStrong = document.createElement('strong');
-      damageStrong.textContent = 'Damage:';
+      damageStrong.textContent = 'Wind damage:';
       damageP.appendChild(damageStrong);
       damageP.appendChild(
-        document.createTextNode(` $${Number(props.Wind_Loss || 0).toLocaleString()}`)
+        document.createTextNode(
+          ' ' + formatLoss(readLossColumn(props as never, 'Wind_Loss'), formatCurrency)
+        )
       );
       container.appendChild(damageP);
 
@@ -70,7 +80,10 @@ export default function DamagedBuildingsLayer({
       exposureStrong.textContent = 'Exposure:';
       exposureP.appendChild(exposureStrong);
       exposureP.appendChild(
-        document.createTextNode(` $${Number(props.Exposure || 0).toLocaleString()}`)
+        document.createTextNode(
+          // The model's features may not carry this: a dash then, never "$0"
+          ' ' + formatLoss(readLossColumn(props as never, 'Exposure'), formatCurrency)
+        )
       );
       container.appendChild(exposureP);
 
@@ -80,7 +93,13 @@ export default function DamagedBuildingsLayer({
       damageRatioStrong.textContent = 'Damage Ratio:';
       damageRatioP.appendChild(damageRatioStrong);
       damageRatioP.appendChild(
-        document.createTextNode(` ${((Number(props.Damage_Ratio) || 0) * 100).toFixed(1)}%`)
+        document.createTextNode(
+          ' ' +
+            formatLoss(
+              readLossColumn(props as never, 'Damage_Ratio'),
+              n => (n * 100).toFixed(1) + '%'
+            )
+        )
       );
       container.appendChild(damageRatioP);
 
@@ -89,7 +108,8 @@ export default function DamagedBuildingsLayer({
       const buildingTypeStrong = document.createElement('strong');
       buildingTypeStrong.textContent = 'Building Type:';
       buildingTypeP.appendChild(buildingTypeStrong);
-      const buildingTypeText = props.Building_Type || props.BTypeCat || 'Unknown';
+      const rawBuildingType = props.Building_Type || props.BTypeCat;
+      const buildingTypeText = rawBuildingType ? tidy(String(rawBuildingType)) : 'Unknown';
       buildingTypeP.appendChild(document.createTextNode(` ${buildingTypeText}`));
       container.appendChild(buildingTypeP);
 
@@ -98,11 +118,14 @@ export default function DamagedBuildingsLayer({
       const occupancyStrong = document.createElement('strong');
       occupancyStrong.textContent = 'Occupancy:';
       occupancyP.appendChild(occupancyStrong);
-      const occupancyText = props.Occupancy || 'Unknown';
+      const occupancyText = props.Occupancy ? tidy(String(props.Occupancy)) : 'Unknown';
       occupancyP.appendChild(document.createTextNode(` ${occupancyText}`));
       container.appendChild(occupancyP);
 
-      new maplibregl.Popup().setLngLat(e.lngLat).setDOMContent(container).addTo(map);
+      currencyPopup.current = new maplibregl.Popup()
+        .setLngLat(e.lngLat)
+        .setDOMContent(container)
+        .addTo(map);
     };
 
     const handleMouseEnter = () => {
@@ -142,10 +165,6 @@ export default function DamagedBuildingsLayer({
 
     // Function to add layers and sources
     const addLayers = () => {
-      // Find the first symbol layer to insert before (ensures clusters are on top)
-      const layers = map.getStyle()?.layers || [];
-      const firstSymbolId = layers.find(layer => layer.type === 'symbol')?.id;
-
       // Add source with clustering enabled (with empty data initially)
       if (!map.getSource(sourceId)) {
         map.addSource(sourceId, {
@@ -160,7 +179,7 @@ export default function DamagedBuildingsLayer({
       // If data is already available when layers initialize, hydrate source immediately.
       const source = map.getSource(sourceId) as maplibregl.GeoJSONSource | undefined;
       if (source && source.setData && data) {
-        source.setData(data as GeoJSON.FeatureCollection);
+        source.setData(asPointFeatures(data as GeoJSON.FeatureCollection));
       }
 
       // Build color expression from thresholds
@@ -175,12 +194,17 @@ export default function DamagedBuildingsLayer({
         });
         const fallbackColor =
           sorted.find(t => !isFinite(t.value))?.color || BUILDING_DAMAGE_COLORS.severe;
-        colorExpression = ['step', ['get', 'Wind_Loss'], fallbackColor, ...stops];
+        colorExpression = whenLossKnown('Wind_Loss', [
+          'step',
+          knownLossValue('Wind_Loss'),
+          fallbackColor,
+          ...stops,
+        ]);
       } else {
         // Fallback to original hardcoded expression
-        colorExpression = [
+        colorExpression = whenLossKnown('Wind_Loss', [
           'step',
-          ['get', 'Wind_Loss'],
+          knownLossValue('Wind_Loss'),
           BUILDING_DAMAGE_COLORS.minimal,
           10000,
           BUILDING_DAMAGE_COLORS.moderate,
@@ -190,48 +214,45 @@ export default function DamagedBuildingsLayer({
           BUILDING_DAMAGE_COLORS.severe,
           500000,
           BUILDING_DAMAGE_COLORS.catastrophic,
-        ];
+        ]);
       }
 
       // Add cluster circle layer - MUST render above regional polygons
       if (!map.getLayer(clusterLayerId)) {
-        map.addLayer(
-          {
-            id: clusterLayerId,
-            type: 'circle',
-            source: sourceId,
-            filter: ['has', 'point_count'],
-            paint: {
-              // Size based on point count - LARGE for visibility
-              'circle-radius': [
-                'step',
-                ['get', 'point_count'],
-                22, // radius for clusters with < 100 points (increased from 18)
-                100,
-                28, // radius for clusters with >= 100 points (increased from 24)
-                750,
-                35, // radius for clusters with >= 750 points (increased from 30)
-              ],
-              // Color clusters by severity
-              'circle-color': [
-                'step',
-                ['get', 'point_count'],
-                BUILDING_DAMAGE_COLORS.moderate, // yellow for smaller clusters
-                100,
-                BUILDING_DAMAGE_COLORS.substantial, // orange for medium clusters
-                750,
-                BUILDING_DAMAGE_COLORS.severe, // red for large clusters
-              ],
-              // Reduced opacity to prevent overwhelming regional fills and basemap
-              'circle-opacity': 0.85,
-              'circle-stroke-width': 4, // Very thick stroke (increased from 3)
-              'circle-stroke-color': '#ffffff',
-              // Reduced stroke opacity for better visual hierarchy
-              'circle-stroke-opacity': 0.85,
-            },
+        map.addLayer({
+          id: clusterLayerId,
+          type: 'circle',
+          source: sourceId,
+          filter: ['has', 'point_count'],
+          paint: {
+            // Size based on point count - LARGE for visibility
+            'circle-radius': [
+              'step',
+              ['get', 'point_count'],
+              22, // radius for clusters with < 100 points (increased from 18)
+              100,
+              28, // radius for clusters with >= 100 points (increased from 24)
+              750,
+              35, // radius for clusters with >= 750 points (increased from 30)
+            ],
+            // Color clusters by severity
+            'circle-color': [
+              'step',
+              ['get', 'point_count'],
+              BUILDING_DAMAGE_COLORS.moderate, // yellow for smaller clusters
+              100,
+              BUILDING_DAMAGE_COLORS.substantial, // orange for medium clusters
+              750,
+              BUILDING_DAMAGE_COLORS.severe, // red for large clusters
+            ],
+            // Reduced opacity to prevent overwhelming regional fills and basemap
+            'circle-opacity': 0.85,
+            'circle-stroke-width': 4, // Very thick stroke (increased from 3)
+            'circle-stroke-color': '#ffffff',
+            // Reduced stroke opacity for better visual hierarchy
+            'circle-stroke-opacity': 0.85,
           },
-          firstSymbolId
-        ); // Insert before symbol layers for proper z-order
+        }); // On top: under the first symbol layer put it beneath the area shading
       }
 
       // Add cluster count label layer
@@ -254,39 +275,36 @@ export default function DamagedBuildingsLayer({
 
       // Add circle layer for individual buildings (unclustered points)
       if (!map.getLayer(layerId)) {
-        map.addLayer(
-          {
-            id: layerId,
-            type: 'circle',
-            source: sourceId,
-            filter: ['!', ['has', 'point_count']], // Only show unclustered points
-            paint: {
-              // Size based on damage - larger for visibility
-              'circle-radius': [
-                'interpolate',
-                ['linear'],
-                ['get', 'Wind_Loss'],
-                0,
-                7,
-                10000,
-                9,
-                50000,
-                11,
-                100000,
-                14,
-              ],
-              // Color by damage severity - using theme colors
-              'circle-color': colorExpression,
-              // Reduced opacity for better integration with regional context
-              'circle-opacity': 0.9,
-              'circle-stroke-width': 2.5,
-              'circle-stroke-color': '#ffffff',
-              // Softer stroke for less visual competition
-              'circle-stroke-opacity': 0.85,
-            },
+        map.addLayer({
+          id: layerId,
+          type: 'circle',
+          source: sourceId,
+          filter: ['!', ['has', 'point_count']], // Only show unclustered points
+          paint: {
+            // Size based on damage - larger for visibility
+            'circle-radius': [
+              'interpolate',
+              ['linear'],
+              ['get', 'Wind_Loss'],
+              0,
+              7,
+              10000,
+              9,
+              50000,
+              11,
+              100000,
+              14,
+            ],
+            // Color by damage severity - using theme colors
+            'circle-color': colorExpression,
+            // Reduced opacity for better integration with regional context
+            'circle-opacity': 0.9,
+            'circle-stroke-width': 2.5,
+            'circle-stroke-color': '#ffffff',
+            // Softer stroke for less visual competition
+            'circle-stroke-opacity': 0.85,
           },
-          firstSymbolId
-        ); // Insert before symbol layers
+        }); // On top: under the first symbol layer put it beneath the area shading
       }
 
       // Add event listeners
@@ -306,16 +324,12 @@ export default function DamagedBuildingsLayer({
       });
     };
 
-    // Check if style is loaded before adding layers
-    if (map.isStyleLoaded()) {
-      addLayers();
-    } else {
-      map.once('load', addLayers);
-    }
+    const stopWaiting = whenStyleReady(map, addLayers);
 
     // Cleanup on unmount or style change
     return () => {
       // Check if map still exists before cleanup
+      stopWaiting();
       if (!map || !map.getStyle()) return;
 
       try {
@@ -345,7 +359,7 @@ export default function DamagedBuildingsLayer({
         // Silently ignore cleanup errors when map is destroyed
       }
     };
-  }, [map, styleChangeCounter, visible, data, thresholds]); // Re-run if thresholds change
+  }, [map, styleChangeCounter, visible, data, thresholds, currencyPopup]); // Re-run if thresholds change
 
   // Effect 2: Update data in existing source when data changes
   // This avoids recreating layers/sources and eliminates flicker
@@ -356,30 +370,24 @@ export default function DamagedBuildingsLayer({
       const source = map.getSource(sourceId) as maplibregl.GeoJSONSource | undefined;
       if (source && source.setData) {
         // Update the existing source with new data - much faster than recreating
-        source.setData(data as GeoJSON.FeatureCollection);
+        source.setData(asPointFeatures(data as GeoJSON.FeatureCollection));
       }
     };
 
-    if (map.isStyleLoaded()) {
-      applyData();
-    } else {
-      // Handle race where data arrives before style/source is ready.
-      map.once('load', applyData);
-    }
+    return whenStyleReady(map, applyData);
   }, [map, data]); // Only depend on map and data
 
   // Effect 3: Handle visibility changes
   useEffect(() => {
     if (!map) return;
 
-    // Wait for style to be loaded before accessing layers
-    if (!map.isStyleLoaded()) return;
-
-    const visibility = visible ? 'visible' : 'none';
-    [layerId, clusterLayerId, clusterCountLayerId].forEach(id => {
-      if (map.getLayer(id)) {
-        map.setLayoutProperty(id, 'visibility', visibility);
-      }
+    return whenStyleReady(map, () => {
+      const visibility = visible ? 'visible' : 'none';
+      [layerId, clusterLayerId, clusterCountLayerId].forEach(id => {
+        if (map.getLayer(id)) {
+          map.setLayoutProperty(id, 'visibility', visibility);
+        }
+      });
     });
   }, [map, visible]); // Only depend on map and visible
 

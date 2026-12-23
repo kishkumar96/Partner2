@@ -50,7 +50,7 @@ export const PDF_TEMPLATE_CONFIG = {
     situationOverviewTitle: 'SITUATION OVERVIEW',
     sectorAnalysisTitle: 'SECTOR ANALYSIS',
     dataSourceNote:
-      'Source: Pacific Disaster Impact & Exposure Dashboard / SPC. Loss values shown in USD. Data derived from hazard modelling.',
+      'Source: Pacific Disaster Impact & Exposure Dashboard / SPC. Data derived from hazard modelling.',
   },
 } as const;
 

@@ -682,3 +682,15 @@ button:disabled,
 .maplibregl-map {
   contain: size layout style paint;
 }
+
+/* Touch and pointer targets: checkboxes and radios at least 16px, and the label row that holds
+   one at least 24px tall, so the clickable area meets WCAG 2.2's 24px target size. */
+input[type='checkbox'],
+input[type='radio'] {
+  min-width: 1rem;
+  min-height: 1rem;
+}
+label:has(> input[type='checkbox']),
+label:has(> input[type='radio']) {
+  min-height: 1.5rem;
+}

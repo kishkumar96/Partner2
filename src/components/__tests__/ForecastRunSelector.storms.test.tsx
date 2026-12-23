@@ -55,9 +55,11 @@ describe('ForecastRunSelector with several storms', () => {
       />
     );
     const list = screen.getByRole('list');
+    // The run id shows on the selected advisory; on the others it is the row's title
     expect(list).toHaveTextContent('2026101800_Xavier');
-    expect(list).toHaveTextContent('2026101712_Xavier');
-    expect(list).not.toHaveTextContent('Wati');
+    expect(list).not.toHaveTextContent('2026101712_Xavier');
+    expect(list.querySelector('[title="Run 2026101712_Xavier"]')).not.toBeNull();
+    expect(list.innerHTML).not.toContain('Wati');
   });
 
   it('marks the newest advisory of each storm as latest', () => {
@@ -76,7 +78,7 @@ describe('ForecastRunSelector with several storms', () => {
     expect(within(screen.getByRole('list')).getAllByText('Latest')).toHaveLength(1);
   });
 
-  it('keeps a storm with no recent advisory under a collapsed "Past storms"', () => {
+  it('keeps a storm with no recent advisory under a collapsed "Earlier cyclone events"', () => {
     render(
       <ForecastRunSelector
         runs={runs}
@@ -85,7 +87,9 @@ describe('ForecastRunSelector with several storms', () => {
         now={NOW}
       />
     );
-    const past = screen.getByText('Past storms (1)').closest('details') as HTMLDetailsElement;
+    const past = screen
+      .getByText('Earlier cyclone events (1)')
+      .closest('details') as HTMLDetailsElement;
     expect(past.open).toBe(false);
     expect(within(past).getByRole('button', { name: 'Harold · 1' })).toBeInTheDocument();
   });
@@ -99,7 +103,9 @@ describe('ForecastRunSelector with several storms', () => {
         now={NOW}
       />
     );
-    const past = screen.getByText('Past storms (1)').closest('details') as HTMLDetailsElement;
+    const past = screen
+      .getByText('Earlier cyclone events (1)')
+      .closest('details') as HTMLDetailsElement;
     expect(past.open).toBe(true);
   });
 });

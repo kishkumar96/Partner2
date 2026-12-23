@@ -17,9 +17,11 @@ IMAGE="${IMAGE:-partner2-partner2}"
 REPO="${REPO:-/data/Partner2}"
 DRY="${DRY_RUN:-0}"
 # Text that must be in the compiled new image: ALL of it, or the switch is refused before anything changes.
-# Each string is from a recent feature and is absent from the 22 Oct build (flood depths from Wasabi, the
-# storm filters, the Context header). Override with REQUIRE="a|b" when a later release should be checked for others.
-REQUIRE="${REQUIRE:-.zmetadata|hazard-depth-chip|scenario_losses/v1|Search storms|Only advisories with results|Hide context}"
+# Each string is from a recent feature and is absent from older builds (flood depths from Wasabi, the storm
+# filters, the post-disaster mode label). Override with REQUIRE="a|b" when a later release should be checked for
+# others. A string removed from the source on purpose must be replaced here: "Hide context" went with the
+# duplicate menu entries (181fb60), so it is not in builds from 541378d on.
+REQUIRE="${REQUIRE:-.zmetadata|hazard-depth-chip|scenario_losses/v1|Search storms|Only advisories with results|Post-disaster (modelled)}"
 CHECK_ONLY="${CHECK_ONLY:-0}"
 STAMP="$(date +%Y%m%d%H%M)"
 
@@ -53,6 +55,8 @@ EOF
   say "  build id: ${new_id:-unknown}   (live now: $(docker exec partner2-dashboard cat .next/BUILD_ID 2>/dev/null || echo unknown))"
   if [ "$missing" = 1 ]; then
     say "REFUSING: $IMAGE:new is missing text the new build must contain, so it is an old or incomplete image. Nothing was changed."
+    say "  If the build id above is the one you meant to deploy, the text may have been removed from the source on"
+    say "  purpose (git log -S'<text>'): then run again with REQUIRE set to the strings this build should have."
     exit 3
   fi
   say "  OK: every required string is in the image."

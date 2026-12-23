@@ -9,6 +9,9 @@ services:
         NEXT_PUBLIC_PARTNER_API_COUNTRIES: "VU,WS,TO,CK"
         NEXT_PUBLIC_PARTNER_API_STRICT_COUNTRIES: "VU"
         NEXT_PUBLIC_BASE_PATH: "/partner2"
+        # Optional features read by the browser: change here and rebuild
+        NEXT_PUBLIC_ASSISTANT_ENABLED: "false"
+        NEXT_PUBLIC_THREDDS_ENABLED: "true"
     container_name: partner2-dashboard
     ports:
       - "3112:3112"
@@ -29,6 +32,35 @@ services:
     networks:
       - app-network
 
+  # Self-hosted model server for the AI helper (TC13; docs/AI_HELPER.md). Started only with
+  # `docker compose --profile assistant up`. No published port: only the dashboard reaches it, on this network.
+  # Pin OLLAMA_IMAGE to a tested version (e.g. ollama/ollama:<version>) and the model tag in ASSISTANT_MODEL.
+  ollama:
+    image: ${OLLAMA_IMAGE:-ollama/ollama}
+    profiles: ["assistant"]
+    restart: unless-stopped
+    environment:
+      OLLAMA_NO_CLOUD: "1"          # local inference only: no cloud models, no web search
+      OLLAMA_NUM_PARALLEL: "1"      # raise only after measuring memory: context x parallel requests
+      OLLAMA_MAX_QUEUE: "8"
+      OLLAMA_CONTEXT_LENGTH: "16384"
+      OLLAMA_KEEP_ALIVE: "30m"
+    volumes:
+      - ollama_models:/root/.ollama
+    networks:
+      - app-network
+    # GPU: uncomment on a host with the NVIDIA container toolkit
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
 networks:
   app-network:
     driver: bridge
+
+volumes:
+  ollama_models:

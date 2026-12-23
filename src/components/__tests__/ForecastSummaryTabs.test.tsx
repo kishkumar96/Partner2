@@ -166,7 +166,8 @@ describe('ForecastExposureSummary, an advisory that is not the latest', () => {
   it('warns, in a banner, when the latest advisory is itself old', () => {
     render(panel({}, { latestIssuedAt: '2026-10-17T12:00:00Z' }));
 
-    expect(screen.getByTestId('advisory-banner')).toHaveAttribute('data-state', 'aging');
+    // Weeks old by the real clock, so past the active limit: "No active cyclone" (TC12)
+    expect(screen.getByTestId('advisory-banner')).toHaveAttribute('data-state', 'no-active');
     expect(screen.queryByTestId('advisory-age')).not.toBeInTheDocument();
   });
 

@@ -10,6 +10,7 @@ import {
   mergeHazardLayers,
   scenarioLayerName,
   zarrStoreUrls,
+  zarrStoreUrlsForCountry,
 } from '../hazardZarrCatalog';
 import { ZarrHttpStore } from '../zarrReader';
 
@@ -53,11 +54,22 @@ const HALF_UPLOADED = {
 const storeOver = (fetchMock: jest.Mock) =>
   new ZarrHttpStore(BASE, fetchMock as unknown as typeof fetch);
 
+const DEFAULT_RETRY_DELAYS = ZarrHttpStore.retryDelaysMs;
+
+/** The fixture store, except that one file is always throttled, the way Wasabi sheds load. */
+function throttling(inner: jest.Mock, suffix: string): jest.Mock {
+  return jest.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input).endsWith(suffix) ? new Response('', { status: 503 }) : inner(input, init)
+  );
+}
+
 beforeEach(() => {
   clearZarrCatalogCache();
+  ZarrHttpStore.retryDelaysMs = []; // no waiting between retries in tests
   jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
 afterEach(() => {
+  ZarrHttpStore.retryDelaysMs = DEFAULT_RETRY_DELAYS;
   jest.restoreAllMocks();
   delete process.env.NEXT_PUBLIC_HAZARD_ZARR_DIRECT;
 });
@@ -117,6 +129,22 @@ describe('listHazardScenarios', () => {
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining("'swell_driven' has no readable event labels")
     );
+  });
+
+  it("keeps the products that read fine when one product's chunk is throttled", async () => {
+    const store = storeOver(throttling(fixtureFetch(), '/historical_tcs/slr/0'));
+    const catalog = await listHazardScenarios(store);
+    expect(catalog.scenarios.filter(s => s.source === 'tc')).toHaveLength(8);
+    expect(catalog.scenarios.some(s => s.source === 'historical_tcs')).toBe(false);
+    expect(catalog.partial).toBe(true);
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining("'historical_tcs' could not be read"),
+      expect.anything()
+    );
+  });
+
+  it('does not mark a complete listing as partial', async () => {
+    expect((await listHazardScenarios(storeOver(fixtureFetch()))).partial).toBeUndefined();
   });
 
   it('passes on a failure to read the store, rather than offering a half list', async () => {
@@ -248,6 +276,13 @@ describe('loadZarrHazardLayers', () => {
     expect(await loadZarrHazardLayers('CK', 'Cook Islands', rows)).toHaveLength(14);
   });
 
+  it('offers what it could read when one product is throttled, and reads the store again next time', async () => {
+    global.fetch = throttling(fixtureFetch(), '/historical_tcs/slr/0') as unknown as typeof fetch;
+    expect(await loadZarrHazardLayers('CK', 'Cook Islands', rows)).toHaveLength(8);
+    global.fetch = fixtureFetch() as unknown as typeof fetch;
+    expect(await loadZarrHazardLayers('CK', 'Cook Islands', rows)).toHaveLength(14);
+  });
+
   it('can be switched off, keeping the server-drawn tiles', async () => {
     process.env.NEXT_PUBLIC_HAZARD_ZARR_DIRECT = 'false';
     global.fetch = fixtureFetch() as unknown as typeof fetch;
@@ -292,5 +327,27 @@ describe('mergeHazardLayers', () => {
   it('leaves the rows alone when the store offers nothing', () => {
     const rowLayers = [layer('row-a', scenario(0.5, 100))];
     expect(mergeHazardLayers(rowLayers, [])).toBe(rowLayers);
+  });
+});
+
+describe('zarrStoreUrlsForCountry', () => {
+  // the shared API lists every country's rows, newest first
+  const rows = [
+    { id: 15, protocol: 'zarr', country: 2, url: 'https://s3/b/flood_depth/flood_vu.zarr' },
+    { id: 14, protocol: 'zarr', country: 4, url: 'https://s3/b/flood_depth/flood_to.zarr' },
+    { id: 13, protocol: 'wms', country: 3, url: 'https://thredds/wms/x.nc' },
+    { id: 10, protocol: 'zarr', country: 3, url: 'https://s3/b/hazard_catalog.zarr' },
+  ];
+
+  it("takes only the country's own store, not the newest row's", () => {
+    expect(zarrStoreUrlsForCountry(rows, 3)).toEqual(['https://s3/b/hazard_catalog.zarr']);
+    expect(zarrStoreUrlsForCountry(rows, 2)).toEqual(['https://s3/b/flood_depth/flood_vu.zarr']);
+    expect(zarrStoreUrlsForCountry(rows, 5)).toEqual([]);
+  });
+
+  it('keeps a row with no country, and every row when the country is unknown', () => {
+    const open = [...rows, { id: 16, protocol: 'zarr', url: 'https://s3/b/other.zarr' }];
+    expect(zarrStoreUrlsForCountry(open, 5)).toEqual(['https://s3/b/other.zarr']);
+    expect(zarrStoreUrlsForCountry(rows, null)).toHaveLength(3);
   });
 });

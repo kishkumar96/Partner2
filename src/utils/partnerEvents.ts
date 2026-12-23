@@ -70,13 +70,28 @@ export function annotateEventTypeNames(
   });
 }
 
+/**
+ * An event title as typed into the shared API, with its two known slips put right for display:
+ * "Tropical Lola" (the word Cyclone left out) and "Cyclpone". Anything else is kept as given.
+ */
+export function tidyEventTitle(title: string): string {
+  return title
+    .replace(/\bCyclpone\b/gi, 'Cyclone')
+    .replace(
+      /^(\s*Tropical)\s+(?!Cyclone\b|Storm\b|Depression\b|Disturbance\b|Low\b)(?=[A-Z])/,
+      '$1 Cyclone '
+    );
+}
+
 /** Normalize one Partner API Event row (shared by the loader and /api/events). */
 export function normalizePartnerEventRow(
   countryCode: CountryCode,
   row: Record<string, unknown>
 ): EventRecord | null {
   const country = COUNTRIES[countryCode];
-  const name = firstString(row, ['event_name', 'name', 'title', 'cyclone_name', 'CycloneName']);
+  const name = tidyEventTitle(
+    firstString(row, ['event_name', 'name', 'title', 'cyclone_name', 'CycloneName'])
+  );
   const date = firstString(row, [
     'event_datetime',
     'event_date',
@@ -185,7 +200,41 @@ export function normalizePartnerEventRecords(
   const runs = Array.isArray(row.forecast_runs)
     ? (row.forecast_runs as Array<Record<string, unknown>>).filter(run => toIdString(run.id))
     : [];
-  if (!base.isForecast || runs.length === 0) return [base];
+  if (runs.length === 0) return [base];
+  // Once the post-disaster run is published the Event is an assessment, but its storm's forecast advisories
+  // are still listed: keep them as forecasts beside it, or the Forecast view loses the storm's history
+  if (!base.isForecast) {
+    // Only an Event the pipeline published (it names its model run). A hand-loaded assessment's storm can
+    // have its own forecast Event, whose runs would then be listed twice.
+    if (toIdString(row.model_run) === null) return [base];
+    return [
+      base,
+      ...runs.map(run => {
+        const runId = toIdString(run.id) as string;
+        const issued = typeof run.issued_time === 'string' ? run.issued_time : undefined;
+        return {
+          ...base,
+          id: `${base.id}-run-${runId}`,
+          isForecast: true,
+          eventKind: 'forecast' as const,
+          dataSource: 'rapid_exposure_forecast',
+          forecastRunId: runId,
+          backendModelRunIds: [runId],
+          date: issued ? normalizeDateValue(issued) || base.date : base.date,
+          trackIssuedTime: issued,
+          backendCycloneTrackId: toIdString(run.cyclone_track) ?? undefined,
+          cycloneName:
+            typeof run.cyclone_name === 'string' && run.cyclone_name
+              ? run.cyclone_name
+              : base.cycloneName,
+          backendRiskIds: toIdList(run.risks),
+          modelRunStatus: typeof run.status === 'string' ? run.status : undefined,
+          modelRunFinishedAt: typeof run.finished_at === 'string' ? run.finished_at : undefined,
+          modelRunError: typeof run.error === 'string' && run.error ? run.error : undefined,
+        };
+      }),
+    ];
+  }
 
   const keepsEventId =
     runs.find(run => run.is_current === true) ??
@@ -268,26 +317,38 @@ export async function prepareEventRows(
     };
   }
   const runIds = [...new Set(eventRows.flatMap(row => toIdList(row.model_runs)))];
-  const runs = await mapWithConcurrency(runIds, PARTNER_BY_ID_CONCURRENCY, id =>
-    readDetail(`${urls.modelRun}${id}/`)
-  );
+  const known = new Set(trackRows.map(row => toIdString(row.id)));
+  // A run's track is read as soon as its run is, in the same slot, not after every run has been: the
+  // second batch of requests no longer waits for the last of the first. A track shared by several runs
+  // is read once.
+  const trackReads = new Map<string, Promise<Row | null>>();
+  const readTrackOnce = (id: string) => {
+    let read = trackReads.get(id);
+    if (!read) {
+      read = readDetail(`${urls.cycloneTrack}${id}/`);
+      trackReads.set(id, read);
+    }
+    return read;
+  };
+  const runs = await mapWithConcurrency(runIds, PARTNER_BY_ID_CONCURRENCY, async id => {
+    const run = await readDetail(`${urls.modelRun}${id}/`);
+    const trackId = run ? toIdString(run.tc_track) : null;
+    if (urls.cycloneTrack && trackId !== null && !known.has(trackId)) await readTrackOnce(trackId);
+    return run;
+  });
   const runsById = new Map<string, Row>();
   runs.forEach((run, index) => {
     if (run) runsById.set(runIds[index], run);
   });
-  const known = new Set(trackRows.map(row => toIdString(row.id)));
-  const missingTrackIds = urls.cycloneTrack
-    ? [
-        ...new Set(
-          [...runsById.values()]
-            .map(run => toIdString(run.tc_track))
-            .filter((id): id is string => id !== null && !known.has(id))
-        ),
-      ]
-    : [];
-  const extraTracks = await mapWithConcurrency(missingTrackIds, PARTNER_BY_ID_CONCURRENCY, id =>
-    readDetail(`${urls.cycloneTrack}${id}/`)
-  );
+  // In run order, whatever order the reads finished in, so the result does not depend on timing
+  const trackIdsInRunOrder = [
+    ...new Set(
+      runIds
+        .map(id => toIdString(runsById.get(id)?.tc_track))
+        .filter((id): id is string => id !== null && trackReads.has(id))
+    ),
+  ];
+  const extraTracks = await Promise.all(trackIdsInRunOrder.map(id => trackReads.get(id)!));
   const allTracks = [...trackRows, ...extraTracks.filter((row): row is Row => !!row)];
   return {
     eventRows: annotateEventTypeNames(
@@ -328,8 +389,13 @@ export function attachModelRunDetails(
   const storm = stormOfEvent({ name: String(eventRow.title ?? '') });
   const trackName = (id: string | null) =>
     trackRows.find(track => id !== null && toIdString(track.id) === id)?.cyclone_name;
+  // The run's time is the advisory's: its track's `issued_time` on this API is when the file was
+  // uploaded (TC Lola's track says 14 Oct 2026 for a 23 Oct 2023 advisory). Without it a one-run
+  // forecast had no issue time at all and its priorities showed as unverified.
+  const runTime = typeof current.model_run_time === 'string' ? current.model_run_time : '';
   return {
     ...eventRow,
+    ...(runTime && !eventRow.track_issued_time ? { track_issued_time: runTime } : {}),
     risks: toIdList(current.risks),
     cyclone_track: current.tc_track ?? null,
     forecast_runs:
@@ -532,4 +598,43 @@ export function inferEventTrackId(
     issuedAtStamp.length > 0 ? issuedAtStamp : exact.length > 0 ? exact : sameStorm
   );
   return pick ? toIdString(pick.id) : null;
+}
+
+/**
+ * Display names for the agency codes the pipeline writes: the importer records "RSMC" when a track names
+ * none. A code not listed here is shown as written.
+ */
+const AGENCY_NAMES: Record<string, string> = {
+  RSMC: 'RSMC Nadi',
+  'RSMC NADI': 'RSMC Nadi',
+  FMS: 'RSMC Nadi',
+  VMGD: 'VMGD (Vanuatu Meteorology and Geo-hazards Department)',
+};
+
+export function agencyDisplayName(agency: string | null | undefined): string | undefined {
+  const trimmed = typeof agency === 'string' ? agency.trim() : '';
+  if (!trimmed) return undefined;
+  return AGENCY_NAMES[trimmed.toUpperCase()] ?? trimmed;
+}
+
+/**
+ * Each record's track agency, from the cyclone_track rows by id (TC03). Read here rather than from the
+ * event, so it also works against the shared API, whose events do not carry it.
+ */
+export function withTrackAgencies<
+  T extends { backendCycloneTrackId?: string; trackAgency?: string },
+>(records: T[], trackRows: Array<Record<string, unknown>>): T[] {
+  const byId = new Map<string, string>();
+  for (const row of trackRows) {
+    const id = toIdString(row.id);
+    const agency = agencyDisplayName(row.issued_agency as string | null | undefined);
+    if (id && agency) byId.set(id, agency);
+  }
+  if (byId.size === 0) return records;
+  return records.map(record => {
+    const agency = record.backendCycloneTrackId
+      ? byId.get(record.backendCycloneTrackId)
+      : undefined;
+    return agency && !record.trackAgency ? { ...record, trackAgency: agency } : record;
+  });
 }

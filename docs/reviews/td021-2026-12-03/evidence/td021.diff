@@ -1,0 +1,1689 @@
+diff --git a/WORKING.md b/WORKING.md
+index 60a4c1e..6dd3128 100644
+--- a/WORKING.md
++++ b/WORKING.md
+@@ -27,6 +27,9 @@ The one place that says what is current. Agents and people: read this first, upd
+ | (nobody) | | | |
+ 
+ ## Completed work
++- 2026-12-03: **TD-021 Batch 0 done: behaviour-neutral extraction** (branch `agent/claude/td021-loss-audit`; not merged, not deployed; RC2 untouched). The loss figures written inline in `SummaryPanel`, `BottomTabs` and `ExportButtons` moved unchanged to `src/utils/lossFigures.ts`, and the two private converters in `realDataLoader` were exported (nothing else changed there). Evidence: 35 renders of `SummaryPanel` and `BottomTabs` on the Vanuatu fixtures (seven cases, including nulls, known zeros and a missing population) are **identical before and after**; the existing component tests pass unchanged; 27 new `CURRENT:` characterization tests of the extracted functions and converters, plus one reachability test. **A correction to the first audit pass:** the regional damage table with the denominator-1 rule (L-20) cannot be opened, because the `damage` tab body has no tab button; it is latent dead code, not a live defect. **Real browser (MapLibre, the damaged layers' own expressions):** a road with a missing loss is painted exactly like a known $0 (the layer coalesces to 0); a building with a missing loss is painted black with a console warning (unexplained, not in the legend). Gate: type-check, ESLint 0 errors, `format:check`, full Jest 1,892 passed and 8 skipped (169 suites), coverage 47.2 / 45.6 / 50.7 / 47.1 against the unchanged floors. Author consultation pack: `docs/LOSS_MODEL_AUTHOR_QUESTIONS.md` (the six questions, the sum-versus-maximum discrepancy first in question 2; observed, documented and assumed statements separated; only the Vanuatu files were available, nothing is established for Cook Islands, Samoa or others). Not sent.
++- 2026-12-03: **RC2 deployment conditions (as set by the project reviewer).** RC2 `2ac5f64` (build `jGKMKa9KCGvKzwarvJEEU`) remains the selected candidate and is frozen. Before deployment: (1) API containment of `/partner2/api/stats` and `/partner2/api/regions` at the reverse proxy, with the verification in `docs/API_SECURITY_CONTAINMENT.md` (TD-024, branch `agent/claude/td024-api-security`); (2) server-side `CHECK_ONLY`; (3) live smoke test over normal TLS; (4) the application owner's explicit acceptance of the known loss-module limitations in `docs/LOSS_DAMAGE_AUDIT.md` (latent for the Vanuatu data; none of these modules is changed by RC2); (5) open consultations with the REF and loss-model authors. If the loss modules are used for briefings, financial assessments or resource allocation, restrict them or show a limitation notice until TD-021 is resolved. Implementation order after review: TD-021A (loss semantics), B (population estimate), C (aggregation, denominators, dropped rows), D (sectors and reconciliation), E (map/table/summary consistency), F (exports), G (real-data regression), H (remove `csvDataNormalizer.ts`, separate commit); `Total_Loss` stays as the source reports it until the authors answer.
++- 2026-12-03: **TD-021 (loss and damage data audit): complete for all paths named in the review; audit only, no behaviour changed** (branch `agent/claude/td021-loss-audit`, not merged, not deployed, RC2 `2ac5f64` untouched). `docs/LOSS_DAMAGE_AUDIT.md`: 30 findings with severity, components, real-data evidence, the source-to-screen data flow, the reviewer's decisions, a dependency-aware plan (batch 0 behaviour-neutral extraction, then TD-021A to H) and the six questions for the loss-model authors (question 2 now also asks whether `Total_Loss` is wind + coastal + fluvial or max(wind, flood)). Critical: a missing value shows as `$0` / `0` / `0%` (formatters, scenario banner and hero cards, PDIE reading, event conversion); the regional table and its CSV divide by 1 when population or buildings are missing; people are invented as 4 per exposed building; the by-area sector map has no Unknown sector, so it describes 7.8% of the Vanuatu loss. High: the PDF headline falls through to another source when the first is a known zero; `damaged || exposed` buildings; partial breakdown shown as 100%; rows with no geometry or name dropped silently; fixed nine-sector list. **Security, found on the way and outside loss scope:** `/api/stats` is unauthenticated, not country-scoped, and interpolates `group_by` into SQL (also present in RC2 and the live build; no caller in `src`); `/api/regions` is unauthenticated and not country-scoped. Decision for the project (not a rebuild): block `/partner2/api/stats` and `/partner2/api/regions` at the proxy or accept the risk for this release. Real data: the Vanuatu sample reconciles within $2 and has no blank loss values, so the missing-value findings are latent there; no other country's loss files are in the repository and none was examined. Tests: 34 characterization tests in three files plus the existing suite: type-check, ESLint (0 errors), `format:check`, full Jest (1,865 passed, 8 skipped, 167 suites) and the coverage gate all pass. Not tested for lack of a behaviour-neutral export: the `SummaryPanel` / `BottomTabs` figures and two private converters (batch 0). Not run: damaged-layer paint behaviour for a missing loss in a browser. Implementation awaits review.
+ - 2026-12-03: **Release candidate 2 (`2ac5f64`, build id `jGKMKa9KCGvKzwarvJEEU`): the P0 correctness batch, built and verified, NOT deployed.** A separate candidate: the frozen `47bf68b` (build `sG3eLf-xSkRfX9CW6XRyE`) is unchanged and still verifies against its `SHA256SUMS-47bf68b`. Source commit `2ac5f64` is local (the batch is not pushed); it contains everything in `47bf68b` plus the event-picker keyboard fixes, "Earlier cyclone events", and TD-013 to TD-019. Artifacts in `~/Partner2-release/`, commit-named and read-only: `partner2-dashboard-2ac5f64.tar.gz` (80 MB, sha256 `f2a4eefa9c200a01bfe3b3850ce5b8fb4ea4ba2bc9e2bf4c2754865b3cdb7a53`), `dashboard-source-2ac5f64.tar.gz` (md5 `aeba08ef707d29df7cd01fb70a5812b7`), image id `sha256:5f1a639c41ac5c002db2a8b2226a1740f25763c3c3c7f6ad1eca1c1ddaa88906`, `release-manifest-2ac5f64.json`, `SHA256SUMS-2ac5f64`; local image tag `partner2-partner2:2ac5f64`. Verification: gate at the commit (type-check, ESLint 0 errors, Prettier, Jest 1,831 passed, coverage floors unchanged); the deploy script's six required strings plus ten strings new in this release are in the image and three removed behaviours are absent; container serves 200 with the right titles; post-deploy smoke test with `INSECURE=1` and the build id: 17 passed, 0 failed, 0 warnings (the hazard-store check now passes because the Zarr groups are complete); in the production build, TD-015 (24 h and 12 h transitions with no reload), TD-016 (incomplete API data shown with dashes, a note, blank CSV cells with reasons, PDF dashes, "cannot be classified" for the affected region), TD-017 (a corrupted saved config produces the warning naming the rule) and TD-018 (invalid and unknown advisory ids announced). Production builds strip `data-testid` (`reactRemoveProperties`), so production browser checks read visible text, not test ids. **Not run:** the server-side `CHECK_ONLY`, a live smoke test over normal TLS, CARTO over normal TLS in production, and a review of the exposure contract by the REF authors. **Release decision for the project:** the currently deployed build and `47bf68b` both carry TD-015, TD-016 and TD-017; `47bf68b` is a net safety improvement over what is live, and `2ac5f64` is a further one. Do not deploy automatically; the switch and rollback commands are in the manifest.
+ - 2026-12-03: **P0 correctness batch (TD-013 to TD-019)**, branch `agent/claude/p0-correctness`, 5 commits on top of `8e8c639`. Not deployed; the frozen `47bf68b` candidate and its image are untouched. Each ticket was approved by the project reviewer with the rules quoted in its commit; scientific behaviour changes are listed explicitly below, none is a refactor.
+   - **Release risk, established before any fix (reviewer's question):** TD-015, TD-016 and TD-017 are present in **both** the currently deployed code (`8006218`, the 23 Nov build) and the frozen candidate `47bf68b`, and `8006218` is an ancestor of `47bf68b`. So `47bf68b` adds no new exposure to them, and adds safeguards on top (export freshness and "superseded", hidden-control and dropdown fixes). Real-data check: none of the 22 REF tables audited (Cook Islands and Samoa Xavier runs, 2,985 exposure cells) has a blank, negative or non-numeric exposure measure, so TD-016 and TD-017 are latent, not firing in today's data. TD-015 is not latent: any dashboard left open past the 24 h limit showed stale priorities as current. Deploying `47bf68b` is therefore a net safety improvement over what is live; deploying a P0 release candidate is a safer one. That is the project's decision.
+diff --git a/docs/LOSS_DAMAGE_AUDIT.md b/docs/LOSS_DAMAGE_AUDIT.md
+new file mode 100644
+index 0000000..a21aa11
+--- /dev/null
++++ b/docs/LOSS_DAMAGE_AUDIT.md
+@@ -0,0 +1,174 @@
++# Loss and damage data audit (TD-021)
++
++Status: audit complete for the paths listed below (second pass, awaiting review); characterization tests only. **No behaviour has been changed.** Nothing here assumes the REF exposure rules (`EXPOSURE_DATA_SEMANTICS.md`) apply to loss and damage data: those rules were derived from REF forecast exposure tables and have not been confirmed for loss tables, so each finding below is judged against the general principle only: _the interface must not show greater certainty than the data supports; a missing figure must not look like a known zero, a sum must not look complete when parts are missing._
++
++Tests: `src/utils/__tests__/lossDataAudit.characterization.test.ts` (23) and `src/components/__tests__/ScenarioBaselineNotice.characterization.test.tsx` (3). Tests titled "CURRENT:" pin a finding; a later fix must change them on purpose.
++
++## Paths audited
++
++| Path                                      | Code                                                                                                                                                                                                      |
++| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
++| Event map to table, events and priorities | `realDataLoader.convertRegionalImpactsToRegionalImpacts`, `convertRegionalImpactsToEvents`, `convertRegionalImpactsBySectorToEvents`, `districtImpactRows`, `lossTotals.withTotalLossFromParts`           |
++| Aggregation and national totals           | `filterUtils.aggregateEventsByLevel`, `realDataLoader` (national totals summed from regional rows, `buildNationalSummaryFromRegionalRows`, `hasNonZeroLoss` fallbacks, `extractPartnerImpactByAssetRows`) |
++| PDIE 2026 event-loss outputs              | `pdieOutputs.legacyImpactRow`, `sectorRowsFromNational`, `sectorRowsFromAreas`, `sectorFeaturesFromAreas`, `legacyAssetFeatures`                                                                          |
++| Scenario losses (hazard scenarios)        | `fetchHazardScenarioRiskSummary`, `fetchHazardScenarioCurve`, `fetchHazardScenarioBreakdown`, `scenarioLosses.selectScenarioRows`, `ScenarioBreakdownTable`, `ScenarioBaselineNotice`                     |
++| Display                                   | `formatters.formatCurrency`, `formatNumber`                                                                                                                                                               |
++| Dead code                                 | `csvDataNormalizer.ts` has no caller in `src`                                                                                                                                                             |
++
++Second pass (added): `SummaryPanel`, `BottomTabs`, `ExportButtons` (PDF and CSV), `PDFPreviewModal`, `CountryComparisonModal`, `ComparativeAnalytics`, `DamagedBuildingsLayer`, `DamagedRoadsLayer`, `hazardLossScope`, the converters in `realDataLoader` (`convertSectorEconomicData`, `convertAssetEconomicData`) and all `app/api` routes. Map PNG export carries no loss figures (the forecast PNG note is about freshness). Limits: the two private converters and the `SummaryPanel` / `BottomTabs` figures are internal to their modules and were read, not tested, because testing them needs a behaviour-neutral extraction first (the first step of TD-021A). Map paint behaviour for a missing loss on the damaged layers was run in a real browser in Batch 0 (L-26).
++
++## Real data checked (Vanuatu sample files in the repository root, read only)
++
++- The national total ($231,736,853), the sum of the six named regions, the by-sector table and the by-region-by-sector table agree to $1 (rounding). The map's 66 areas sum to $231,736,852.
++- One regional-summary row has a blank Region and Region_ID with all zeros; one map feature has null geometry, null region id and name, and zero exposure. These look like an unassigned area (the authors have not confirmed this, question 3) and are dropped from tables/maps without a count (finding L-5).
++- **The "Unknown" sector holds $213.6M of the $231.7M (92%).** The sector breakdown is therefore almost entirely unclassified for this event. `sectorDisplay` already labels it "Unclassified"; the interface should say how little the sector split explains (finding L-9).
++- No blank, null or non-numeric loss value occurs in these files, so the missing-as-zero findings are latent here, as TD-016 was for exposure.
++- **The by-area sector map (`regional-impacts-by-sector`) has no Unknown sector.** Its `Sector.*.Loss` columns add to $18.1M, 7.8% of the $231.7M national loss, because the 92% Unknown share is missing. Sector events and anything built from that file therefore describe 8% of the loss with no statement that it is partial (L-23). The CSV sector tables do include Unknown and reconcile.
++- In every area `Total_Loss` equals wind + coastal + fluvial exactly, so the loss components are additive in these files; the methodology page says `total_loss = max(wind_loss, flood_loss)  # Non-additive` (L-24). In 10 of 67 areas `Total_Loss` is not `Building_Loss + Road_Loss + Crop_Loss` (infrastructure and other parts exist).
++- **Other countries:** the repository holds no other country's loss files. `docs/archive/sample-data` is the same Vanuatu run (same figures). Cook Islands scenario losses exist on Wasabi and Samoa has an import script; neither was read in this audit, so nothing here is established for them.
++
++## Findings
++
++Severity: **High** = can show a wrong or falsely complete figure from plausible input. **Medium** = loses information silently. **Low** = cosmetic or dead code.
++
++| #    | Finding                                                                                                                                                                                                                                                                                                                                                                                                        | Evidence                          | Sev    |
++| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ------ |
++| L-1  | `formatCurrency(null / undefined / NaN)` returns `$0`, and `formatNumber` of a missing value shows `0`. Every loss figure built on them shows a missing value as a known zero.                                                                                                                                                                                                                                 | tests: display helpers            | High   |
++| L-2  | Event conversion reads `Number(props.Total_Loss) \|\| 0` and `Number(Population_Exposed...) \|\| 0`: missing, blank, `n/a`, NaN all become 0 loss / 0 affected people. The national event total is then a sum that cannot say how many areas had no figure.                                                                                                                                                    | tests: regional impact conversion | High   |
++| L-3  | Scenario banner: `Number(null)` and `Number('')` are 0 and finite, so a scenario row with `total_loss: null` shows "$0 loss" and `exposed_population: null` shows "0 people exposed" (only an absent key is handled correctly).                                                                                                                                                                                | `ScenarioBaselineNotice` test     | High   |
++| L-4  | PDIE reading: a blank or null loss column, and a sector with a missing loss, becomes `Total_Loss: 0`; sector and area tables built from it show 0, not unavailable.                                                                                                                                                                                                                                            | tests: PDIE                       | High   |
++| L-5  | Rows without geometry or area name are dropped from the table, map and sums with no count and no note (events path logs to the console only). If such a row carried real loss, tables would understate with nothing saying so.                                                                                                                                                                                 | tests: no geometry, unnamed area  | Medium |
++| L-6  | `convertRegionalImpactsBySectorToEvents` reads a fixed list of nine sector names. Loss under any other sector key is dropped, and a missing loss and a known zero both make no row.                                                                                                                                                                                                                            | tests: sector conversion          | Medium |
++| L-7  | The same function **invents** affected population as `exposedBuildings * 4` ("rough estimate") and presents it as `totalAffectedPopulation`. This is a modelled figure, not data, with no label.                                                                                                                                                                                                               | test: 4 per building              | High   |
++| L-8  | `withTotalLossFromParts` rebuilds `Total_Loss` from `Building_Loss + Road_Loss + Crop_Loss` when the total is 0, treating a missing part as 0 (it is a documented fix for Cyclone Meena, where parts were real). When the parts themselves are missing the area stays at 0, shown as no loss. Whether parts always add up to the total (other loss columns exist: infrastructure, residential) is unconfirmed. | tests: area totals                | Medium |
++| L-9  | Severity of a regional impact comes from wind alone; missing wind reads "low". Sector severity thresholds are fixed dollar amounts ($10k / $100k / $1M) regardless of country scale. The "Unknown" sector can hold most of the loss (see real data) with no statement of that on the sector views.                                                                                                             | tests; real data                  | Medium |
++| L-10 | Fallbacks by `hasNonZeroLoss`: when a file's loss is all zero, rows from the partner API replace it. A genuine zero-loss event can therefore be silently swapped for data from another source; the interface does not say which source it shows.                                                                                                                                                               | code read, not yet tested         | Medium |
++| L-11 | National summary built from regional rows sums each field with missing as 0, and takes `Max_Wind_Gusts` as the max of known values; the resulting national row looks complete.                                                                                                                                                                                                                                 | code read                         | Medium |
++| L-12 | Asset-type table built from damaged-asset features: a feature with no `Total_Loss`, `Loss` or `Wind_Loss` counts as exposed with loss 0, and `damagedCount` counts only loss above 0. Exposed value falls back across three property names. The three fluvial/coastal columns are fixed at 0, not "not reported".                                                                                              | code read                         | Medium |
++| L-13 | `aggregateEventsByLevel`: `damage \|\| 0`; the count of events grouped does not say how many carried no damage figure.                                                                                                                                                                                                                                                                                         | test                              | Medium |
++| L-14 | Scenario breakdown: each sector or asset row's loss `toNumber(...) ?? 0`; the table's total is the sum of its rows, and the share column is relative to that sum, **not** to the scenario's own `total_loss`. If rows are missing or the breakdown is partial, the table still reads 100% and the two totals are never compared.                                                                               | code read                         | High   |
++| L-15 | `csvDataNormalizer.ts` (454 lines) reads missing numbers as 0, reports `isValid: true` on empty data, and has no caller. Dead code that looks like a validation layer.                                                                                                                                                                                                                                         | tests                             | Low    |
++| L-16 | Currency and valuation year: in the code read so far no loss figure carries a currency code or valuation year, and `formatCurrency` prints a `$`. Whether the figures are USD, and for which year, is not established (question 5). The other screens are not yet audited.                                                                                                                                     | code read                         | Medium |
++
++Behaviours that are sound and need no change: `areasHoldingShare` counts known positive losses only and returns 0 for none; `selectScenarioRows` filters by slr / return period / event and excludes annual-average rows; "Unknown" sector loss is kept in totals and labelled Unclassified; `fetchHazardScenarioCurve` skips points with a missing loss rather than zero.
++
++### Second-pass findings
++
++| #    | Finding                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Evidence                                                  | Sev                                    |
++| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | -------------------------------------- |
++| L-17 | `SummaryPanel` scenario totals: `Number(null)` is finite, so a null `total_loss` and `exposed_population` give `{0, 0}` and the hero cards read "US$0" and "0" under "For the selected hazard scenario". If only one is finite the other is set to 0. Results unavailable and known zero look identical.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | `SummaryPanel.tsx` 495-510, 997-1020; banner test         | Critical                               |
++| L-18 | `SummaryPanel` formatters: a non-finite value gives `US$0`, `0`, and `0%` (also for a zero or missing denominator).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `SummaryPanel.tsx` 93-142                                 | Critical                               |
++| L-19 | Panel fields read `nationalSummary[0]?.X \|\| 0`: households, road km, crop value, wind gusts ("0 km/h").                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `SummaryPanel.tsx` 1436-1522                              | High                                   |
++| L-20 | `BottomTabs` regional damage table and its CSV: denominators default to **1** (`Total_Population \|\| 1`, `Total_Buildings \|\| 1`). A region with a missing population would show population 1 and a "loss per capita" equal to its whole loss; a missing building count would show damage % as the damaged count times 100. **Correction made in Batch 0: this is not reachable today.** The `damage` and `details` tab bodies have no entry in the `tabs` array (only events, exposure, economic-sector, economic-asset and roads have buttons) and nothing else calls `setActiveTab`, so the table and its CSV export cannot be opened (test `BottomTabsReachability`). The first audit pass called it a screen defect; it is latent dead code. It still carries the wrong rule and must not be wired up as is. Decision for review: delete the two dead tab bodies, or correct them under TD-021C. | `BottomTabs.tsx` 1109, 1338; test                         | Latent (was Critical)                  |
++| L-21 | `BottomTabs` sector aggregation: `row.Sector \|\| 'Unknown'` merges a missing sector classification with a supplied "Unknown"; missing numeric cells add as 0. Same in `convertSectorEconomicData` (`sectorId: row.Sector \|\| 'Unknown'`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | `BottomTabs.tsx` 470-485                                  | High                                   |
++| L-22 | PDF headline: `totalLoss = fromEconomic \|\| fromEvents \|\| nationalSummary.Total_Loss \|\| 0`, the same for population, damaged and exposed buildings. Because 0 is falsy, a **known zero** from the first source falls through to the next source, and the headline can come from a different dataset than the tables beside it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `ExportButtons.tsx` 949-958                               | High                                   |
++| L-23 | By-area sector map has no Unknown: sector events carry 7.8% of the national loss with no partial-data note (real data).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | real-data test                                            | Critical                               |
++| L-24 | Documentation contradiction on how loss combines: the methodology page says total = max(wind, flood) (non-additive); `hazardLossScope`, the converters and the real files treat total = wind + coastal + fluvial. If the page is right, sums of components double count; if the code is right, the page is wrong. Also `directLoss` = wind and `indirectLoss` = flood + coastal: flood loss is labelled "indirect", which is not an economic definition.                                                                                                                                                                                                                                                                                                                                                                                                                                                | methodology page 347; `hazardLossScope.ts` 4-7; real data | High                                   |
++| L-25 | `convertSectorEconomicData` / `convertAssetEconomicData`: `buildingCount = damaged \|\| exposed`, so a known 0 damaged buildings shows the exposed count in the "Buildings" column; `assetCount` the same. Year falls back to a hard-coded 2023 when the date is unusable, and that year feeds the date-range filter.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `realDataLoader.ts` 3509-3600                             | High                                   |
++| L-26 | Damaged layers, popups: `Number(props.Total_Loss \|\| 0)` and `Wind_Loss \|\| 0` print "$0" for a missing asset loss (code). **Map, real browser (MapLibre 5 in Chromium, the layers' own default expressions): a road with a missing `Total_Loss`, absent or null, is painted exactly like a known $0 and like a $500 road (`#FBBF24`), because the layer wraps the value in `coalesce(..., 0)`. A building with a missing `Wind_Loss` is painted black `#000000` with the console warning "Expected value to be of type number, but found null instead": distinguishable, but unexplained and absent from the legend.** Script and output: `~/Partner2-release/td021/`.                                                                                                                                                                                                                               | `DamagedRoadsLayer.tsx` 123-130; browser run              | High (roads), Medium (buildings)       |
++| L-27 | `CountryComparisonModal`: `Number(total_loss) \|\| 0` for scenario comparison, so an unavailable scenario compares as $0 against other countries.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | lines 62-96                                               | High                                   |
++| L-28 | `ComparativeAnalytics`: `parseFloat(x \|\| 0)`; rows with loss <= 0 or NaN are filtered out of the sector list, so a known zero and a missing value both vanish.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | lines 40-60                                               | Medium                                 |
++| L-29 | **`app/api/stats`: no authentication, no country scope, and `group_by` is interpolated into SQL (`SELECT ${groupBy} ... GROUP BY ${groupBy}`).** Outside the audit's loss scope, but a security finding in code that ships in RC2. `app/api/regions` has no authentication or country scope either (parameterised). `/api/stats` national totals sum across all countries. Neither route has a caller in `src`. `SUM(total_loss)` over NULLs understates silently; damage percentages divide by sums that include rows with null damaged counts. `proxy.ts` country-scopes `buildings`, `roads`, `regional-summary` and `regional-summary-by-sector` only. Whether these routes can reach a database in production (they need a configured pool) is not established from the code.                                                                                                                      | `stats/route.ts` 56-70; `proxy.ts` 21-26                  | **Security: assess before deployment** |
++| L-30 | `regional-summary` and `regional-summary-by-sector` routes: `building_loss + road_loss + infrastructure_loss + crop_loss` is aliased as `Total_Wind_Loss`, so a sum of parts is presented as wind loss, and a NULL part makes the whole sum NULL.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `regional-summary-by-sector/route.ts` 37                  | Medium                                 |
++
++## Data flow (source to screen)
++
++```
++ API (partner risk rows)  |  Wasabi scenario_losses/v1  |  repo CSV / GeoJSON files  |  PDIE event-loss outputs
++        |                          |                             |                       |
++        |                          |                             |                       v
++        |                          |                             |             pdieOutputs.legacyImpactRow (blank -> 0)
++        v                          v                             v                       v
++  realDataLoader: dedupe, hasNonZeroLoss fallback (zero -> other source), national summary summed from areas
++        |                                                                  |
++        +--> convertRegionalImpactsToRegionalImpacts / ...ToEvents  (Total_Loss || 0; no-geometry rows dropped)
++        +--> convertRegionalImpactsBySectorToEvents (fixed nine sectors; people = 4 x buildings)
++        +--> convertSector/AssetEconomicData (|| 0; damaged || exposed; year 2023)
++        +--> scenario: fetchHazardScenarioRiskSummary / Curve / Breakdown (null -> 0 in the banner and hero)
++        v
++  hazardLossScope.scopeRiskRows  (missing kept apart: sound)   withTotalLossFromParts (0 -> parts)
++        |
++        +--> map: RegionalImpactsLayer (Total_Loss), Damaged layers (Wind_Loss / Total_Loss, popups $0)
++        +--> SummaryPanel hero cards, charts, top-5 share (relative to the displayed sum, called national)
++        +--> BottomTabs tables (denominator || 1), sector/asset tables, CSV export (Number(x)||0)
++        +--> ExportButtons PDF headline (|| chain across sources), PDFPreviewModal tables
++        +--> CountryComparisonModal, ComparativeAnalytics
++```
++
++A fix in one box changes what the next shows. Dependencies the plan below respects: every consumer reads loss through `Number(x) || 0` today, so introducing `null` first (TD-021A) makes every consumer wrong in a new way until each is updated; the readers must therefore ship with a total-aware formatter (L-1, L-18) and the call sites in one change set, not one component at a time.
++
++## Reviewer decisions (recorded)
++
++Added after the second review: do not recalculate `Total_Loss` in the frontend until the authors resolve sum versus maximum (keep the source total and the hazard components, document the discrepancy); exposed and damaged buildings stay separate metrics (a missing damaged count is unavailable, never the exposed count); remove the hard-coded 2023 year; do not call flood loss "indirect" unless the methodology supports it; denominators: known loss / known positive population is calculated, known loss / missing population is unavailable, / zero is undefined, / invalid is invalid, and the same for loss per building and damage ratios, with numerator and denominator over the same area and scope.
++
++- Remove the four-people-per-building population from primary results; keep building counts; show population unavailable (L-7). No new estimate feature.
++- Approved: loss-specific reader distinguishing known zero, missing, invalid, not-applicable, with the reason preserved through ingestion, aggregation, display and export. Blank is not zero until the authors confirm. Negative loss invalid unless the methodology permits it.
++- Preserve Unknown and unrecognised sectors; keep them in totals; disclose their share; no redistribution; no hard-coded mapping.
++- Distinguish national total, available breakdown and partial aggregates; check comparability (event, scenario, currency, valuation basis, scope) before reconciling; no manufactured balancing rows.
++- Statistics are separate from mapping: a record without geometry stays in tables and totals and is reported as "cannot be mapped"; a record without an area name is kept for validation but not added to regional sums where it could double-count a national total.
++- Expected scenario banner: known zeros read "$0" and "0" with "Model results available"; nulls read "—" with "Results unavailable for this scenario". The two must never look alike.
++- Remove `csvDataNormalizer.ts` separately, after confirming it is unused (no caller in `src`; confirmed by search, to be re-confirmed at removal).
++
++## Implementation plan (dependency-aware; nothing started)
++
++| Batch              | Scope                                                                                                                                                                                                 | Depends on             | Findings                                                   | Regression tests                                                                        |
++| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------- |
++| 0                  | Behaviour-neutral extraction: export the private converters and pull the SummaryPanel / BottomTabs figures into pure helpers so they can be tested                                                    | none                   | enables tests for L-17..L-22, L-25                         | existing "CURRENT" tests must still pass unchanged                                      |
++| TD-021A            | `LossValue` reader (known / missing / invalid / not-applicable with reason; blank = missing, negative = invalid), `formatLoss` with "—" and "N/A", coverage-qualified sums reusing `exposureCoverage` | 0                      | L-1 to L-4, L-11, L-12, L-13, L-18, L-21, L-26, L-28, L-30 | reader table from the reviewer's semantics; each "CURRENT" test flipped on purpose      |
++| TD-021B            | Remove people = 4 x buildings from primary results; population shows unavailable                                                                                                                      | A                      | L-7                                                        | event has no `totalAffectedPopulation` figure from buildings; building counts unchanged |
++| TD-021C            | Statistics vs mapping split; keep unmapped records; keep unnamed rows for validation; stop `\|\|` source fall-through and `\|\| 1` denominators; remove hard-coded 2023                               | A                      | L-5, L-6, L-10, L-19, L-20, L-22, L-25                     | known zero stays zero; missing denominator gives "—"                                    |
++| TD-021D            | Sector taxonomy and reconciliation: keep unrecognised sectors, disclose Unknown share and the partial-map case, share relative to the national total only when comparable                             | A, C                   | L-6, L-9, L-14, L-23                                       | 92% disclosure; 7.8% by-area map labelled partial                                       |
++| TD-021E            | Scenario banner, hero cards, comparison and tables agree (null vs zero)                                                                                                                               | A, C                   | L-3, L-17, L-27                                            | the two banner states in section 3 of the reviewer's decision                           |
++| TD-021F            | Exports and metadata: CSV blanks with `data_unavailable` reasons, PDF dashes, currency and valuation year once confirmed                                                                              | A, E                   | L-16, L-22                                                 | CSV/PDF test per state                                                                  |
++| TD-021G            | Real-data validation: re-run the sample and any other country's files                                                                                                                                 | all                    | all                                                        | the realdata test file                                                                  |
++| TD-021H            | Delete `csvDataNormalizer.ts`                                                                                                                                                                         | none (separate commit) | L-15                                                       | none                                                                                    |
++| Separate, security | Authenticate and country-scope `/api/stats` and `/api/regions`, whitelist `group_by`, or remove the unused routes                                                                                     | none                   | L-29                                                       | route tests                                                                             |
++
++## Batch 0: behaviour-neutral extraction (done; no scientific change)
++
++**Boundary.** Only the code the audit findings sit in was moved; nothing else in the three components changed.
++
++| Moved to `src/utils/lossFigures.ts` (unchanged)                                                                                                          | From                                       | Audit findings   |
++| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ---------------- |
++| `formatSummaryNumber`, `formatSummaryCurrency`, `formatSummaryPercent`, and the panel's own `formatPercent` (it differs from `formatters.formatPercent`) | `SummaryPanel`                             | L-18, L-19       |
++| `scenarioTotalsOf`                                                                                                                                       | `SummaryPanel` hero cards                  | L-17             |
++| `csvTotalsOf`                                                                                                                                            | `SummaryPanel` event totals                | L-2, L-19        |
++| `regionalDamageFigures`                                                                                                                                  | `BottomTabs` regional damage table and CSV | L-20             |
++| `aggregateSectorRows`                                                                                                                                    | `BottomTabs` sector aggregation            | L-21             |
++| `pdfHeadlineTotals`                                                                                                                                      | `ExportButtons` PDF headline               | L-22             |
++| `convertSectorEconomicData`, `convertAssetEconomicData`                                                                                                  | `realDataLoader`: only `export` added      | L-21, L-24, L-25 |
++
++Remaining inline, untested: the chart data builders in `SummaryPanel` (doughnut and bar arrays that filter `> 0`), the Top-5 and concentration blocks (they read `displayAggregatedData`, covered indirectly by the render comparison), `nationalSummary[0]?.X || 0` JSX reads (same formatters), the PDF table builders in `PDFPreviewModal` and `ExportButtons` (use `Row.Total_Loss == null ? '—'` for building loss, a sound pattern). Dependencies: `lossFigures.ts` imports nothing from the components.
++
++**Evidence of no behaviour change.**
++
++- **Render comparison.** The same Vanuatu fixtures (national, regional, sector and regional-sector tables) were rendered through `SummaryPanel` and `BottomTabs` (impact, exposure, sector and asset tabs) at the base commit `6b63007` and after the extraction, in seven cases (national, a selected region, scenario with nulls, scenario with known zeros, scenario with one value, empty, and a missing population and loss), 35 HTML snapshots in all: **35 identical, 0 different**. The harness was temporary and is not committed.
++- Existing component tests (`SummaryPanel`, `BottomTabs`, `ExportButtons`) pass unchanged.
++- 27 new characterization tests of the extracted functions and converters, with missing-data fixtures. Examples of before-and-after equivalence on the Vanuatu sample: `csvTotalsOf` gives US$231.7M and 89,139 people (the national row); selecting Malampa gives its row; `scenarioTotalsOf({null,null})` equals `scenarioTotalsOf({0,0})`.
++- **Real browser, damaged layers (L-26):** see the finding.
++
++**Reachability finding (L-20)** came from this batch: the regional damage tab cannot be opened.
++
++## RC2 assessment (explicit, as requested)
++
++- The loss defects above exist in RC2 and in the live build; RC2 changed none of these modules. L-1 to L-4 and L-17 to L-22 are latent for the audited Vanuatu data (no blank values), so no user sees a wrong figure from the present data. L-20 (denominator 1) is the most exposed because it needs only one missing population on a country's regional table. L-23 is present in the data today: a sector view built from the by-area sector map describes 7.8% of the loss.
++- **L-29 is the one finding that bears on deployment**: `/api/stats` is unauthenticated and interpolates a query parameter into SQL. It is unchanged by RC2 and also present in the live build. Whether the live server has a reachable database behind it is for the person who runs the server to check. This is not a recommendation to rebuild RC2; it is a decision for the project: whether to accept the risk for this release or block the route at the server (for example denying `/partner2/api/stats` and `/partner2/api/regions` at the proxy), which needs no rebuild.
++
++## First-pass proposed fixes (superseded by the plan above)
++
++1. A loss reader that mirrors `readMeasure`: known zero, positive, missing, invalid, with a per-area quality map, and `null` rather than 0 (L-2, L-4, L-11, L-12, L-13). It must be agreed with the loss-model authors first: whether a blank loss can mean no loss.
++2. `formatCurrency` / `formatNumber` stay as they are for known values; add an explicit "unavailable" rendering used where a value can be missing, and fix `ScenarioBaselineNotice` to treat null as unknown (L-1, L-3). The first is a wider change, so scope it by call site.
++3. Count and disclose dropped rows (no geometry, unnamed) in tables and exports (L-5).
++4. Remove or label the 4-people-per-building estimate (L-7). Reviewer decision needed: remove, or show it as "estimated".
++5. Compare breakdown total against the scenario total and say so when they differ (L-14).
++6. State which source a table shows when the fallback replaced it (L-10); show the unclassified share (L-9).
++7. Delete `csvDataNormalizer.ts` (L-15).
++
++## Questions for the loss and damage model authors
++
++1. Can a blank, null or missing `Total_Loss`, `*_Loss` or `Damaged_*` mean "no loss", or does it always mean "not computed"?
++2. Do `Building_Loss`, `Road_Loss` and `Crop_Loss` always sum to `Total_Loss`? Which other components exist (infrastructure, residential, non-residential)? And is `Total_Loss` the sum of wind, coastal and fluvial loss (as the files show) or the maximum of wind and flood loss (as the methodology page says)?
++3. Is the national total always the sum of the areas, and what is the row with no area name or geometry?
++4. What does the sector "Unknown" mean, and is 92% of the loss being unclassified expected?
++5. Currency and valuation year of every loss figure; is any figure already discounted or annualised?
++6. In scenario rows, can `total_loss` be null while a breakdown exists? Are scenario breakdown rows guaranteed to sum to the scenario total?
+diff --git a/docs/LOSS_MODEL_AUTHOR_QUESTIONS.md b/docs/LOSS_MODEL_AUTHOR_QUESTIONS.md
+new file mode 100644
+index 0000000..d189810
+--- /dev/null
++++ b/docs/LOSS_MODEL_AUTHOR_QUESTIONS.md
+@@ -0,0 +1,34 @@
++# Questions for the loss and damage model authors (TD-021)
++
++Prepared for the project lead to send. **Not sent.** Source of the questions: `docs/LOSS_DAMAGE_AUDIT.md`.
++
++## What was examined, and what was not
++
++- **Only the Vanuatu cyclone sample files** in the repository (national summary, regional summary, impact by sector, regional summary by sector, regional impacts and regional impacts by sector) were available for real-data checking. `docs/archive/sample-data` holds the same run. **Nothing here is established for Cook Islands, Samoa or any other country**, and the dashboard's scenario-loss files for the Cook Islands were not read.
++- The audit examined how the dashboard reads and shows loss figures. It did not examine the loss model, and the sample reconciling to within $2 is a consistency check of those files, not evidence that the loss figures are correct.
++
++## Three kinds of statement (kept apart)
++
++|                                                                                  | Statement                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Status                                                |
++| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
++| **Observed in the data**                                                         | In the Vanuatu sample: `Total_Loss` equals `Total_Wind_Loss + Total_Coastal_Loss + Total_Fluvial_Loss` in every one of 67 areas and nationally. `Total_Loss` does not equal `Building_Loss + Road_Loss + Crop_Loss` in 10 of 67 areas. The national total ($231,736,853), the sector table, the by-region-by-sector table and the 66 mapped areas agree to within $2. The sector "Unknown" holds $213.6M, 92% of the total, and the by-area sector map has no Unknown sector, so its sector columns add to $18.1M (7.8%). One summary row has no region name and zeros; one map feature has no geometry, no name and no loss. No blank or non-numeric loss value occurs. | Fact about these files                                |
++| **Documented methodology**                                                       | The dashboard's methodology page states `total_loss = max(wind_loss, flood_loss)  # Non-additive`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Written by the project; its source is not established |
++| **Provisional application assumptions** (used in the dashboard until you answer) | A blank or missing loss is _not_ treated as zero in the corrected design; negative losses are invalid; the source `Total_Loss` is displayed unchanged; Unknown sector loss is kept and disclosed; hazard components are shown but not recombined. The current dashboard still shows some missing values as $0 (the audit lists where).                                                                                                                                                                                                                                                                                                                                   | Assumptions, to be confirmed                          |
++
++## The six questions
++
++1. **Missing values.** Can a blank, null or missing `Total_Loss`, `*_Loss` or `Damaged_*` ever mean "no loss", or does it always mean "not computed"?
++2. **Components and total.** Do `Building_Loss`, `Road_Loss` and `Crop_Loss` always sum to `Total_Loss`? Which other components exist (infrastructure, residential, non-residential)? **And is `Total_Loss` the sum of wind, coastal and fluvial loss (as the files show) or the maximum of wind and flood loss (as the methodology page says)?** If it is a maximum, at what level is the maximum taken (per building, then aggregated, or per hazard total)? If it is a sum, can the same asset be counted under more than one hazard?
++3. **National and unlabelled rows.** Is the national total always the sum of the areas, and what is the row with no area name (summary) and the feature with no geometry and no name (map)? Should they be included in regional sums?
++4. **Unknown sector.** What does the sector "Unknown" mean, and is 92% of the loss being unclassified expected for this event? Why does the by-area sector map omit it?
++5. **Currency and basis.** Currency and valuation year of every loss figure; is any figure already discounted or annualised?
++6. **Scenario rows.** In scenario results, can `total_loss` be null while a breakdown exists? Are the breakdown rows (by sector and by asset type) guaranteed to sum to the scenario total, and are they for the same event, scenario, currency and valuation basis?
++
++## What changes with each answer
++
++- Q1 sets the reader (`known` / `missing` / `invalid` / `not applicable`) and whether a blank can ever display as $0.
++- Q2 decides whether any recombination of components is allowed; until answered, only the source total is shown.
++- Q3 decides the handling of unnamed and unmapped records in sums and counts.
++- Q4 decides the sector disclosure and map treatment.
++- Q5 decides the currency and year labels in exports and tables (the dashboard currently prints "US$" in some places and "$" in others, and a hard-coded 2023 fallback year).
++- Q6 decides the reconciliation rule for partial breakdowns.
+diff --git a/src/components/BottomTabs.tsx b/src/components/BottomTabs.tsx
+index 739109a..26281f9 100644
+--- a/src/components/BottomTabs.tsx
++++ b/src/components/BottomTabs.tsx
+@@ -27,6 +27,7 @@ import {
+   getAggregationLabel as getCountryAggregationLabel,
+ } from '@/data/countryConfigs';
+ import { formatCurrency, formatNumber } from '@/utils/formatters';
++import { aggregateSectorRows, regionalDamageFigures } from '@/utils/lossFigures';
+ import { areaMatchesSelection } from '@/utils/adminNormalization';
+ import { getFilteredData } from '../stores/filteredDataStore';
+ import { aggregateEventsByLevel, filterEconomicDamageData } from '@/utils/filterUtils';
+@@ -464,26 +465,7 @@ export default function BottomTabs({
+       }
+ 
+       // Aggregate by sector (sum across all regions)
+-      const bySector = new Map<string, any>();
+-      filtered.forEach((row: any) => {
+-        const sector = row.Sector || 'Unknown';
+-        if (!bySector.has(sector)) {
+-          bySector.set(sector, {
+-            Sector: sector,
+-            Number_Exposed_Buildings: 0,
+-            Number_Damaged_Buildings: 0,
+-            Building_Loss: 0,
+-            Total_Loss: 0,
+-          });
+-        }
+-        const aggregate = bySector.get(sector)!;
+-        aggregate.Number_Exposed_Buildings += Number(row.Number_Exposed_Buildings) || 0;
+-        aggregate.Number_Damaged_Buildings += Number(row.Number_Damaged_Buildings) || 0;
+-        aggregate.Building_Loss += Number(row.Building_Loss) || 0;
+-        aggregate.Total_Loss += Number(row.Total_Loss) || 0;
+-      });
+-
+-      return Array.from(bySector.values());
++      return aggregateSectorRows(filtered);
+     }
+ 
+     // Fallback to national impact-by-sector (only sector filter applies)
+@@ -1370,24 +1352,23 @@ export default function BottomTabs({
+                 onClick={() => {
+                   const dataToExport = filteredRegionalSummary
+                     .filter((r: any) => r.Region && r.Region.trim() !== '')
+-                    .map((r: any) => ({
+-                      Region: r.Region,
+-                      Population: Number(r.Total_Population) || 0,
+-                      'Total Buildings': Number(r.Total_Buildings) || 0,
+-                      'Damaged Buildings': Number(r.Damaged_Buildings) || 0,
+-                      'Road km': Number(r.Damaged_Road_km) || 0,
+-                      'Total Loss': Number(r.Total_Loss) || 0,
+-                      'Loss per Capita':
+-                        (Number(r.Total_Loss) || 0) / (Number(r.Total_Population) || 1),
+-                      'Damage %':
+-                        (
+-                          ((Number(r.Damaged_Buildings) || 0) / (Number(r.Total_Buildings) || 1)) *
+-                          100
+-                        ).toLocaleString('en-US', {
+-                          minimumFractionDigits: 2,
+-                          maximumFractionDigits: 6,
+-                        }) + '%',
+-                    }));
++                    .map((r: any) => {
++                      const csv = regionalDamageFigures(r).csv;
++                      return {
++                        Region: r.Region,
++                        Population: csv.population,
++                        'Total Buildings': csv.totalBuildings,
++                        'Damaged Buildings': csv.damagedBuildings,
++                        'Road km': csv.roadKm,
++                        'Total Loss': csv.totalLoss,
++                        'Loss per Capita': csv.lossPerCapita,
++                        'Damage %':
++                          csv.damagePercent.toLocaleString('en-US', {
++                            minimumFractionDigits: 2,
++                            maximumFractionDigits: 6,
++                          }) + '%',
++                      };
++                    });
+                   exportToCSV(dataToExport, 'regional-damage', Object.keys(dataToExport[0] || {}));
+                 }}
+                 className="px-3 py-1 text-xs rounded border bg-emerald-500/10 text-emerald-300 border-emerald-500/50 hover:bg-emerald-500/20 transition-colors"
+@@ -1469,12 +1450,13 @@ export default function BottomTabs({
+                             (Number(b.Total_Loss) || 0) - (Number(a.Total_Loss) || 0)
+                         )
+                         .map((region: any, idx: number) => {
+-                          const totalPop = Number(region.Total_Population) || 1;
+-                          const totalBuildings = Number(region.Total_Buildings) || 1;
+-                          const totalLoss = Number(region.Total_Loss) || 0;
+-                          const damagedBuildings = Number(region.Damaged_Buildings) || 0;
+-                          const lossPerCapita = totalLoss / totalPop;
+-                          const damagePercent = (damagedBuildings / totalBuildings) * 100;
++                          const figures = regionalDamageFigures(region);
++                          const totalPop = figures.tablePopulation;
++                          const totalBuildings = figures.tableBuildings;
++                          const totalLoss = figures.totalLoss;
++                          const damagedBuildings = figures.damagedBuildings;
++                          const lossPerCapita = figures.lossPerCapita;
++                          const damagePercent = figures.damagePercent;
+                           const damagePercentDisplay = damagePercent.toLocaleString('en-US', {
+                             minimumFractionDigits: 2,
+                             maximumFractionDigits: 6,
+@@ -1500,7 +1482,7 @@ export default function BottomTabs({
+                                 </span>
+                               </td>
+                               <td className="px-3 py-2 text-sm text-slate-200 text-right tabular-nums">
+-                                {Number(region.Damaged_Road_km || 0)}
++                                {figures.tableRoadKm}
+                               </td>
+                               <td className="px-3 py-2 text-sm text-right tabular-nums">
+                                 <span className="font-semibold text-red-600 dark:text-red-400">
+diff --git a/src/components/ExportButtons.tsx b/src/components/ExportButtons.tsx
+index ecfb164..6d42aba 100644
+--- a/src/components/ExportButtons.tsx
++++ b/src/components/ExportButtons.tsx
+@@ -1,5 +1,6 @@
+ 'use client';
+ 
++import { pdfHeadlineTotals } from '@/utils/lossFigures';
+ import { useEffect, useRef, useState, type ComponentType } from 'react';
+ import { createPortal } from 'react-dom';
+ import { menuPlacement } from '@/utils/menuPlacement';
+@@ -919,42 +920,9 @@ export default function ExportButtons({
+       const sectorRows =
+         impactBySector && impactBySector.length > 0 ? impactBySector : derivedSectorRows;
+ 
+-      const totalAffectedFromEvents = events.reduce(
+-        (sum, event) => sum + (event.totalAffectedPopulation || 0),
+-        0
++      const { totalAffectedPop, damagedBuildings, exposedBuildings, totalLoss } = pdfHeadlineTotals(
++        { events, economicDamageData, exposureData, sectorRows, nationalSummary: ns }
+       );
+-      const totalLossFromEconomic = economicDamageData.reduce(
+-        (sum, damage) => sum + (damage.totalLoss || 0),
+-        0
+-      );
+-      const totalLossFromEvents = events.reduce(
+-        (sum, event) => sum + (event.totalEconomicDamage || 0),
+-        0
+-      );
+-      const exposedBuildingsFromExposure = exposureData.reduce(
+-        (sum, exposure) => sum + (exposure.buildingCount || 0),
+-        0
+-      );
+-      const exposedBuildingsFromSectorRows = sectorRows.reduce(
+-        (sum, row: Record<string, string | number>) =>
+-          sum + (Number(row.Number_Exposed_Buildings) || 0),
+-        0
+-      );
+-      const damagedBuildingsFromSectorRows = sectorRows.reduce(
+-        (sum, row: Record<string, string | number>) =>
+-          sum + (Number(row.Number_Damaged_Buildings) || 0),
+-        0
+-      );
+-
+-      const totalAffectedPop =
+-        totalAffectedFromEvents || Number(ns.Population_Exposed_To_Any_Hazard) || 0;
+-      const damagedBuildings = damagedBuildingsFromSectorRows || Number(ns.Damaged_Buildings) || 0;
+-      const exposedBuildings =
+-        exposedBuildingsFromSectorRows ||
+-        exposedBuildingsFromExposure ||
+-        Number(ns.Buildings_Exposed_To_Any_Hazard) ||
+-        0;
+-      const totalLoss = totalLossFromEconomic || totalLossFromEvents || Number(ns.Total_Loss) || 0;
+       const evacuationCentres = Number(ns.Total_Evacuation_Centres) || 0;
+       const schoolsExposed = Number(ns.Exposed_Schools) || 0;
+       const maxWindKmph = Number(ns.Max_Wind_Gusts) || 0;
+diff --git a/src/components/SummaryPanel.tsx b/src/components/SummaryPanel.tsx
+index bdd2e4d..3fb1a47 100644
+--- a/src/components/SummaryPanel.tsx
++++ b/src/components/SummaryPanel.tsx
+@@ -64,6 +64,14 @@ import {
+ } from '@/types';
+ import { CountryCode, COUNTRIES } from '@/types/thredds';
+ import { formatCurrency, formatNumber } from '@/utils/formatters';
++import {
++  csvTotalsOf,
++  formatPercent,
++  formatSummaryCurrency,
++  formatSummaryNumber,
++  formatSummaryPercent,
++  scenarioTotalsOf,
++} from '@/utils/lossFigures';
+ import { getFilteredData } from '../stores/filteredDataStore';
+ import { COUNTRY_CONFIGS } from '@/data/countryConfigs';
+ import { HAZARD_LOSS_SCOPE_LABEL, type HazardLossScope } from '@/utils/hazardLossScope';
+@@ -90,62 +98,6 @@ ChartJS.register(
+   Filler
+ );
+ 
+-function formatSummaryNumber(value: number | string | undefined | null): string {
+-  const numericValue = Number(value);
+-  if (!Number.isFinite(numericValue)) {
+-    return '0';
+-  }
+-
+-  // For whole numbers (counts, integers), don't show decimal places
+-  // For decimals, show up to 2 decimal places
+-  const isWholeNumber = Number.isInteger(numericValue);
+-
+-  return numericValue.toLocaleString('en-US', {
+-    minimumFractionDigits: isWholeNumber ? 0 : 0,
+-    maximumFractionDigits: isWholeNumber ? 0 : 2,
+-  });
+-}
+-
+-/**
+- * Rounded, with the currency named. To the dollar ("$45,786,904") the figures claimed a precision
+- * the model does not have, and the cards did not say which dollar.
+- */
+-function formatSummaryCurrency(value: number | string | undefined | null): string {
+-  const amount = Number(value);
+-  if (!Number.isFinite(amount)) return 'US$0';
+-  const size = Math.abs(amount);
+-  const [divisor, suffix, digits] =
+-    size >= 1e9
+-      ? [1e9, 'B', 2]
+-      : size >= 1e6
+-        ? [1e6, 'M', 1]
+-        : size >= 1e3
+-          ? [1e3, 'K', 0]
+-          : [1, '', 0];
+-  return `US$${(amount / divisor).toLocaleString('en-US', {
+-    minimumFractionDigits: digits,
+-    maximumFractionDigits: digits,
+-  })}${suffix}`;
+-}
+-
+-function formatSummaryPercent(
+-  numerator: number | string | undefined | null,
+-  denominator: number | string | undefined | null
+-): string {
+-  const numeratorValue = Number(numerator);
+-  const denominatorValue = Number(denominator);
+-
+-  if (
+-    !Number.isFinite(numeratorValue) ||
+-    !Number.isFinite(denominatorValue) ||
+-    denominatorValue === 0
+-  ) {
+-    return '0%';
+-  }
+-
+-  return `${formatPercent((numeratorValue / denominatorValue) * 100)}%`;
+-}
+-
+ // Format number with at least 2 decimal places
+ function formatDecimal(value: number, minDecimals: number = 1, maxDecimals: number = 2): string {
+   if (!Number.isFinite(value)) {
+@@ -157,27 +109,6 @@ function formatDecimal(value: number, minDecimals: number = 1, maxDecimals: numb
+   });
+ }
+ 
+-// Format percentages for UI display without overwhelming precision.
+-function formatPercent(value: number): string {
+-  if (!Number.isFinite(value)) {
+-    return '0';
+-  }
+-
+-  const absoluteValue = Math.abs(value);
+-  let maximumFractionDigits = 2;
+-
+-  if (absoluteValue > 0 && absoluteValue < 0.1) {
+-    maximumFractionDigits = 4;
+-  } else if (absoluteValue < 1) {
+-    maximumFractionDigits = 3;
+-  }
+-
+-  return value.toLocaleString('en-US', {
+-    minimumFractionDigits: 0,
+-    maximumFractionDigits,
+-  });
+-}
+-
+ interface SummaryPanelProps {
+   /** Shown under the header title, e.g. a note that this assessment is for an older storm */
+   notice?: ReactNode;
+@@ -459,33 +390,7 @@ export default function SummaryPanel({
+ 
+   // Calculate CSV-based totals (for when CSV data is available)
+   const csvTotals = useMemo(() => {
+-    // If region is selected, sum from filtered regional data
+-    if (selectedRegion && regionFilteredData.length > 0) {
+-      return {
+-        totalLoss: regionFilteredData.reduce((sum, row) => sum + (Number(row.Total_Loss) || 0), 0),
+-        totalPopulation: regionFilteredData.reduce(
+-          (sum, row) => sum + (Number(row.Total_Population) || 0),
+-          0
+-        ),
+-        affectedPopulation: regionFilteredData.reduce(
+-          (sum, row) => sum + (Number(row.Population_Exposed_To_Any_Hazard) || 0),
+-          0
+-        ),
+-        districtCount: regionFilteredData.length,
+-      };
+-    }
+-
+-    // Otherwise use national summary
+-    if (nationalSummary && nationalSummary.length > 0) {
+-      return {
+-        totalLoss: Number(nationalSummary[0]?.Total_Loss) || 0,
+-        totalPopulation: Number(nationalSummary[0]?.Total_Population) || 0,
+-        affectedPopulation: Number(nationalSummary[0]?.Population_Exposed_To_Any_Hazard) || 0,
+-        districtCount: regionalSummary?.length || 0,
+-      };
+-    }
+-
+-    return null;
++    return csvTotalsOf({ selectedRegion, regionFilteredData, nationalSummary, regionalSummary });
+   }, [selectedRegion, regionFilteredData, nationalSummary, regionalSummary]);
+ 
+   // National totals for the currently-selected hazard scenario (SLR x
+@@ -497,14 +402,7 @@ export default function SummaryPanel({
+   const scenarioTotals = useMemo(() => {
+     // Scenario losses are national. With an area selected this returned nothing, and the panel
+     // said no figures were modelled next to the scenario's loss chart and sector table.
+-    if (!scenarioRiskSummary) return null;
+-    const totalLoss = Number(scenarioRiskSummary.total_loss);
+-    const affectedPopulation = Number(scenarioRiskSummary.exposed_population);
+-    if (!Number.isFinite(totalLoss) && !Number.isFinite(affectedPopulation)) return null;
+-    return {
+-      totalLoss: Number.isFinite(totalLoss) ? totalLoss : 0,
+-      affectedPopulation: Number.isFinite(affectedPopulation) ? affectedPopulation : 0,
+-    };
++    return scenarioTotalsOf(scenarioRiskSummary);
+   }, [scenarioRiskSummary]);
+ 
+   // Check if filters are active (Tier 3)
+diff --git a/src/components/__tests__/BottomTabsReachability.characterization.test.tsx b/src/components/__tests__/BottomTabsReachability.characterization.test.tsx
+new file mode 100644
+index 0000000..16bad0c
+--- /dev/null
++++ b/src/components/__tests__/BottomTabsReachability.characterization.test.tsx
+@@ -0,0 +1,42 @@
++/** TD-021 audit: the regional damage and details tab bodies in BottomTabs have no tab button. */
++import { fireEvent, render, screen } from '@testing-library/react';
++import BottomTabs from '../BottomTabs';
++
++jest.mock('../EnhancedRegionalTable', () => {
++  const Stub = () => <div>regional-table</div>;
++  Stub.displayName = 'EnhancedRegionalTable';
++  return Stub;
++});
++jest.mock('../ComparativeAnalytics', () => () => null);
++jest.mock('../BuildingsTable', () => () => null);
++jest.mock('../RoadsTable', () => () => null);
++
++const filters = {
++  selectedHazards: [],
++  selectedSectors: [],
++  selectedEvents: [],
++  dateRange: { start: '', end: '' },
++  aggregationLevel: 'district',
++} as never;
++
++it('CURRENT: no tab leads to the regional damage table (its "Loss/Capita" column and CSV are unreachable)', () => {
++  const { container } = render(
++    <BottomTabs
++      events={[]}
++      hazards={[]}
++      sectors={[]}
++      exposureData={[]}
++      economicDamageData={[]}
++      filters={filters}
++      districts={[]}
++      provinces={[]}
++      countryCode={'VU' as never}
++      regionalSummary={[{ Region: 'A', Total_Loss: 1, Total_Population: 1, Total_Buildings: 1 }]}
++    />
++  );
++  for (const button of screen.getAllByRole('button')) {
++    fireEvent.click(button);
++    expect(container.textContent).not.toMatch(/Loss\/Capita/);
++    expect(screen.queryByText('regional-table')).toBeNull();
++  }
++});
+diff --git a/src/components/__tests__/ScenarioBaselineNotice.characterization.test.tsx b/src/components/__tests__/ScenarioBaselineNotice.characterization.test.tsx
+new file mode 100644
+index 0000000..388d627
+--- /dev/null
++++ b/src/components/__tests__/ScenarioBaselineNotice.characterization.test.tsx
+@@ -0,0 +1,38 @@
++/** TD-021 characterization: what the scenario banner says when the API row has no total. */
++import { render, screen } from '@testing-library/react';
++import { ScenarioBaselineNotice } from '@/components/ScenarioBreakdownTable';
++
++const scenario = {
++  product: 'combined',
++  slrScenarioM: 0,
++  returnPeriodYears: 100,
++  eventLabel: null,
++} as never;
++const show = (row: Record<string, unknown> | null) =>
++  render(
++    <ScenarioBaselineNotice
++      scenario={scenario}
++      scenarioRiskSummary={row}
++      subject="figures"
++      reason="r"
++    />
++  );
++
++describe('ScenarioBaselineNotice with incomplete scenario rows (TD-021)', () => {
++  it('a known loss is shown', () => {
++    show({ total_loss: 1_500_000, exposed_population: 20 });
++    expect(screen.getByRole('note').textContent).toMatch(/\$1\.5M/);
++  });
++
++  it('CURRENT: a null total_loss is shown as "$0 loss" and a null exposed_population as "0 people exposed"', () => {
++    show({ total_loss: null, exposed_population: null });
++    const text = screen.getByRole('note').textContent ?? '';
++    expect(text).toMatch(/\$0\s*loss/);
++    expect(text).toMatch(/0\s*people exposed/);
++  });
++
++  it('an absent total_loss shows no scenario line at all (the safe case)', () => {
++    show({ exposed_population: 20 });
++    expect(screen.getByRole('note').textContent).not.toMatch(/loss/i);
++  });
++});
+diff --git a/src/utils/__tests__/lossDataAudit.characterization.test.ts b/src/utils/__tests__/lossDataAudit.characterization.test.ts
+new file mode 100644
+index 0000000..8d79782
+--- /dev/null
++++ b/src/utils/__tests__/lossDataAudit.characterization.test.ts
+@@ -0,0 +1,243 @@
++/**
++ * TD-021 characterization tests: loss and damage data paths.
++ *
++ * These pin what the code does TODAY so the audit's findings (docs/LOSS_DAMAGE_AUDIT.md) are
++ * reproducible and any later fix shows up as a deliberate change here. A test titled
++ * "CURRENT: ..." describes behaviour that the audit lists as a finding; none of them is an
++ * endorsement. The REF exposure rules (docs/EXPOSURE_DATA_SEMANTICS.md) are NOT assumed to
++ * apply to loss data: nothing here changes behaviour.
++ */
++import { formatCurrency, formatNumber } from '@/utils/formatters';
++import { withTotalLossFromParts } from '@/utils/lossTotals';
++import { districtImpactRows } from '@/utils/districtImpactRows';
++import { areasHoldingShare } from '@/utils/damageConcentration';
++import { selectScenarioRows } from '@/utils/scenarioLosses';
++import { CSVDataNormalizer } from '@/utils/csvDataNormalizer';
++import { legacyImpactRow, sectorRowsFromNational } from '@/utils/pdieOutputs';
++import {
++  convertRegionalImpactsToEvents,
++  convertRegionalImpactsToRegionalImpacts,
++  convertRegionalImpactsBySectorToEvents,
++} from '@/utils/realDataLoader';
++import { aggregateEventsByLevel } from '@/utils/filterUtils';
++
++const point = { type: 'Point', coordinates: [160, -10] };
++const fc = (...props: Record<string, unknown>[]) =>
++  ({
++    type: 'FeatureCollection',
++    features: props.map(properties => ({ type: 'Feature', geometry: point, properties })),
++  }) as unknown as GeoJSON.FeatureCollection;
++
++describe('TD-021 display helpers', () => {
++  it('CURRENT: a missing money value is shown as $0, the same as a known zero', () => {
++    expect(formatCurrency(null)).toBe('$0');
++    expect(formatCurrency(undefined)).toBe('$0');
++    expect(formatCurrency(NaN)).toBe('$0');
++    expect(formatCurrency(0)).toBe('$0');
++  });
++
++  it('CURRENT: a missing count is shown as 0 as well', () => {
++    expect(formatNumber(null as unknown as number)).toBe(formatNumber(0));
++  });
++});
++
++describe('TD-021 regional impact conversion (map to events and table rows)', () => {
++  it('CURRENT: a missing, blank or junk Total_Loss becomes 0 damage', () => {
++    for (const bad of [undefined, null, '', 'n/a', NaN]) {
++      const [row] = convertRegionalImpactsToRegionalImpacts(
++        fc({ 'Region.Region': 'A', 'Region.ID': 'a', Total_Loss: bad }),
++        'e1'
++      );
++      expect(row.economicDamage).toBe(0);
++    }
++  });
++
++  it('CURRENT: a missing population becomes 0 affected people', () => {
++    const [row] = convertRegionalImpactsToRegionalImpacts(
++      fc({ 'Region.Region': 'A', 'Region.ID': 'a', Total_Loss: 5 }),
++      'e1'
++    );
++    expect(row.affectedPopulation).toBe(0);
++  });
++
++  it('CURRENT: a feature with no geometry is dropped without a count (events path warns only in the console)', () => {
++    const collection = {
++      type: 'FeatureCollection',
++      features: [
++        { type: 'Feature', geometry: null, properties: { Region: 'National', Total_Loss: 900 } },
++        { type: 'Feature', geometry: point, properties: { Region: 'A', Total_Loss: 100 } },
++      ],
++    };
++    const rows = convertRegionalImpactsToRegionalImpacts(collection, 'e1');
++    expect(rows).toHaveLength(1);
++    expect(rows.reduce((s, r) => s + r.economicDamage, 0)).toBe(100); // 900 not in the sum, nothing says so
++    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
++    expect(convertRegionalImpactsToEvents(collection, 'VU')).toHaveLength(1);
++  });
++
++  it('CURRENT: a missing region name is replaced by "Region N" and a missing id by an index', () => {
++    const [row] = convertRegionalImpactsToRegionalImpacts(fc({ Total_Loss: 1 }), 'e1');
++    expect(row.regionName).toBe('Region 1');
++    expect(row.regionId).toBe('region-0');
++  });
++
++  it('CURRENT: severity is derived from wind alone; missing wind reads "low"', () => {
++    const [row] = convertRegionalImpactsToRegionalImpacts(
++      fc({ 'Region.Region': 'A', 'Region.ID': 'a', Total_Loss: 5e9 }),
++      'e1'
++    );
++    expect(row.severity).toBe('low');
++  });
++});
++
++describe('TD-021 sector conversion', () => {
++  it('CURRENT: affected population is invented as 4 people per exposed building', () => {
++    const [event] = convertRegionalImpactsBySectorToEvents(
++      fc({
++        Region: 'A',
++        ID: 'a',
++        'Sector.Health.Loss': 10,
++        'Sector.Health.Number_Exposed_Buildings': 5,
++      }),
++      'VU'
++    );
++    expect(event.totalAffectedPopulation).toBe(20);
++  });
++
++  it('CURRENT: a sector whose loss, exposure and damage are all missing makes no row, same as a known zero', () => {
++    const rows = convertRegionalImpactsBySectorToEvents(
++      fc({ Region: 'A', ID: 'a', 'Sector.Health.Loss': null }),
++      'VU'
++    );
++    expect(rows).toEqual([]);
++  });
++
++  it('CURRENT: a sector name outside the hard-coded list is not read at all (its loss is dropped)', () => {
++    const rows = convertRegionalImpactsBySectorToEvents(
++      fc({ Region: 'A', ID: 'a', 'Sector.Tourism.Loss': 1_000_000 }),
++      'VU'
++    );
++    expect(rows).toEqual([]);
++  });
++});
++
++describe('TD-021 area totals', () => {
++  it('CURRENT: Total_Loss is rebuilt from parts only when it is 0 or missing; a missing part counts as 0', () => {
++    const [feature] = withTotalLossFromParts(
++      fc({ Total_Loss: 0, Building_Loss: 10, Road_Loss: undefined, Crop_Loss: 5 })
++    ).features;
++    expect(feature.properties?.Total_Loss).toBe(15);
++  });
++
++  it('CURRENT: when Total_Loss and every part are missing the area keeps its missing value, and the table reads it as 0', () => {
++    const out = withTotalLossFromParts(fc({ 'Region.Region': 'A', Total_Loss: null }));
++    expect(districtImpactRows(out)[0].totalEconomicDamage).toBe(0);
++  });
++
++  it('CURRENT: a district row with no Population_Exposed field shows 0 affected people', () => {
++    expect(districtImpactRows(fc({ Region: 'A', Total_Loss: 3 }))[0].totalAffectedPopulation).toBe(
++      0
++    );
++  });
++
++  it('CURRENT: an area without a name is dropped from the district table with no note', () => {
++    expect(districtImpactRows(fc({ Total_Loss: 3 }, { Region: 'B', Total_Loss: 1 }))).toHaveLength(
++      1
++    );
++  });
++
++  it('CURRENT: aggregation treats a missing damage as 0 and does not report how many were missing', () => {
++    const events = [
++      { id: 'a', districtId: 'd1', totalEconomicDamage: 10, totalAffectedPopulation: 1 },
++      { id: 'b', districtId: 'd1', totalEconomicDamage: undefined, totalAffectedPopulation: 1 },
++    ] as never;
++    const [row] = aggregateEventsByLevel(
++      events,
++      'district',
++      [{ id: 'd1', name: 'D1' }] as never,
++      [] as never
++    );
++    expect(row.totalEconomicDamage).toBe(10);
++    expect(row.totalEvents).toBe(2);
++  });
++
++  it('areasHoldingShare ignores non-positive and unknown values (documented: concentration of known loss only)', () => {
++    expect(areasHoldingShare([90, 5, 5, 0], 0.9)).toBe(1);
++    expect(areasHoldingShare([], 0.9)).toBe(0);
++  });
++});
++
++describe('TD-021 PDIE event-loss reading', () => {
++  it('CURRENT: a missing or blank loss column is read as 0, and a column that is absent entirely is absent', () => {
++    const out = legacyImpactRow({ ID: 'a', Area: 'A', Loss_All_Sectors: '', Wind_Loss: null });
++    expect(out.Total_Loss).toBe(0);
++    expect(out.Total_Wind_Loss).toBe(0);
++    expect('Total_Coastal_Loss' in out).toBe(false);
++  });
++
++  it('CURRENT: a sector with missing loss gets a row with Total_Loss 0', () => {
++    const rows = sectorRowsFromNational({
++      Total_Loss_All_Sectors: 10,
++      Total_Loss_Health_Sector: null,
++      Total_Loss_Education_Sector: 4,
++    });
++    expect(rows.find(r => r.Sector === 'Health')?.Total_Loss).toBe(0);
++  });
++});
++
++describe('TD-021 CSVDataNormalizer (no caller in src today)', () => {
++  const load = async (raw: Parameters<CSVDataNormalizer['loadAll']>[0]) => {
++    const n = new CSVDataNormalizer();
++    await n.loadAll(raw);
++    return n;
++  };
++
++  it('CURRENT: missing national and loss figures load as 0 and the report is still valid', async () => {
++    const n = await load({
++      nationalSummary: [],
++      regionalSummary: [{ Region: 'A', Total_Loss: '' }],
++      impactBySector: [],
++    });
++    expect(n.getAggregatedTotals().totalLoss).toBe(0);
++    expect(n.getQualityReport().isValid).toBe(true);
++  });
++
++  it('CURRENT: an empty national row and non-empty sectors are compared against a loss of 0, so the 1% check cannot compare', async () => {
++    const n = await load({
++      nationalSummary: [],
++      regionalSummary: [{ Region: 'A' }],
++      impactBySector: [{ Sector: 'Health', Total_Loss: 50 }],
++    });
++    expect(n.getQualityReport().stats.sectorSumMatchesNational).toBe(false);
++  });
++});
++
++describe('TD-021 scenario results', () => {
++  const scenario = { slrScenarioM: 0, returnPeriodYears: 100, eventLabel: null } as never;
++
++  it('selectScenarioRows excludes annual-average rows and filters by return period', () => {
++    const rows = selectScenarioRows(
++      [
++        { id: 2, slr_scenario_m: 0, return_period_years: 100, total_loss: 7 },
++        { id: 1, slr_scenario_m: 0, return_period_years: 100, is_annual_average_loss: true },
++        { id: 3, slr_scenario_m: 0, return_period_years: 50 },
++      ],
++      scenario
++    );
++    expect(rows.map(r => r.id)).toEqual([2]);
++  });
++
++  it('CURRENT: a row selected with a null total_loss is not filtered out (the table decides what to show)', () => {
++    const rows = selectScenarioRows(
++      [{ id: 1, slr_scenario_m: 0, return_period_years: 100, total_loss: null }],
++      scenario
++    );
++    expect(rows).toHaveLength(1);
++  });
++
++  it('CURRENT: Number(null) and Number("") are 0, which is what the scenario banner reads for a missing total', () => {
++    expect(Number(null)).toBe(0);
++    expect(Number('')).toBe(0);
++    expect(Number.isFinite(Number(null))).toBe(true);
++  });
++});
+diff --git a/src/utils/__tests__/lossDataAudit.realdata.characterization.test.ts b/src/utils/__tests__/lossDataAudit.realdata.characterization.test.ts
+new file mode 100644
+index 0000000..39ea82f
+--- /dev/null
++++ b/src/utils/__tests__/lossDataAudit.realdata.characterization.test.ts
+@@ -0,0 +1,121 @@
++/**
++ * TD-021 characterization against the sample files in the repository root (a Vanuatu cyclone run,
++ * read only). They pin the figures quoted in docs/LOSS_DAMAGE_AUDIT.md. They describe these files
++ * only: that they reconcile says nothing about other countries or about the loss model itself.
++ * Skipped when the sample files are absent.
++ */
++import fs from 'fs';
++import path from 'path';
++import { districtImpactRows } from '@/utils/districtImpactRows';
++import { scopeRiskRow, scopeRiskRows } from '@/utils/hazardLossScope';
++import { convertRegionalImpactsBySectorToEvents } from '@/utils/realDataLoader';
++
++const root = path.resolve(__dirname, '../../..');
++const file = (name: string) => path.join(root, name);
++const present = [
++  'national-summary (1).csv',
++  'impact-by-sector (1).csv',
++  'regional-impacts (1).geojson',
++  'regional-impacts-by-sector (1).geojson',
++].every(name => fs.existsSync(file(name)));
++const describeIfPresent = present ? describe : describe.skip;
++
++function csv(name: string): Record<string, string>[] {
++  const [head, ...lines] = fs
++    .readFileSync(file(name), 'utf8')
++    .replace(/^﻿/, '')
++    .trim()
++    .split(/\r?\n/);
++  const cols = head.split(',');
++  return lines.map(line => {
++    const cells = line.split(',');
++    return Object.fromEntries(cols.map((c, i) => [c, cells[i] ?? '']));
++  });
++}
++const geo = (name: string) =>
++  JSON.parse(fs.readFileSync(file(name), 'utf8')) as GeoJSON.FeatureCollection;
++const n = (v: unknown) => Number(v) || 0;
++
++describeIfPresent('TD-021 sample run (Vanuatu)', () => {
++  const national = csv('national-summary (1).csv')[0];
++  const sectors = csv('impact-by-sector (1).csv');
++
++  it('national total, sector table and map areas reconcile to within $2', () => {
++    const nationalLoss = n(national.Total_Loss);
++    expect(Math.abs(sectors.reduce((s, r) => s + n(r.Total_Loss), 0) - nationalLoss)).toBeLessThan(
++      2
++    );
++    const areas = districtImpactRows(geo('regional-impacts (1).geojson'));
++    expect(
++      Math.abs(areas.reduce((s, r) => s + r.totalEconomicDamage, 0) - nationalLoss)
++    ).toBeLessThan(2);
++  });
++
++  it('the Unknown sector holds 92% of the loss (the sector split explains 8%)', () => {
++    const total = sectors.reduce((s, r) => s + n(r.Total_Loss), 0);
++    const unknown = n(sectors.find(r => r.Sector === 'Unknown')?.Total_Loss);
++    expect(unknown / total).toBeGreaterThan(0.91);
++    expect(unknown / total).toBeLessThan(0.93);
++  });
++
++  it('CURRENT: the by-area sector map has no Unknown sector, so its sector events carry only 7.8% of the national loss', () => {
++    const events = convertRegionalImpactsBySectorToEvents(
++      geo('regional-impacts-by-sector (1).geojson'),
++      'VU'
++    );
++    const sectorEventLoss = events.reduce((s, e) => s + (e.totalEconomicDamage ?? 0), 0);
++    const nationalLoss = n(national.Total_Loss);
++    expect(sectorEventLoss / nationalLoss).toBeGreaterThan(0.07);
++    expect(sectorEventLoss / nationalLoss).toBeLessThan(0.09);
++  });
++
++  it('in these files Total_Loss equals wind + coastal + fluvial in every area (additive), unlike the methodology page, which says max()', () => {
++    for (const feature of geo('regional-impacts (1).geojson').features) {
++      const p = (feature.properties ?? {}) as Record<string, unknown>;
++      expect(
++        Math.abs(
++          n(p.Total_Loss) -
++            (n(p.Total_Wind_Loss) + n(p.Total_Coastal_Loss) + n(p.Total_Fluvial_Loss))
++        )
++      ).toBeLessThan(2);
++    }
++  });
++
++  it('CURRENT: Total_Loss is not Building + Road + Crop in some areas, so withTotalLossFromParts could rebuild a total that omits infrastructure loss', () => {
++    const differing = geo('regional-impacts (1).geojson').features.filter(f => {
++      const p = (f.properties ?? {}) as Record<string, unknown>;
++      return Math.abs(n(p.Total_Loss) - (n(p.Building_Loss) + n(p.Road_Loss) + n(p.Crop_Loss))) > 1;
++    });
++    expect(differing.length).toBeGreaterThan(0);
++  });
++
++  it('the null-geometry area is unnamed and carries no loss; it is the only feature the event conversion drops', () => {
++    const features = geo('regional-impacts (1).geojson').features;
++    const noGeometry = features.filter(f => !f.geometry);
++    expect(noGeometry).toHaveLength(1);
++    expect(n((noGeometry[0].properties as Record<string, unknown>).Total_Loss)).toBe(0);
++  });
++});
++
++describe('TD-021 hazard scoping (the existing pattern that keeps missing apart from zero)', () => {
++  it('a row that lacks the columns to split its total is returned unsplit and the set is flagged incomplete', () => {
++    const row = { Total_Loss: 100, Total_Coastal_Loss: 10 };
++    expect(scopeRiskRow(row, 'wind').split).toBe(false);
++    expect(scopeRiskRows([row], 'wind').complete).toBe(false);
++  });
++
++  it('a wind scope reads Total_Wind_Loss; it assumes the parts add up to the total', () => {
++    const { row } = scopeRiskRow(
++      {
++        Total_Loss: 100,
++        Total_Wind_Loss: 60,
++        Total_Coastal_Loss: 40,
++        Total_Fluvial_Loss: 0,
++        Building_Loss: 90,
++      },
++      'wind'
++    );
++    expect(row.Total_Loss).toBe(60);
++    expect(row.Building_Loss).toBeNull();
++  });
++});
+diff --git a/src/utils/__tests__/lossFigures.characterization.test.ts b/src/utils/__tests__/lossFigures.characterization.test.ts
+new file mode 100644
+index 0000000..354b8be
+--- /dev/null
++++ b/src/utils/__tests__/lossFigures.characterization.test.ts
+@@ -0,0 +1,326 @@
++/**
++ * TD-021 Batch 0: characterization of the loss figures extracted (unchanged) from SummaryPanel,
++ * BottomTabs and ExportButtons, and of the two converters in realDataLoader that were private.
++ * "CURRENT:" tests reproduce a defect listed in docs/LOSS_DAMAGE_AUDIT.md on purpose. When the
++ * defect is corrected (TD-021A to F), replace the expectation with the approved semantics; do not
++ * keep the wrong behaviour to keep the test green.
++ */
++import {
++  aggregateSectorRows,
++  csvTotalsOf,
++  formatSummaryCurrency,
++  formatSummaryNumber,
++  formatSummaryPercent,
++  pdfHeadlineTotals,
++  regionalDamageFigures,
++  scenarioTotalsOf,
++} from '@/utils/lossFigures';
++import { convertAssetEconomicData, convertSectorEconomicData } from '@/utils/realDataLoader';
++
++describe('formatters (L-18)', () => {
++  it('format known values', () => {
++    expect(formatSummaryCurrency(1_500_000)).toBe('US$1.5M');
++    expect(formatSummaryCurrency(0)).toBe('US$0');
++    expect(formatSummaryNumber(12345)).toBe('12,345');
++    expect(formatSummaryPercent(1, 4)).toBe('25%');
++  });
++
++  it('CURRENT: unavailable values read as zero', () => {
++    for (const missing of [null, undefined, NaN, 'abc', Infinity]) {
++      expect(formatSummaryCurrency(missing as never)).toBe('US$0');
++      expect(formatSummaryNumber(missing as never)).toBe('0');
++    }
++    expect(formatSummaryPercent(5, 0)).toBe('0%'); // zero denominator
++    expect(formatSummaryPercent(5, undefined)).toBe('0%'); // missing denominator
++    expect(formatSummaryPercent(undefined, 5)).toBe('0%'); // missing numerator
++  });
++});
++
++describe('scenarioTotalsOf (L-17)', () => {
++  it('known values pass through; known zeros stay zeros', () => {
++    expect(scenarioTotalsOf({ total_loss: 5, exposed_population: 7 })).toEqual({
++      totalLoss: 5,
++      affectedPopulation: 7,
++    });
++    expect(scenarioTotalsOf({ total_loss: 0, exposed_population: 0 })).toEqual({
++      totalLoss: 0,
++      affectedPopulation: 0,
++    });
++  });
++
++  it('CURRENT: null values are indistinguishable from known zeros', () => {
++    const nulls = scenarioTotalsOf({ total_loss: null, exposed_population: null });
++    expect(nulls).toEqual(scenarioTotalsOf({ total_loss: 0, exposed_population: 0 }));
++    expect(scenarioTotalsOf({ total_loss: '', exposed_population: '' })).toEqual(nulls);
++  });
++
++  it('CURRENT: one unavailable value becomes 0 beside a known one', () => {
++    expect(scenarioTotalsOf({ total_loss: 1500000 })).toEqual({
++      totalLoss: 1500000,
++      affectedPopulation: 0,
++    });
++  });
++
++  it('absent keys and no row give no totals (the safe cases)', () => {
++    expect(scenarioTotalsOf({})).toBeNull();
++    expect(scenarioTotalsOf(null)).toBeNull();
++  });
++});
++
++describe('csvTotalsOf (L-2, L-19)', () => {
++  const regions = [
++    {
++      Region: 'A',
++      Total_Loss: '10',
++      Total_Population: '100',
++      Population_Exposed_To_Any_Hazard: '5',
++    },
++    { Region: 'B', Total_Loss: '', Total_Population: '', Population_Exposed_To_Any_Hazard: '' },
++  ];
++
++  it('uses the selected regions when one is selected, else the national row', () => {
++    expect(
++      csvTotalsOf({
++        selectedRegion: 'A',
++        regionFilteredData: regions,
++        nationalSummary: [],
++        regionalSummary: regions,
++      })
++    ).toEqual({ totalLoss: 10, totalPopulation: 100, affectedPopulation: 5, districtCount: 2 });
++    expect(
++      csvTotalsOf({
++        selectedRegion: null,
++        regionFilteredData: [],
++        nationalSummary: [{ Total_Loss: '99' }],
++        regionalSummary: regions,
++      })
++    ).toEqual({ totalLoss: 99, totalPopulation: 0, affectedPopulation: 0, districtCount: 2 });
++  });
++
++  it('CURRENT: a region with blank loss adds 0 and the sum looks complete (no coverage)', () => {
++    const totals = csvTotalsOf({
++      selectedRegion: 'A',
++      regionFilteredData: regions,
++      nationalSummary: [],
++      regionalSummary: regions,
++    });
++    expect(totals).not.toHaveProperty('coverage');
++    expect(totals?.totalLoss).toBe(10);
++  });
++
++  it('CURRENT: a blank national loss is a known $0', () => {
++    expect(
++      csvTotalsOf({
++        selectedRegion: null,
++        regionFilteredData: [],
++        nationalSummary: [{ Total_Loss: '' }],
++        regionalSummary: [],
++      })?.totalLoss
++    ).toBe(0);
++  });
++
++  it('nothing at all gives no totals', () => {
++    expect(
++      csvTotalsOf({
++        selectedRegion: null,
++        regionFilteredData: [],
++        nationalSummary: [],
++        regionalSummary: [],
++      })
++    ).toBeNull();
++  });
++});
++
++describe('regionalDamageFigures (L-20; note: the tab that shows it is unreachable, see the audit)', () => {
++  it('known values', () => {
++    const f = regionalDamageFigures({
++      Total_Population: 1000,
++      Total_Buildings: 200,
++      Damaged_Buildings: 50,
++      Total_Loss: 2_000_000,
++      Damaged_Road_km: 3,
++    });
++    expect(f.lossPerCapita).toBe(2000);
++    expect(f.damagePercent).toBe(25);
++    expect(f.csv.lossPerCapita).toBe(2000);
++  });
++
++  it('CURRENT: a missing population is shown as 1 and loss per capita equals the whole loss', () => {
++    const f = regionalDamageFigures({
++      Total_Population: '',
++      Total_Buildings: 200,
++      Damaged_Buildings: 50,
++      Total_Loss: 2_500_000,
++    });
++    expect(f.tablePopulation).toBe(1);
++    expect(f.lossPerCapita).toBe(2_500_000);
++    expect(f.csv.population).toBe(0); // the CSV shows 0 for the same cell, and still divides by 1
++    expect(f.csv.lossPerCapita).toBe(2_500_000);
++  });
++
++  it('CURRENT: missing buildings give damage % = damaged x 100; a zero-population region is treated as missing', () => {
++    expect(
++      regionalDamageFigures({ Total_Buildings: '', Damaged_Buildings: 7, Total_Loss: 1 })
++        .damagePercent
++    ).toBe(700);
++    expect(regionalDamageFigures({ Total_Population: 0, Total_Loss: 8 }).lossPerCapita).toBe(8);
++  });
++
++  it('CURRENT: road km: the table keeps junk text as NaN, the CSV turns it into 0', () => {
++    const f = regionalDamageFigures({ Damaged_Road_km: 'abc' });
++    expect(Number.isNaN(f.tableRoadKm)).toBe(true);
++    expect(f.csv.roadKm).toBe(0);
++  });
++});
++
++describe('aggregateSectorRows (L-21)', () => {
++  it('sums sectors across regions', () => {
++    const rows = aggregateSectorRows([
++      { Sector: 'Health', Region: 'A', Total_Loss: 3, Number_Damaged_Buildings: 1 },
++      { Sector: 'Health', Region: 'B', Total_Loss: 4, Number_Damaged_Buildings: 2 },
++    ]);
++    expect(rows).toEqual([
++      {
++        Sector: 'Health',
++        Number_Exposed_Buildings: 0,
++        Number_Damaged_Buildings: 3,
++        Building_Loss: 0,
++        Total_Loss: 7,
++      },
++    ]);
++  });
++
++  it('CURRENT: a missing sector name is merged into a supplied "Unknown"; blank numbers add 0', () => {
++    const rows = aggregateSectorRows([
++      { Sector: 'Unknown', Total_Loss: 10 },
++      { Sector: '', Total_Loss: 5 },
++      { Total_Loss: '' },
++    ]);
++    expect(rows).toHaveLength(1);
++    expect(rows[0]).toMatchObject({ Sector: 'Unknown', Total_Loss: 15 });
++  });
++});
++
++describe('pdfHeadlineTotals (L-22)', () => {
++  const base = {
++    events: [],
++    economicDamageData: [],
++    exposureData: [],
++    sectorRows: [],
++    nationalSummary: {},
++  };
++
++  it('takes the first source with a value', () => {
++    expect(
++      pdfHeadlineTotals({
++        ...base,
++        economicDamageData: [{ totalLoss: 5 }],
++        events: [{ totalEconomicDamage: 9 }],
++        nationalSummary: { Total_Loss: 11 },
++      }).totalLoss
++    ).toBe(5);
++  });
++
++  it('CURRENT: a known zero in the first source falls through to the next source', () => {
++    const t = pdfHeadlineTotals({
++      ...base,
++      economicDamageData: [{ totalLoss: 0 }], // the authoritative source says 0
++      events: [{ totalEconomicDamage: 9 }],
++      nationalSummary: { Total_Loss: 11 },
++    });
++    expect(t.totalLoss).toBe(9);
++    expect(
++      pdfHeadlineTotals({
++        ...base,
++        economicDamageData: [{ totalLoss: 0 }],
++        events: [{ totalEconomicDamage: 0 }],
++        nationalSummary: { Total_Loss: 11 },
++      }).totalLoss
++    ).toBe(11);
++  });
++
++  it('CURRENT: zero damaged buildings in the sector rows falls through to the national figure', () => {
++    expect(
++      pdfHeadlineTotals({
++        ...base,
++        sectorRows: [{ Number_Damaged_Buildings: 0 }],
++        nationalSummary: { Damaged_Buildings: 40 },
++      }).damagedBuildings
++    ).toBe(40);
++  });
++
++  it('CURRENT: nothing anywhere is $0 and 0 people', () => {
++    const t = pdfHeadlineTotals(base);
++    expect([t.totalLoss, t.totalAffectedPop, t.damagedBuildings, t.exposedBuildings]).toEqual([
++      0, 0, 0, 0,
++    ]);
++  });
++});
++
++describe('convertSectorEconomicData / convertAssetEconomicData (L-21, L-24, L-25)', () => {
++  const record = { id: 'e1', date: '2024-02-03', countryCode: 'VU' as const };
++  const noise = jest.spyOn(console, 'log').mockImplementation(() => undefined);
++  afterAll(() => noise.mockRestore());
++
++  it('known values', () => {
++    const [row] = convertSectorEconomicData(
++      [
++        {
++          Sector: 'Health',
++          Total_Loss: 10,
++          Total_Wind_Loss: 6,
++          Total_Fluvial_Loss: 1,
++          Total_Coastal_Loss: 3,
++          Number_Damaged_Buildings: 4,
++          Number_Exposed_Buildings: 9,
++        },
++      ],
++      record
++    );
++    expect(row).toMatchObject({
++      sectorId: 'Health',
++      totalLoss: 10,
++      directLoss: 6,
++      indirectLoss: 4,
++      buildingCount: 4,
++      year: 2024,
++    });
++  });
++
++  it('CURRENT: zero damaged buildings shows the exposed count in the same field', () => {
++    const [row] = convertSectorEconomicData(
++      [{ Sector: 'Health', Number_Damaged_Buildings: 0, Number_Exposed_Buildings: 500 }],
++      record
++    );
++    expect(row.buildingCount).toBe(500);
++    const [asset] = convertAssetEconomicData(
++      [{ Asset: 'House', Number_Damaged: 0, Number_Exposed: 500 }],
++      record
++    );
++    expect(asset.assetCount).toBe(500);
++  });
++
++  it('CURRENT: a missing sector is "Unknown"; missing losses are 0; flood loss is labelled indirect', () => {
++    const [row] = convertSectorEconomicData(
++      [{ Total_Fluvial_Loss: 2, Total_Coastal_Loss: 3 }],
++      record
++    );
++    expect(row.sectorId).toBe('Unknown');
++    expect(row.totalLoss).toBe(0);
++    expect(row.indirectLoss).toBe(5);
++  });
++
++  it('CURRENT: an unusable event date falls back to the hard-coded year 2023', () => {
++    const [row] = convertSectorEconomicData([{ Sector: 'Health' }], { ...record, date: 'unknown' });
++    expect(row.year).toBe(2023);
++  });
++
++  it('CURRENT: a missing flood component makes indirect loss 0 even when the other is known', () => {
++    const [row] = convertSectorEconomicData([{ Sector: 'Health', Total_Fluvial_Loss: 2 }], record);
++    expect(row.indirectLoss).toBe(0); // 2 + NaN is NaN, then || 0
++  });
++
++  it('a non-array gives no rows', () => {
++    expect(convertSectorEconomicData(null, record)).toEqual([]);
++  });
++});
+diff --git a/src/utils/lossFigures.ts b/src/utils/lossFigures.ts
+new file mode 100644
+index 0000000..75ab706
+--- /dev/null
++++ b/src/utils/lossFigures.ts
+@@ -0,0 +1,299 @@
++/**
++ * Loss and damage figures that used to be written inline in SummaryPanel, BottomTabs and ExportButtons,
++ * moved here unchanged so they can be tested (TD-021, Batch 0). **Behaviour-neutral extraction**: every
++ * function below is the original code, character for character where it matters, including the behaviours
++ * the audit lists as defects (missing becomes 0, denominators become 1, a known zero falls through to the
++ * next source). They are pinned by the "CURRENT:" tests in `__tests__/lossFigures.characterization.test.ts`
++ * and are changed deliberately in TD-021A to F, not here. docs/LOSS_DAMAGE_AUDIT.md lists each finding.
++ */
++type Row = Record<string, unknown>;
++
++/** SummaryPanel's own percentage (not formatters.formatPercent): up to 4 decimals for tiny values, no % sign */
++export function formatPercent(value: number): string {
++  if (!Number.isFinite(value)) {
++    return '0';
++  }
++
++  const absoluteValue = Math.abs(value);
++  let maximumFractionDigits = 2;
++
++  if (absoluteValue > 0 && absoluteValue < 0.1) {
++    maximumFractionDigits = 4;
++  } else if (absoluteValue < 1) {
++    maximumFractionDigits = 3;
++  }
++
++  return value.toLocaleString('en-US', {
++    minimumFractionDigits: 0,
++    maximumFractionDigits,
++  });
++}
++
++// ---- SummaryPanel formatters (L-18) ---------------------------------------------------------------
++
++export function formatSummaryNumber(value: number | string | undefined | null): string {
++  const numericValue = Number(value);
++  if (!Number.isFinite(numericValue)) {
++    return '0';
++  }
++
++  // For whole numbers (counts, integers), don't show decimal places
++  // For decimals, show up to 2 decimal places
++  const isWholeNumber = Number.isInteger(numericValue);
++
++  return numericValue.toLocaleString('en-US', {
++    minimumFractionDigits: isWholeNumber ? 0 : 0,
++    maximumFractionDigits: isWholeNumber ? 0 : 2,
++  });
++}
++
++/**
++ * Rounded, with the currency named. To the dollar ("$45,786,904") the figures claimed a precision
++ * the model does not have, and the cards did not say which dollar.
++ */
++export function formatSummaryCurrency(value: number | string | undefined | null): string {
++  const amount = Number(value);
++  if (!Number.isFinite(amount)) return 'US$0';
++  const size = Math.abs(amount);
++  const [divisor, suffix, digits] =
++    size >= 1e9
++      ? [1e9, 'B', 2]
++      : size >= 1e6
++        ? [1e6, 'M', 1]
++        : size >= 1e3
++          ? [1e3, 'K', 0]
++          : [1, '', 0];
++  return `US$${(amount / divisor).toLocaleString('en-US', {
++    minimumFractionDigits: digits,
++    maximumFractionDigits: digits,
++  })}${suffix}`;
++}
++
++export function formatSummaryPercent(
++  numerator: number | string | undefined | null,
++  denominator: number | string | undefined | null
++): string {
++  const numeratorValue = Number(numerator);
++  const denominatorValue = Number(denominator);
++
++  if (
++    !Number.isFinite(numeratorValue) ||
++    !Number.isFinite(denominatorValue) ||
++    denominatorValue === 0
++  ) {
++    return '0%';
++  }
++
++  return `${formatPercent((numeratorValue / denominatorValue) * 100)}%`;
++}
++
++// ---- SummaryPanel headline totals (L-17) ----------------------------------------------------------
++
++/** National totals for the selected hazard scenario, from a risk_scenario row (L-17) */
++export function scenarioTotalsOf(
++  summary: object | null | undefined
++): { totalLoss: number; affectedPopulation: number } | null {
++  if (!summary) return null;
++  const scenarioRiskSummary = summary as Row;
++  const totalLoss = Number(scenarioRiskSummary.total_loss);
++  const affectedPopulation = Number(scenarioRiskSummary.exposed_population);
++  if (!Number.isFinite(totalLoss) && !Number.isFinite(affectedPopulation)) return null;
++  return {
++    totalLoss: Number.isFinite(totalLoss) ? totalLoss : 0,
++    affectedPopulation: Number.isFinite(affectedPopulation) ? affectedPopulation : 0,
++  };
++}
++
++export interface CsvTotals {
++  totalLoss: number;
++  totalPopulation: number;
++  affectedPopulation: number;
++  districtCount: number;
++}
++
++/** The event's totals from the regional rows of a selected region, else the national row (L-2, L-19) */
++export function csvTotalsOf(args: {
++  selectedRegion: string | null | undefined;
++  regionFilteredData: readonly object[];
++  nationalSummary: readonly object[] | null | undefined;
++  regionalSummary: readonly unknown[] | null | undefined;
++}): CsvTotals | null {
++  const { selectedRegion, regionFilteredData: filtered, regionalSummary } = args;
++  const regionFilteredData = filtered as readonly Row[];
++  const nationalSummary = args.nationalSummary as readonly Row[] | null | undefined;
++  // If region is selected, sum from filtered regional data
++  if (selectedRegion && regionFilteredData.length > 0) {
++    return {
++      totalLoss: regionFilteredData.reduce((sum, row) => sum + (Number(row.Total_Loss) || 0), 0),
++      totalPopulation: regionFilteredData.reduce(
++        (sum, row) => sum + (Number(row.Total_Population) || 0),
++        0
++      ),
++      affectedPopulation: regionFilteredData.reduce(
++        (sum, row) => sum + (Number(row.Population_Exposed_To_Any_Hazard) || 0),
++        0
++      ),
++      districtCount: regionFilteredData.length,
++    };
++  }
++
++  // Otherwise use national summary
++  if (nationalSummary && nationalSummary.length > 0) {
++    return {
++      totalLoss: Number(nationalSummary[0]?.Total_Loss) || 0,
++      totalPopulation: Number(nationalSummary[0]?.Total_Population) || 0,
++      affectedPopulation: Number(nationalSummary[0]?.Population_Exposed_To_Any_Hazard) || 0,
++      districtCount: regionalSummary?.length || 0,
++    };
++  }
++
++  return null;
++}
++
++// ---- BottomTabs regional damage table and its CSV (L-20) ------------------------------------------
++
++export interface RegionalDamageFigures {
++  /** As the table shows it: a missing population is 1 (L-20) */
++  tablePopulation: number;
++  /** As the table shows it: a missing building count is 1 (L-20) */
++  tableBuildings: number;
++  damagedBuildings: number;
++  totalLoss: number;
++  /** The table's own reading of road km (`Number(x || 0)`, so junk text stays NaN) */
++  tableRoadKm: number;
++  lossPerCapita: number;
++  damagePercent: number;
++  /** The CSV's reading: population and buildings 0 when missing, per-capita and damage % still use 1 */
++  csv: {
++    population: number;
++    totalBuildings: number;
++    damagedBuildings: number;
++    roadKm: number;
++    totalLoss: number;
++    lossPerCapita: number;
++    damagePercent: number;
++  };
++}
++
++export function regionalDamageFigures(source: object): RegionalDamageFigures {
++  const region = source as Row;
++  const totalPop = Number(region.Total_Population) || 1;
++  const totalBuildings = Number(region.Total_Buildings) || 1;
++  const totalLoss = Number(region.Total_Loss) || 0;
++  const damagedBuildings = Number(region.Damaged_Buildings) || 0;
++  const lossPerCapita = totalLoss / totalPop;
++  const damagePercent = (damagedBuildings / totalBuildings) * 100;
++  return {
++    tablePopulation: totalPop,
++    tableBuildings: totalBuildings,
++    damagedBuildings,
++    totalLoss,
++    tableRoadKm: Number(region.Damaged_Road_km || 0),
++    lossPerCapita,
++    damagePercent,
++    csv: {
++      population: Number(region.Total_Population) || 0,
++      totalBuildings: Number(region.Total_Buildings) || 0,
++      damagedBuildings: Number(region.Damaged_Buildings) || 0,
++      roadKm: Number(region.Damaged_Road_km) || 0,
++      totalLoss: Number(region.Total_Loss) || 0,
++      lossPerCapita: (Number(region.Total_Loss) || 0) / (Number(region.Total_Population) || 1),
++      damagePercent:
++        ((Number(region.Damaged_Buildings) || 0) / (Number(region.Total_Buildings) || 1)) * 100,
++    },
++  };
++}
++
++// ---- BottomTabs sector aggregation (L-21) ---------------------------------------------------------
++
++export interface SectorAggregate {
++  Sector: string;
++  Number_Exposed_Buildings: number;
++  Number_Damaged_Buildings: number;
++  Building_Loss: number;
++  Total_Loss: number;
++}
++
++/** Sector rows summed across regions; a missing sector name becomes "Unknown", missing numbers 0 (L-21) */
++export function aggregateSectorRows(rows: readonly object[]): SectorAggregate[] {
++  const bySector = new Map<string, SectorAggregate>();
++  (rows as readonly Row[]).forEach(row => {
++    const sector = (row.Sector as string) || 'Unknown';
++    if (!bySector.has(sector)) {
++      bySector.set(sector, {
++        Sector: sector,
++        Number_Exposed_Buildings: 0,
++        Number_Damaged_Buildings: 0,
++        Building_Loss: 0,
++        Total_Loss: 0,
++      });
++    }
++    const aggregate = bySector.get(sector)!;
++    aggregate.Number_Exposed_Buildings += Number(row.Number_Exposed_Buildings) || 0;
++    aggregate.Number_Damaged_Buildings += Number(row.Number_Damaged_Buildings) || 0;
++    aggregate.Building_Loss += Number(row.Building_Loss) || 0;
++    aggregate.Total_Loss += Number(row.Total_Loss) || 0;
++  });
++  return Array.from(bySector.values());
++}
++
++// ---- ExportButtons PDF headline (L-22) ------------------------------------------------------------
++
++/**
++ * The PDF's headline figures. Each takes the first source that is non-zero (`||`), so a known zero in
++ * the first source falls through to the next source (L-22).
++ */
++export function pdfHeadlineTotals(args: {
++  events: Array<{ totalAffectedPopulation?: number; totalEconomicDamage?: number }>;
++  economicDamageData: Array<{ totalLoss?: number }>;
++  exposureData: Array<{ buildingCount?: number }>;
++  sectorRows: readonly object[];
++  nationalSummary: object;
++}) {
++  const { events, economicDamageData, exposureData } = args;
++  const sectorRows = args.sectorRows as readonly Row[];
++  const ns = args.nationalSummary as Row;
++  const totalAffectedFromEvents = events.reduce(
++    (sum, event) => sum + (event.totalAffectedPopulation || 0),
++    0
++  );
++  const totalLossFromEconomic = economicDamageData.reduce(
++    (sum, damage) => sum + (damage.totalLoss || 0),
++    0
++  );
++  const totalLossFromEvents = events.reduce(
++    (sum, event) => sum + (event.totalEconomicDamage || 0),
++    0
++  );
++  const exposedBuildingsFromExposure = exposureData.reduce(
++    (sum, exposure) => sum + (exposure.buildingCount || 0),
++    0
++  );
++  const exposedBuildingsFromSectorRows = sectorRows.reduce(
++    (sum, row) => sum + (Number(row.Number_Exposed_Buildings) || 0),
++    0
++  );
++  const damagedBuildingsFromSectorRows = sectorRows.reduce(
++    (sum, row) => sum + (Number(row.Number_Damaged_Buildings) || 0),
++    0
++  );
++
++  const totalAffectedPop =
++    totalAffectedFromEvents || Number(ns.Population_Exposed_To_Any_Hazard) || 0;
++  const damagedBuildings = damagedBuildingsFromSectorRows || Number(ns.Damaged_Buildings) || 0;
++  const exposedBuildings =
++    exposedBuildingsFromSectorRows ||
++    exposedBuildingsFromExposure ||
++    Number(ns.Buildings_Exposed_To_Any_Hazard) ||
++    0;
++  const totalLoss = totalLossFromEconomic || totalLossFromEvents || Number(ns.Total_Loss) || 0;
++  return {
++    totalAffectedFromEvents,
++    totalLossFromEconomic,
++    totalLossFromEvents,
++    totalAffectedPop,
++    damagedBuildings,
++    exposedBuildings,
++    totalLoss,
++  };
++}
+diff --git a/src/utils/realDataLoader.ts b/src/utils/realDataLoader.ts
+index 2b17ec3..c51635d 100644
+--- a/src/utils/realDataLoader.ts
++++ b/src/utils/realDataLoader.ts
+@@ -3506,7 +3506,7 @@ function convertToExposureData(
+ /**
+  * Convert impact by sector CSV to EconomicDamageData format (sector-level)
+  */
+-function convertSectorEconomicData(
++export function convertSectorEconomicData(
+   impactBySector: any,
+   eventRecord: Pick<EventRecord, 'id' | 'date'> & { countryCode: CountryCode }
+ ): any[] {
+@@ -3558,7 +3558,7 @@ function convertSectorEconomicData(
+ /**
+  * Convert impact by asset type CSV to AssetDamageData format (asset-level)
+  */
+-function convertAssetEconomicData(
++export function convertAssetEconomicData(
+   impactByAsset: any,
+   eventRecord: Pick<EventRecord, 'id' | 'date'> & { countryCode: CountryCode }
+ ): any[] {

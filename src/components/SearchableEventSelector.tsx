@@ -1,5 +1,6 @@
 'use client';
 
+import { severityLabel } from '@/utils/severity';
 import { useState, useMemo, useEffect } from 'react';
 import { District, Event, Hazard } from '@/types';
 import { Search, X, CheckSquare, Square } from 'lucide-react';
@@ -161,11 +162,21 @@ export default function SearchableEventSelector({
       </div>
 
       {/* Premium Event List */}
+      {/* The event on screen is picked in the header; this list only narrows the tables, and with
+          nothing ticked it narrows nothing. "Selected: 0" beside the event on screen read as a contradiction. */}
+      <p className="text-xs text-slate-400 px-1">
+        The event shown is chosen at the top of the page. Tick events here only to narrow the
+        tables.
+      </p>
       <div className="flex items-center justify-between text-xs text-slate-400 px-1">
         <span>
           Showing {paginatedEvents.length} of {filteredEvents.length}
         </span>
-        <span className="font-semibold text-slate-300">Selected: {selectedEvents.length}</span>
+        <span className="font-semibold text-slate-300">
+          {selectedEvents.length === 0
+            ? 'None ticked: all included'
+            : `Ticked: ${selectedEvents.length}`}
+        </span>
       </div>
       <div className="max-h-64 max-h-[min(16rem,calc(100vh-400px))] overflow-y-auto border-2 border-slate-700 rounded-xl bg-slate-900/30 backdrop-blur-sm custom-scrollbar">
         {paginatedEvents.length === 0 ? (
@@ -224,7 +235,7 @@ export default function SearchableEventSelector({
                     <div className="flex items-center gap-2 font-bold text-sm text-slate-200 group-hover:text-white truncate transition-colors">
                       <span className="truncate">{event.name}</span>
                       {event.isForecast && (
-                        <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
+                        <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-xs font-semibold text-sky-200">
                           Forecast
                         </span>
                       )}
@@ -239,10 +250,12 @@ export default function SearchableEventSelector({
                           ? 'bg-orange-500/20 text-orange-300 border-orange-500/30'
                           : event.severity === 'medium'
                             ? 'bg-yellow-500/20 text-yellow-300 border-yellow-500/30'
-                            : 'bg-slate-700 text-slate-300 border-slate-600'
+                            : event.severity === 'unknown'
+                              ? 'bg-transparent text-slate-300 border-dashed border-slate-400'
+                              : 'bg-slate-700 text-slate-300 border-slate-600'
                     }`}
                   >
-                    {event.severity}
+                    {severityLabel(event.severity, event.severityBasis)}
                   </div>
                 </label>
               );

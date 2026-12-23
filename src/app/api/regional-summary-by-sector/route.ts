@@ -33,8 +33,11 @@ export async function GET(request: NextRequest) {
         region as "Region",
         sector as "Sector",
         total_loss as "Total_Loss",
-        damaged_buildings as "Number_Exposed_Buildings",
-        building_loss + road_loss + infrastructure_loss + crop_loss as "Total_Wind_Loss",
+        damaged_buildings as "Number_Damaged_Buildings",
+        building_loss as "Building_Loss",
+        road_loss as "Road_Loss",
+        infrastructure_loss as "Infrastructure_Loss",
+        crop_loss as "Crop_Loss",
         exposed_population as "Population_Exposed"
       FROM impact_by_sector
       WHERE country_code = $1
